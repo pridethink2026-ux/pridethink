@@ -516,52 +516,67 @@ const MOMENT_ORPHAN_MIN_AGE_MS = 24 * 60 * 60 * 1000;
 const ORPHAN_MAX_FOLDERS = 200; // tope por pasada
 
 exports.cleanupOrphanPostFiles = onSchedule(
-  { schedule: "every 24 hours" },
+  // 300 s: listar Storage y revisar hasta ORPHAN_MAX_FOLDERS documentos uno
+  // por uno no debe cortarse a los 60 s que trae por defecto.
+  { schedule: "every 24 hours", timeoutSeconds: 300 },
   async () => {
-    const db = getFirestore();
-    const now = Date.now();
-    // Videos (videoStorage.js) y fotos, con la misma forma:
-    // { key, authorId, id, newest (ms), count, bytes, remove() }, más de qué
-    // colección es cada carpeta y desde qué edad se revisa.
-    const asPost = (f) => ({ ...f, collection: "posts", minAge: ORPHAN_MIN_AGE_MS });
-    const asMoment = (f) => ({ ...f, collection: "moments", minAge: MOMENT_ORPHAN_MIN_AGE_MS });
-    const folders = [
-      ...(await videoStorage.listPostVideoFolders()).map(asPost),
-      ...(await listPostImageFolders()).map(asPost),
-      ...(await videoStorage.listMomentVideoFolders()).map(asMoment),
-    ];
-
-    let checked = 0;
-    let orphans = 0;
-    let bytes = 0;
-    for (const folder of folders) {
-      if (checked >= ORPHAN_MAX_FOLDERS) break;
-      if (now - folder.newest < folder.minAge) continue; // puede ser un borrador o una subida en curso
-      checked += 1;
-      const docSnap = await db.doc(`${folder.collection}/${folder.id}`).get();
-      // Si el post (o momento) existe y es de ese autor, la carpeta es suya: no se toca.
-      if (docSnap.exists && docSnap.get("authorId") === folder.authorId) continue;
-      orphans += 1;
-      bytes += folder.bytes;
-      if (ORPHAN_CLEANUP_DRY_RUN) {
-        logger.info("limpieza (prueba): se borraría", { folder: folder.key, files: folder.count, bytes: folder.bytes });
-      } else {
-        await folder.remove().catch((err) =>
-          logger.warn("limpieza: no se pudo borrar", { folder: folder.key, err: String(err) })
-        );
-        logger.info("limpieza: carpeta sin post (o momento) borrada", {
-          folder: folder.key,
-          files: folder.count,
-          bytes: folder.bytes,
-        });
-      }
+    logger.info("limpieza: inicio", { dryRun: ORPHAN_CLEANUP_DRY_RUN });
+    try {
+      await runOrphanCleanup();
+    } catch (err) {
+      // Sin esto, un error a mitad de camino no deja ningún "limpieza" en
+      // los registros. Se vuelve a lanzar para que Cloud Scheduler lo marque
+      // como fallido.
+      logger.error("limpieza: falló", { err: String(err), stack: err && err.stack });
+      throw err;
     }
-    logger.info("limpieza: resumen", {
-      dryRun: ORPHAN_CLEANUP_DRY_RUN,
-      folders: folders.length,
-      checked,
-      orphans,
-      megabytes: Math.round((bytes / 1048576) * 10) / 10,
-    });
   }
 );
+
+async function runOrphanCleanup() {
+  const db = getFirestore();
+  const now = Date.now();
+  // Videos (videoStorage.js) y fotos, con la misma forma:
+  // { key, authorId, id, newest (ms), count, bytes, remove() }, más de qué
+  // colección es cada carpeta y desde qué edad se revisa.
+  const asPost = (f) => ({ ...f, collection: "posts", minAge: ORPHAN_MIN_AGE_MS });
+  const asMoment = (f) => ({ ...f, collection: "moments", minAge: MOMENT_ORPHAN_MIN_AGE_MS });
+  const folders = [
+    ...(await videoStorage.listPostVideoFolders()).map(asPost),
+    ...(await listPostImageFolders()).map(asPost),
+    ...(await videoStorage.listMomentVideoFolders()).map(asMoment),
+  ];
+
+  let checked = 0;
+  let orphans = 0;
+  let bytes = 0;
+  for (const folder of folders) {
+    if (checked >= ORPHAN_MAX_FOLDERS) break;
+    if (now - folder.newest < folder.minAge) continue; // puede ser un borrador o una subida en curso
+    checked += 1;
+    const docSnap = await db.doc(`${folder.collection}/${folder.id}`).get();
+    // Si el post (o momento) existe y es de ese autor, la carpeta es suya: no se toca.
+    if (docSnap.exists && docSnap.get("authorId") === folder.authorId) continue;
+    orphans += 1;
+    bytes += folder.bytes;
+    if (ORPHAN_CLEANUP_DRY_RUN) {
+      logger.info("limpieza (prueba): se borraría", { folder: folder.key, files: folder.count, bytes: folder.bytes });
+    } else {
+      await folder.remove().catch((err) =>
+        logger.warn("limpieza: no se pudo borrar", { folder: folder.key, err: String(err) })
+      );
+      logger.info("limpieza: carpeta sin post (o momento) borrada", {
+        folder: folder.key,
+        files: folder.count,
+        bytes: folder.bytes,
+      });
+    }
+  }
+  logger.info("limpieza: resumen", {
+    dryRun: ORPHAN_CLEANUP_DRY_RUN,
+    folders: folders.length,
+    checked,
+    orphans,
+    megabytes: Math.round((bytes / 1048576) * 10) / 10,
+  });
+}
