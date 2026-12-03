@@ -43,16 +43,16 @@
   - cleanupOrphanPostFiles: una vez al día, busca carpetas de esas dos rutas
     cuyo post no existe y que llevan más de 2 días sin cambios (subidas
     abandonadas, fotos de borradores que nunca se publicaron, y fotos de
-    posts borrados antes de esta función). Con ORPHAN_CLEANUP_DRY_RUN = true
-    solo REGISTRA lo que borraría; se cambia a false después de revisar los
-    registros.
+    posts borrados antes de esta función). Borra de verdad desde el
+    2026-12-03; con ORPHAN_CLEANUP_DRY_RUN = true solo REGISTRA lo que
+    borraría.
 
   Punto 102, parte 7 — limpieza de Storage de los momentos:
   - cleanupDeletedMomentFiles: al borrar un momento o al vencer (la política
     TTL borra el documento), borra su video y miniatura (momentVideos/) o su
     foto (momentImages/).
   - cleanupOrphanPostFiles revisa también momentVideos/: carpetas sin
-    momento y con más de 1 día sin cambios (mismo modo prueba).
+    momento y con más de 1 día sin cambios.
 
   Subir: npx firebase deploy --only functions (o npm run deploy:functions
   desde la raíz del proyecto).
@@ -504,11 +504,10 @@ exports.cleanupDeletedMomentFiles = onDocumentDeleted("moments/{momentId}", asyn
 });
 
 // Una vez al día: carpetas sin post (y, desde el punto 102, parte 7,
-// carpetas de video sin momento). ORPHAN_CLEANUP_DRY_RUN = true solo
-// registra ("limpieza (prueba): se borraría") sin borrar nada. Después de
-// revisar en Functions → Registros que solo aparezcan carpetas que de verdad
-// sobran, se cambia a false y se vuelve a subir la función.
-const ORPHAN_CLEANUP_DRY_RUN = true;
+// carpetas de video sin momento). BORRA de verdad desde el
+// 2026-12-03. Para volver al modo prueba: ORPHAN_CLEANUP_DRY_RUN = true (solo
+// registra "limpieza (prueba): se borraría") y volver a subir la función.
+const ORPHAN_CLEANUP_DRY_RUN = false;
 const ORPHAN_MIN_AGE_MS = 2 * 24 * 60 * 60 * 1000; // 2 días sin cambios
 // Un momento vive 24 h y su video se sube minutos antes de crearlo: una
 // carpeta de más de 1 día sin momento ya no va a tener uno.
