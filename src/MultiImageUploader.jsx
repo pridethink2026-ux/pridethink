@@ -14,9 +14,7 @@ import ImageEditor from "./ImageEditor";
   `ProductPhotosUploader.jsx` para `CreateProductScreen.jsx` (hasta 5
   fotos de un producto); renombrado en el punto 61 al reusarse también en
   `Feed.jsx` (hasta 4 fotos de un post) — el componente en sí no tenía
-  nada específico de la Tienda, solo el nombre. `ImageUploader.jsx` (una
-  sola imagen, una ruta fija) sigue intacto y sin usar acá a propósito:
-  sigue siendo el primitivo genérico para el caso de UNA sola imagen.
+  nada específico de la Tienda, solo el nombre.
 
   EDITOR ANTES DE SUBIR (punto 65): elegir fotos (el selector acepta
   VARIAS a la vez, `multiple`) no sube nada todavía — cada foto pasa por
@@ -52,7 +50,7 @@ import ImageEditor from "./ImageEditor";
   (`deleteObject`, construido directo desde la URL de descarga — el SDK
   de Storage acepta una URL https además de una ruta/gs://) — si falla
   (por ejemplo porque ya no estaba) se ignora a propósito, mismo criterio
-  que `ImageUploader.jsx`/`ProfilePhotoUploader.jsx`.
+  que `ProfilePhotoUploader.jsx`.
 
   Props:
   - `basePath` (string): carpeta del bucket, ej.
@@ -64,7 +62,7 @@ import ImageEditor from "./ImageEditor";
     quitar una foto.
   - `maxImages` (número, default 5): `CreateProductScreen.jsx` pasa 5,
     `Feed.jsx` pasa 4.
-  - `maxSize` (número, default 1024): igual que en ImageUploader.jsx.
+  - `maxSize` (número, default 1024): lado máximo de la foto, en píxeles.
 */
 
 const MAX_INPUT_MB = 10;

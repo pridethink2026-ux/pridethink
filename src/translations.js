@@ -231,7 +231,7 @@ export const translations = {
       "No se pudo subir la foto. Revisá tu conexión e intentá de nuevo.",
     "photo.errorRemove": "No se pudo quitar la foto. Intentá de nuevo en un momento.",
 
-    // Subida genérica de imágenes (ImageUploader.jsx, punto 59) — a
+    // Subida genérica de imágenes (MultiImageUploader.jsx) — a
     // diferencia de "photo.*" (foto de perfil, siempre circular), estas
     // claves las usa cualquier pantalla que suba UNA imagen a UNA ruta de
     // Storage, hoy solo CreateProductScreen.jsx.
@@ -1073,7 +1073,7 @@ export const translations = {
     "photo.errorUpload": "The photo could not be uploaded. Check your connection and try again.",
     "photo.errorRemove": "The photo could not be removed. Please try again in a moment.",
 
-    // Generic image upload (ImageUploader.jsx, point 59) — unlike
+    // Generic image upload (MultiImageUploader.jsx) — unlike
     // "photo.*" (profile photo, always circular), these keys are used by
     // any screen that uploads ONE image to ONE Storage path, today only
     // CreateProductScreen.jsx.
