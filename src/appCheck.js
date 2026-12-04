@@ -1,4 +1,4 @@
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
+import { getToken, initializeAppCheck, ReCaptchaEnterpriseProvider } from "firebase/app-check";
 
 /*
   App Check (punto 107, parte 4)
@@ -19,7 +19,8 @@ const MAX_WAIT_MS = 5000;
 
 // Si reCAPTCHA no carga (bloqueador de anuncios, red), el SDK espera el
 // token para siempre, y con él Firestore y el inicio de sesión. Acá se
-// corta la espera: el SDK sigue sin token válido.
+// corta la espera: el SDK sigue sin token válido. Si la respuesta llega
+// tarde, se guarda en "pending" y la usa el pedido siguiente.
 class SafeRecaptchaProvider extends ReCaptchaEnterpriseProvider {
   initialize(app) {
     this.scriptFailed = new Promise((_, reject) => {
@@ -35,7 +36,13 @@ class SafeRecaptchaProvider extends ReCaptchaEnterpriseProvider {
     super.initialize(app);
   }
 
-  getToken(isLimitedUse) {
+  async getToken() {
+    if (!this.pending) {
+      this.pending = super.getToken();
+      this.pending.catch(() => {
+        this.pending = null;
+      });
+    }
     // Ya se esperó una vez y reCAPTCHA sigue sin cargar: no volver a esperar.
     const wait = this.timedOut && !window.grecaptcha?.enterprise?.execute ? 0 : MAX_WAIT_MS;
     let timer;
@@ -45,9 +52,13 @@ class SafeRecaptchaProvider extends ReCaptchaEnterpriseProvider {
         reject(new Error("reCAPTCHA no respondió a tiempo"));
       }, wait);
     });
-    return Promise.race([super.getToken(isLimitedUse), this.scriptFailed, timeout]).finally(() =>
-      clearTimeout(timer)
-    );
+    try {
+      const token = await Promise.race([this.pending, this.scriptFailed, timeout]);
+      this.pending = null;
+      return token;
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
 
@@ -55,10 +66,12 @@ class SafeRecaptchaProvider extends ReCaptchaEnterpriseProvider {
 export function startAppCheck(app) {
   try {
     if (window.location.hostname === "localhost") window.FIREBASE_APPCHECK_DEBUG_TOKEN = true;
-    initializeAppCheck(app, {
+    const appCheck = initializeAppCheck(app, {
       provider: new SafeRecaptchaProvider(RECAPTCHA_SITE_KEY),
       isTokenAutoRefreshEnabled: true,
     });
+    // Pedirlo ya, para que esté listo al iniciar sesión.
+    getToken(appCheck).catch(() => {});
   } catch (err) {
     console.warn("App Check no se pudo iniciar:", err);
   }
