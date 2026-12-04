@@ -322,6 +322,12 @@ service cloud.firestore {
         && datos.tier in ['standard', 'prime'];
     }
 
+    // Punto 107, parte 3: precio con máximo 2 decimales (centavos). La app
+    // ya lo redondea al guardar (CreateProductScreen.jsx).
+    function precioValido(precio) {
+      return precio is int || math.round(precio * 100) / 100.0 == precio;
+    }
+
     // Auditoría de seguridad (2026-07-28, hallazgo H3): antes, cualquier
     // autenticado podía crear una notificación en la bandeja de OTRA
     // persona con un "type" inventado y un "fromName"/"fromIdentity"
@@ -333,17 +339,23 @@ service cloud.firestore {
     // documento, no confiable desde el cliente) — se acepta también el
     // valor de reserva que ya manda notify() cuando myProfile todavía no
     // cargó ("Alguien" / cadena vacía), para no romper ese caso legítimo.
-    function notificacionValida(datos) {
+    //
+    // Punto 107, parte 3: además, solo los campos que escribe notify(), sin
+    // leer y con la hora del servidor; nada entre personas con un bloqueo
+    // (en cualquier dirección); y el título de un producto tiene que ser el
+    // del producto real, publicado y de quien avisa. Si se rechaza, notify()
+    // lo ignora y la app sigue.
+    function notificacionValida(ownerUid, datos) {
+      let yo = request.auth.uid;
       let miPerfil = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       let miNombre = miPerfil.get('displayName', null);
       let miIdentidad = miPerfil.get('identity', null);
       // "newProduct" es nuevo (punto 60): se crea para cada seguidor del
       // vendedor cuando uno de sus productos pasa de borrador a publicado
       // — ver CreateProductScreen.jsx/MyStoreScreen.jsx. No lleva
-      // "postId" (usa "productId"/"productTitle" en su lugar, ninguno de
-      // los dos validado acá — mismo criterio que "postId" en "mention",
-      // que tampoco se valida: son solo datos de navegación, no texto
-      // mostrado que pudiera usarse para suplantar a alguien).
+      // "postId" (usa "productId"/"productTitle" en su lugar, validados en
+      // productoDeAvisoValido). "postId" es solo un dato de navegación: se
+      // valida que sea un texto corto, no que el post exista.
       //
       // "expireAt" (punto 64): fecha en la que la política TTL de Firestore
       // (grupo de colecciones "items") borra la notificación sola, 30 días
@@ -355,10 +367,33 @@ service cloud.firestore {
       // "momentLike" (punto 66, commit 6): la primera estrella que alguien
       // le da a un momento. Trae "momentId", que tampoco se valida (dato de
       // navegación, mismo criterio que "postId").
-      return datos.type in ['like', 'comment', 'message', 'follow', 'mention', 'newProduct', 'momentLike']
+      return datos.keys().hasOnly(['type', 'fromUid', 'fromName', 'fromIdentity', 'createdAt', 'expireAt',
+          'read', 'postId', 'productId', 'productTitle', 'momentId'])
+        && datos.read == false
+        && datos.createdAt == request.time
+        && (!('postId' in datos) || textoValido(datos.postId, 128))
+        && (!('momentId' in datos) || textoValido(datos.momentId, 128))
+        && datos.type in ['like', 'comment', 'message', 'follow', 'mention', 'newProduct', 'momentLike']
         && (datos.fromName == miNombre || datos.fromName == 'Alguien')
         && (datos.fromIdentity == miIdentidad || datos.fromIdentity == '')
-        && (!('expireAt' in datos) || datos.expireAt is timestamp);
+        && (!('expireAt' in datos) || datos.expireAt is timestamp)
+        && !exists(/databases/$(database)/documents/blocks/$(yo + '_' + ownerUid))
+        && !exists(/databases/$(database)/documents/blocks/$(ownerUid + '_' + yo))
+        && productoDeAvisoValido(datos);
+    }
+
+    // "newProduct" lleva el producto real; los demás tipos, ninguno.
+    function productoDeAvisoValido(datos) {
+      return datos.type == 'newProduct'
+        ? productoPropioPublicado(datos)
+        : !datos.keys().hasAny(['productId', 'productTitle']);
+    }
+
+    function productoPropioPublicado(datos) {
+      let producto = get(/databases/$(database)/documents/products/$(datos.productId)).data;
+      return producto.sellerId == request.auth.uid
+        && producto.isPublished == true
+        && producto.title == datos.productTitle;
     }
 
     // Punto 64: la política TTL se configura por GRUPO de colecciones
@@ -636,6 +671,15 @@ service cloud.firestore {
       // solo si sos miembro de ese grupo (Groups.jsx/GroupView.jsx).
       allow create: if estaAutenticado()
         && request.resource.data.authorId == request.auth.uid
+        // Punto 107, parte 3: solo los campos que escribe la app, sin
+        // reacciones inventadas y con la hora del servidor. Un campo nuevo
+        // en los posts tiene que agregarse acá y publicarse antes que el
+        // código.
+        && request.resource.data.keys().hasOnly(['authorId', 'authorName', 'authorIdentity', 'text',
+          'imageUrls', 'hashtags', 'mentionedUids', 'groupId', 'createdAt', 'reactions',
+          'authorIsPrivate', 'authorIsWallPrivate', 'video'])
+        && request.resource.data.get('reactions', {}) == {}
+        && request.resource.data.createdAt == request.time
         && textoValido(request.resource.data.text, 5000)
         && videoDePostValido(postId)
         && (
@@ -653,24 +697,23 @@ service cloud.firestore {
         // En ambos casos, nadie puede cambiar quién es el autor del post.
         && resource.data.authorId == request.resource.data.authorId
         && (
-          // 1) El autor puede editar cualquier campo suyo (texto, hashtags),
-          //    pero no puede mover el post a otro grupo ni sacarlo del suyo
-          //    editándolo después de creado ("groupId" queda fijo). El
+          // 1) El autor puede editar el texto (con sus hashtags y menciones)
+          //    y la copia de su privacidad (syncPostsPrivacyField). Nada más
+          //    (punto 107, parte 3): ni grupo, ni fecha, ni fotos, ni video
+          //    (solo lo cambia la Cloud Function), ni reacciones ajenas (a su
+          //    propio post reacciona por el camino 2). El
           //    límite de tamaño de "text" (hallazgo M1) SOLO se exige acá,
           //    nunca en el camino de reacciones de abajo — así reaccionar a
           //    un post viejo (de antes de este límite) nunca se rompe por
           //    un texto que ya tenía, sin que nadie lo esté tocando.
           (
             resource.data.authorId == request.auth.uid
-            && request.resource.data.get('groupId', null) == resource.data.get('groupId', null)
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+              ['text', 'hashtags', 'mentionedUids', 'authorIsPrivate', 'authorIsWallPrivate'])
             && textoValido(request.resource.data.text, 5000)
-            // Punto 101: el video no se toca al editar (ni agregarlo, ni
-            // cambiarlo, ni aprobarlo uno mismo); solo lo cambia la Cloud
-            // Function.
-            && request.resource.data.get('video', null) == resource.data.get('video', null)
           )
           ||
-          // 2) Cualquier OTRA persona autenticada puede reaccionar: solo se
+          // 2) Cualquier persona autenticada puede reaccionar: solo se
           //    le permite tocar el campo "reactions", y solo su propia
           //    entrada dentro de ese mapa (nunca la de alguien más).
           (
@@ -833,7 +876,7 @@ service cloud.firestore {
       // sean reales, no inventados — ver notificacionValida() arriba.
       allow create: if estaAutenticado()
         && request.resource.data.fromUid == request.auth.uid
-        && notificacionValida(request.resource.data);
+        && notificacionValida(ownerUid, request.resource.data);
     }
 
     // --------------------------------------------------------------------
@@ -892,6 +935,8 @@ service cloud.firestore {
         && request.resource.data.get('isOfficialBrand', false) == false
         && request.resource.data.get('giftCount', 0) == 0
         && request.resource.data.get('viewCount', 0) == 0
+        && request.resource.data.get('reactions', {}) == {}
+        && precioValido(request.resource.data.price)
         && camposDeProductoValidos(request.resource.data);
 
       // Solo el vendedor puede borrar su propio producto.
@@ -912,15 +957,27 @@ service cloud.firestore {
             && request.resource.data.get('isOfficialBrand', false) == resource.data.get('isOfficialBrand', false)
             && request.resource.data.get('giftCount', 0) == resource.data.get('giftCount', 0)
             && request.resource.data.get('viewCount', 0) == resource.data.get('viewCount', 0)
+            // Punto 107, parte 3: tampoco las reacciones (reacciona por el
+            // camino 4). El precio se revisa solo si cambia, para no trabar
+            // productos viejos con más decimales.
+            && request.resource.data.get('reactions', {}) == resource.data.get('reactions', {})
+            && (request.resource.data.price == resource.data.price || precioValido(request.resource.data.price))
             && camposDeProductoValidos(request.resource.data)
           )
           // 2) Cualquier autenticado puede sumar una vista al ver el
-          //    detalle del producto: solo se le permite tocar "viewCount".
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
+          //    detalle del producto: solo se le permite tocar "viewCount", de
+          //    a 1 (punto 107, parte 3).
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
+            && request.resource.data.get('viewCount', 0) == resource.data.get('viewCount', 0) + 1
+          )
           // 3) Cualquier autenticado puede sumar un regalo enviado (ver
           //    giftShares/{giftId} más abajo): solo se le permite tocar
-          //    "giftCount".
-          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftCount'])
+          //    "giftCount", también de a 1.
+          || (
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftCount'])
+            && request.resource.data.get('giftCount', 0) == resource.data.get('giftCount', 0) + 1
+          )
           // 4) Cualquier autenticado puede reaccionar (2026-08-04, mismo
           //    sistema que posts/{postId} y chats/{chatId}/messages/
           //    {messageId} de más arriba): solo se le permite tocar
