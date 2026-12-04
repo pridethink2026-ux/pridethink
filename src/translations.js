@@ -94,6 +94,9 @@ export const translations = {
     "login.signupLink": "Regístrate",
     "login.hasAccount": "¿Ya tienes cuenta?",
     "login.loginLink": "Entra",
+    "login.recaptchaBefore": "Protegido por reCAPTCHA de Google:",
+    "login.recaptchaPrivacy": "Privacidad",
+    "login.recaptchaTerms": "Términos",
 
     // Recuperar contraseña (ResetPasswordForm)
     "reset.eyebrow": "Recuperar acceso",
@@ -935,6 +938,9 @@ export const translations = {
     "login.signupLink": "Sign up",
     "login.hasAccount": "Already have an account?",
     "login.loginLink": "Sign in",
+    "login.recaptchaBefore": "Protected by Google reCAPTCHA:",
+    "login.recaptchaPrivacy": "Privacy",
+    "login.recaptchaTerms": "Terms",
 
     // Forgot password (ResetPasswordForm)
     "reset.eyebrow": "Recover access",

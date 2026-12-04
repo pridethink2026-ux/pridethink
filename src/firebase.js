@@ -6,6 +6,7 @@ import {
   browserSessionPersistence,
 } from "firebase/auth";
 import { getFirestore } from "firebase/firestore";
+import { startAppCheck } from "./appCheck";
 
 const firebaseConfig = {
   apiKey: "AIzaSyCDondNdyUJqqERZkxa0XkNsr132Vs0j4Q",
@@ -18,6 +19,9 @@ const firebaseConfig = {
 
 // Exportada para firebaseStorage.js.
 export const app = initializeApp(firebaseConfig);
+
+// Antes de auth y db, para que sus peticiones lleven el token.
+startAppCheck(app);
 
 // initializeAuth en vez de getAuth: misma persistencia que getAuth (la
 // sesión guardada sigue valiendo), pero sin popupRedirectResolver, que al

@@ -122,6 +122,19 @@ function LoginForm({ onSubmit, mode, setMode, error, loading, onForgotPassword, 
           </>
         )}
       </p>
+
+      {/* Aviso de App Check (appCheck.js): Google lo exige porque la
+          insignia de reCAPTCHA no se ve. */}
+      <p style={{ ...styles.switchRow, fontSize: "11px" }}>
+        {t("login.recaptchaBefore")}{" "}
+        <a href="https://policies.google.com/privacy" target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+          {t("login.recaptchaPrivacy")}
+        </a>
+        {" · "}
+        <a href="https://policies.google.com/terms" target="_blank" rel="noreferrer" style={{ color: "inherit" }}>
+          {t("login.recaptchaTerms")}
+        </a>
+      </p>
     </form>
   );
 }
