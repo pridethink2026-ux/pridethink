@@ -54,6 +54,10 @@ export function isIOS() {
 // firestore.rules), o la TTL borraría los guardados.
 const NOTIFICATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+// Nunca lanza un error (punto 107, parte 3): el aviso es secundario. Si las
+// reglas lo rechazan (por ejemplo, hay un bloqueo entre las dos personas) o
+// falla la red, lo que se estaba haciendo (publicar, comentar, reaccionar)
+// tiene que terminar igual.
 export async function notify(
   targetUid,
   { type, fromUid, fromName, fromIdentity, postId, productId, productTitle, momentId }
@@ -72,7 +76,11 @@ export async function notify(
   if (productId) data.productId = productId;
   if (productTitle) data.productTitle = productTitle;
   if (momentId) data.momentId = momentId;
-  await addDoc(collection(db, "notifications", targetUid, "items"), data);
+  try {
+    await addDoc(collection(db, "notifications", targetUid, "items"), data);
+  } catch (err) {
+    console.warn("No se pudo crear la notificación:", err?.code || err);
+  }
 }
 
 // Tiempo relativo en el idioma activo: "hace 5 min"/"5m ago", "hace 2 h"/"2h
