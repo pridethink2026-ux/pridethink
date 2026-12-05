@@ -1530,6 +1530,76 @@ service cloud.firestore {
     }
 
     // --------------------------------------------------------------------
+    // Límites de envío (punto 107, parte 5A)
+    // --------------------------------------------------------------------
+    // limits/{uid}: documento privado de cada cuenta con la hora de su último
+    // post, momento, comentario y mensaje, más un contador por hora de posts y
+    // de momentos. La app lo actualiza EN LA MISMA OPERACIÓN (batch) que el
+    // post, momento, comentario o mensaje. Toda la lógica de los límites está
+    // aquí: si no pasó el tiempo mínimo o se llegó al tope, este documento no
+    // se puede actualizar y la operación entera falla.
+    //
+    // Paso 1 (este): solo se PERMITE escribirlo; nada lo exige todavía.
+    // Paso 3: posts, momentos, comentarios y mensajes exigirán con getAfter()
+    // que la hora correspondiente de este documento sea request.time, o sea,
+    // que se haya actualizado en la misma operación.
+    //
+    // Tiempos (decididos el 2026-12-05): posts y momentos 30 s y como máximo
+    // 20 por hora cada uno; comentarios 5 s; mensajes de chat 1 s.
+
+    // El campo `campo` (una hora) no cambió, o pasó a ser la hora del
+    // servidor y desde la anterior pasaron al menos `segundos`. Quitar el
+    // campo tampoco se permite (así no se puede "reiniciar" la espera).
+    function esperaCumplida(antes, despues, campo, segundos) {
+      return despues.get(campo, null) == antes.get(campo, null)
+        || (despues.get(campo, null) == request.time
+          && (antes.get(campo, null) == null
+            || antes[campo] <= request.time - duration.value(segundos, 's')));
+    }
+
+    // Tope por hora. Si la hora de `ultimo` no cambió, el inicio de la
+    // ventana y la cuenta tampoco. Si cambió: o empieza una ventana nueva
+    // (inicio = ahora, cuenta = 1, y la anterior ya tiene más de 1 hora), o
+    // sigue la misma (mismo inicio, cuenta + 1, sin pasar del tope). Seguir
+    // en la misma ventana aunque ya haya vencido también vale (es más
+    // estricto), así un reloj del teléfono adelantado nunca hace fallar.
+    function topePorHora(antes, despues, ultimo, inicio, cuenta, tope) {
+      return despues.get(ultimo, null) == antes.get(ultimo, null)
+        ? (despues.get(inicio, null) == antes.get(inicio, null)
+          && despues.get(cuenta, null) == antes.get(cuenta, null))
+        : ((despues.get(inicio, null) == request.time
+            && despues.get(cuenta, null) == 1
+            && (antes.get(inicio, null) == null
+              || antes[inicio] <= request.time - duration.value(1, 'h')))
+          || (antes.get(inicio, null) != null
+            && despues.get(inicio, null) == antes[inicio]
+            && antes.get(cuenta, null) is int
+            && despues.get(cuenta, null) == antes[cuenta] + 1
+            && despues[cuenta] <= tope));
+    }
+
+    function limitesValidos(antes, despues) {
+      return despues.keys().hasOnly([
+          'lastPostAt', 'postHourStart', 'postHourCount',
+          'lastMomentAt', 'momentHourStart', 'momentHourCount',
+          'lastCommentAt', 'lastMessageAt'])
+        && esperaCumplida(antes, despues, 'lastPostAt', 30)
+        && topePorHora(antes, despues, 'lastPostAt', 'postHourStart', 'postHourCount', 20)
+        && esperaCumplida(antes, despues, 'lastMomentAt', 30)
+        && topePorHora(antes, despues, 'lastMomentAt', 'momentHourStart', 'momentHourCount', 20)
+        && esperaCumplida(antes, despues, 'lastCommentAt', 5)
+        && esperaCumplida(antes, despues, 'lastMessageAt', 1);
+    }
+
+    // Solo el dueño lo lee y lo escribe; nadie lo borra (borrarlo
+    // reiniciaría los límites).
+    match /limits/{uid} {
+      allow read: if esDueno(uid);
+      allow create: if esDueno(uid) && limitesValidos({}, request.resource.data);
+      allow update: if esDueno(uid) && limitesValidos(resource.data, request.resource.data);
+    }
+
+    // --------------------------------------------------------------------
     // Cualquier otra colección o documento no contemplado arriba:
     // denegado por defecto (mínimo permiso).
     // --------------------------------------------------------------------
