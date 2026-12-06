@@ -1,5 +1,7 @@
 import React, { useId } from "react";
 import { getHomeIcon } from "./homeIcon";
+import { getThemeDef, resolveThemeKey } from "./themes";
+import { useTheme } from "./ThemeContext";
 
 /*
   HomeIcon
@@ -29,6 +31,14 @@ import { getHomeIcon } from "./homeIcon";
   --tab-active-text oscuro que ya pinta el texto, mismo truco que StoreIcon
   en App.js); con bandera conserva sus colores y suma un contorno
   currentColor por debajo para que se recorte del fondo.
+
+  Ícono metálico (punto 108): un tema puede traer homeIconMetal (themes.js;
+  hoy navidad2026, plata brillante) para la barra inferior del celular
+  (no en la pastilla de escritorio): la casita sin bandera usa esos
+  colores; con o sin bandera, lleva un borde claro por debajo (edge), una
+  sombra suave (shadow) y, sin seleccionar, una opacidad más alta
+  (inactiveOpacity) para que se lea sobre una barra oscura. En el resto de
+  los temas no cambia nada.
 
   Cada instancia genera su propio id de gradiente (useId) para poder
   mostrarse a la vez en la nav de escritorio y en la barra inferior movil
@@ -79,12 +89,16 @@ const SHAPES = {
 
 export default function HomeIcon({ identityText, active, onPill = false, size = 20 }) {
   const { shape, colors } = getHomeIcon(identityText);
+  const { themeKey } = useTheme();
   const gradId = `home-icon-grad-${useId()}`;
   const hasFlag = colors && colors.length > 0;
-  const stops = hasFlag ? colors : ["var(--accent)", "var(--accent2)"];
+  // Punto 108: solo en la barra inferior (no en la pastilla de escritorio).
+  const metal = onPill ? null : getThemeDef(resolveThemeKey(themeKey))?.homeIconMetal;
+  const stops = hasFlag ? colors : metal ? metal.stops : ["var(--accent)", "var(--accent2)"];
   const solid = onPill && active && !hasFlag;
   const outlined = onPill && active && hasFlag;
   const drawing = SHAPES[shape] || SHAPES.house;
+  const inactiveOpacity = metal ? metal.inactiveOpacity : 0.55;
 
   return (
     <svg
@@ -96,7 +110,7 @@ export default function HomeIcon({ identityText, active, onPill = false, size = 
       strokeWidth="1.7"
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={{ opacity: active ? 1 : 0.55, flexShrink: 0 }}
+      style={{ opacity: active ? 1 : inactiveOpacity, flexShrink: 0, filter: metal ? metal.shadow : undefined }}
     >
       <defs>
         <linearGradient id={gradId} x1="0%" y1="0%" x2="100%" y2="100%">
@@ -111,6 +125,12 @@ export default function HomeIcon({ identityText, active, onPill = false, size = 
       </defs>
       {outlined && (
         <g stroke="currentColor" strokeWidth="3.4">
+          {drawing}
+        </g>
+      )}
+      {/* Borde claro del ícono metálico (punto 108), por debajo */}
+      {metal && (
+        <g stroke={metal.edge} strokeWidth="3.2">
           {drawing}
         </g>
       )}

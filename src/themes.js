@@ -1006,6 +1006,18 @@ export const SPECIAL_THEMES = {
     // (LogoTitle en App.js). Sobre el bronce, con el contorno oscuro de
     // --logo-stroke detrás.
     logoLights: ["#ff8a96", "#ffb35c", "#ffe066", "#6ee79a", "#7cc2ff", "#cfa8ff"],
+    // Ícono de Wall (casita) de la barra inferior: plata brillante con
+    // borde claro y sombra suave, como los copos (HomeNavIcon.jsx). Con los
+    // colores del tema salía rojo oscuro sobre el bronce y casi no se veía.
+    // Sin seleccionar baja solo a 0,8 (en los otros temas, 0,55). Contraste
+    // sobre lo más claro del bronce: 4,4:1 o más activo y 3,4:1 o más sin
+    // seleccionar (antes, 1,3 y 1,2).
+    homeIconMetal: {
+      stops: ["#ffffff", "#e8ebf0", "#cfd4dc", "#ffffff", "#d8dce3"],
+      edge: "rgba(255, 255, 255, 0.55)",
+      shadow: "drop-shadow(0 0 1px rgba(30, 18, 2, 0.9)) drop-shadow(0 1px 3px rgba(30, 18, 2, 0.55))",
+      inactiveOpacity: 0.8,
+    },
   },
 };
 
