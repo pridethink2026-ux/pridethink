@@ -77,7 +77,23 @@ function playAngelSound(ctx) {
   });
 }
 
+// Cascabeles (punto 108, Special Pride de Navidad): dos pares de tintineos agudos y
+// muy cortos, como cascabeles al sacudirlos, con un brillo arriba.
+// Menos de 0,5 s en total.
+function playNavidad2026Sound(ctx) {
+  [
+    [2093, 0],
+    [2637, 0.05],
+    [2093, 0.16],
+    [3136, 0.21],
+  ].forEach(([freq, start]) => {
+    playTone(ctx, { freq, type: "sine", start, duration: 0.16, peakGain: 0.04, attack: 0.002, filterFreq: 8000 });
+    playTone(ctx, { freq: freq * 1.5, type: "sine", start, duration: 0.08, peakGain: 0.012, attack: 0.002, filterFreq: 9000 });
+  });
+}
+
 const SOUND_BUILDERS = {
+  navidad2026: playNavidad2026Sound,
   angel: playAngelSound,
   noche: playNocheSound,
   arcoiris: playArcoirisSound,

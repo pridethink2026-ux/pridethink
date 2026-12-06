@@ -18,11 +18,14 @@ import { useFollowsMigration } from "./follows";
 import { useChatsMigration, useChatUnread } from "./chatMessages";
 import { setAppBadge } from "./appBadge";
 import { useLanguage } from "./LanguageContext";
-import { THEMES, ROTATIVO_KEY, resolveThemeKey } from "./themes";
+import { THEMES, SPECIAL_THEMES, ROTATIVO_KEY, resolveThemeKey, getThemeDef, getActiveSpecialThemeKeys } from "./themes";
 import { useTheme } from "./ThemeContext";
 import { playThemeSound } from "./themeSounds";
 import PinkyHeartIcon from "./PinkyHeartIcon";
 import AngelWingsIcon from "./AngelWingsIcon";
+import PrideSnowflakeIcon from "./PrideSnowflakeIcon";
+import SnowLayer from "./SnowLayer";
+import FoilSweep from "./FoilSweep";
 
 /*
   App
@@ -222,12 +225,35 @@ const navStyles = {
     height: "30px",
     borderRadius: "8px",
   },
-  logoText: {
+  // Punto 108: el título va en dos copias encimadas en la misma celda de
+  // una grilla: atrás el contorno (logoOutline) y adelante las letras con
+  // el degradado (logoText). El contorno NO puede ir en las mismas letras:
+  // un filter o un text-shadow sobre texto con background-clip: text hace
+  // que el navegador pinte el degradado como un rectángulo. En los temas
+  // sin contorno la copia de atrás es transparente.
+  logoWrap: {
+    display: "inline-grid",
+  },
+  logoOutline: {
+    gridArea: "1 / 1",
     fontFamily: "var(--font-display)",
     fontSize: "17px",
     fontWeight: 700,
     whiteSpace: "nowrap",
-    background: "var(--gradient-text)",
+    color: "var(--logo-outline-color)",
+    WebkitTextStroke: "var(--logo-stroke)",
+    textShadow: "var(--logo-shadow)",
+  },
+  logoText: {
+    gridArea: "1 / 1",
+    position: "relative",
+    fontFamily: "var(--font-display)",
+    fontSize: "17px",
+    fontWeight: 700,
+    whiteSpace: "nowrap",
+    // Punto 108: igual a --gradient-text salvo en un tema que lo cambie
+    // (el dorado de Navidad: arcoíris claro sobre la barra de bronce).
+    background: "var(--logo-gradient)",
     WebkitBackgroundClip: "text",
     backgroundClip: "text",
     WebkitTextFillColor: "transparent",
@@ -235,6 +261,22 @@ const navStyles = {
     // Profundidad del título (punto 85, Ángel); "none" en los otros temas.
     filter: "var(--logo-depth)",
   },
+  // Letras-foquito (LogoTitle, temas con logoLights): color sólido, sin
+  // background-clip, así el resplandor (text-shadow) sí funciona.
+  logoLetters: {
+    gridArea: "1 / 1",
+    position: "relative",
+    fontFamily: "var(--font-display)",
+    fontSize: "17px",
+    fontWeight: 700,
+    whiteSpace: "nowrap",
+  },
+  logoBulb: (color, [duration, delay]) => ({
+    color,
+    "--pt-bulb": color,
+    textShadow: `0 0 4px ${color}, 0 0 10px ${color}`,
+    animation: `pt-logo-bulb ${duration}s ease-in-out ${delay}s infinite`,
+  }),
 };
 
 const themeStyles = {
@@ -265,6 +307,10 @@ const themeStyles = {
     padding: "8px",
     zIndex: 20,
     boxShadow: "0 10px 30px rgba(var(--shadow-rgb), 0.4)",
+    // Punto 108: con la sección Special Pride el menú crece; en un
+    // teléfono chico se desplaza por dentro en vez de salirse.
+    maxHeight: "calc(100vh - 110px)",
+    overflowY: "auto",
   },
   // Cada opción es un <button>: ancho completo, sin borde y con la
   // fuente de la app (los botones no la heredan solos).
@@ -291,6 +337,132 @@ const themeStyles = {
   dropIcon: { display: "flex" },
 };
 
+// Interruptor de la nieve en el menú de temas, debajo de "Special Pride"
+// (punto 108).
+const specialMenuStyles = {
+  snowRow: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: "8px",
+    width: "100%",
+    border: "none",
+    background: "transparent",
+    fontFamily: "inherit",
+    textAlign: "left",
+    padding: "8px 12px",
+    borderRadius: "10px",
+    color: "var(--text)",
+    fontSize: "13px",
+    fontWeight: 500,
+    cursor: "pointer",
+  },
+  track: (on) => ({
+    position: "relative",
+    flexShrink: 0,
+    width: "36px",
+    height: "20px",
+    borderRadius: "999px",
+    background: on ? "var(--accent)" : "var(--surface-alt)",
+    boxShadow: `inset 0 0 0 1px ${on ? "transparent" : "var(--text-muted)"}`,
+    transition: "background 0.2s ease",
+  }),
+  knob: (on) => ({
+    position: "absolute",
+    top: "3px",
+    left: on ? "19px" : "3px",
+    width: "14px",
+    height: "14px",
+    borderRadius: "50%",
+    background: on ? "var(--bg)" : "var(--text-muted)",
+    transition: "left 0.2s ease",
+  }),
+};
+
+// Íconos de los temas especiales en el menú (punto 108).
+const SPECIAL_THEME_ICONS = {
+  navidad2026: PrideSnowflakeIcon,
+};
+
+// Logo de la barra superior: el de siempre, o el propio de un tema
+// especial (punto 108; logoSrc en themes.js, una imagen de public/). Hoy
+// ninguno lo usa.
+function ThemeLogo() {
+  const { themeKey } = useTheme();
+  const src = getThemeDef(resolveThemeKey(themeKey))?.logoSrc || "/logo-icon.webp";
+  // alt vacío: el nombre ya está escrito al lado
+  return <img src={src} alt="" width="30" height="30" style={navStyles.logoImg} />;
+}
+
+// Título "Pridethink" de la barra superior (punto 108). Dos copias
+// encimadas (ver logoWrap en navStyles): atrás el contorno, adelante las
+// letras. Con un tema con logoLights (la lista de colores, themes.js), las
+// letras de adelante son foquitos: cada una de su color, con resplandor,
+// baja un poco el brillo y vuelve a encenderse a su ritmo (pt-logo-bulb,
+// index.css). Las dos copias se parten en letras iguales, así el contorno
+// queda justo debajo; el nombre se lee una vez (aria-label).
+const LOGO_TEXT = "Pridethink";
+// [duración, retraso] de cada letra, en segundos: distintos y salteados,
+// así no se encienden todas a la vez.
+const LOGO_BULB_TIMING = [
+  [2.6, 0],
+  [3.4, 1.3],
+  [2.1, 0.4],
+  [3.9, 2.2],
+  [2.9, 0.9],
+  [3.1, 1.8],
+  [2.4, 0.2],
+  [3.7, 2.7],
+  [2.2, 1.1],
+  [3.3, 0.6],
+];
+
+function LogoTitle() {
+  const { themeKey } = useTheme();
+  const bulbColors = getThemeDef(resolveThemeKey(themeKey))?.logoLights;
+  if (!bulbColors) {
+    return (
+      <span style={navStyles.logoWrap}>
+        <span style={navStyles.logoOutline} aria-hidden="true">
+          {LOGO_TEXT}
+        </span>
+        <span style={navStyles.logoText}>{LOGO_TEXT}</span>
+      </span>
+    );
+  }
+  const letters = LOGO_TEXT.split("");
+  return (
+    <span style={navStyles.logoWrap} role="img" aria-label={LOGO_TEXT}>
+      <span style={navStyles.logoOutline} aria-hidden="true">
+        {letters.map((ch, i) => (
+          <span key={i}>{ch}</span>
+        ))}
+      </span>
+      <span style={navStyles.logoLetters} aria-hidden="true">
+        {letters.map((ch, i) => (
+          <span key={i} className="pt-logo-bulb" style={navStyles.logoBulb(bulbColors[i % bulbColors.length], LOGO_BULB_TIMING[i])}>
+            {ch}
+          </span>
+        ))}
+      </span>
+    </span>
+  );
+}
+
+// Nieve de fondo (punto 108): solo con un tema especial con snow: true y
+// el interruptor encendido.
+function ThemeSnow() {
+  const { themeKey, snowEnabled } = useTheme();
+  const snow = !!getThemeDef(resolveThemeKey(themeKey))?.snow;
+  return snow && snowEnabled ? <SnowLayer /> : null;
+}
+
+// Destello que cruza la pantalla de vez en cuando (punto 108): solo con un
+// tema especial con sweep: true.
+function ThemeSweep() {
+  const { themeKey } = useTheme();
+  return getThemeDef(resolveThemeKey(themeKey))?.sweep ? <FoilSweep /> : null;
+}
 const bannerStyles = {
   wrap: {
     padding: "0 20px",
@@ -413,7 +585,9 @@ const bottomNavStyles = {
     justifyContent: "flex-start",
     gap: "3px",
     cursor: "pointer",
-    color: active ? "var(--nav-active-color)" : "var(--text-muted)",
+    // Punto 108: --nav-inactive-color es --text-muted salvo en un tema
+    // con la barra oscura y el fondo claro (el dorado de Navidad).
+    color: active ? "var(--nav-active-color)" : "var(--nav-inactive-color)",
   }),
   // Marca de la pestaña activa (punto 85): una línea arcoíris abajo en
   // Ángel; en los otros temas --nav-active-mark es "none" y no se ve.
@@ -673,8 +847,12 @@ const THEME_SVG_ICONS = {
 
 function ThemeMenu() {
   const { t } = useLanguage();
-  const { themeKey: selected, setTheme } = useTheme();
+  const { themeKey: selected, setTheme, snowEnabled, setSnowEnabled } = useTheme();
   const [open, setOpen] = useState(false);
+  // Temas especiales disponibles hoy (se calcula al dibujar el menú) y si
+  // el tema puesto tiene nieve (para mostrar su interruptor).
+  const specialKeys = getActiveSpecialThemeKeys();
+  const selectedHasSnow = !!getThemeDef(resolveThemeKey(selected))?.snow;
   // { id, x, y } de la explosión en curso (centro del botón en la
   // ventana), o null. El id cambia en cada apertura para reiniciar las
   // animaciones aunque se toque de nuevo antes de que terminen.
@@ -794,6 +972,45 @@ function ThemeMenu() {
               </button>
             );
           })}
+          {/* Punto 108: el tema especial disponible hoy, en la misma lista,
+              debajo de Ángel; siempre se llama "Special Pride". Desaparece
+              solo al vencer. Con él puesto, debajo va el interruptor de la
+              nieve. */}
+          {specialKeys.map((key) => {
+            const SvgIcon = SPECIAL_THEME_ICONS[key];
+            return (
+              <React.Fragment key={key}>
+                <button
+                  type="button"
+                  style={themeStyles.option(selected === key)}
+                  aria-pressed={selected === key}
+                  onClick={() => handleSelect(key)}
+                >
+                  <span style={themeStyles.animatedIcon} aria-hidden="true">
+                    {SvgIcon ? <SvgIcon /> : "✨"}
+                  </span>
+                  <span>{t(SPECIAL_THEMES[key].labelKey)}</span>
+                </button>
+                {selected === key && selectedHasSnow && (
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={snowEnabled}
+                    style={specialMenuStyles.snowRow}
+                    onClick={() => setSnowEnabled(!snowEnabled)}
+                  >
+                    <span>
+                      <span aria-hidden="true">❄️ </span>
+                      {t("nav.snow")}
+                    </span>
+                    <span style={specialMenuStyles.track(snowEnabled)} aria-hidden="true">
+                      <span style={specialMenuStyles.knob(snowEnabled)} />
+                    </span>
+                  </button>
+                )}
+              </React.Fragment>
+            );
+          })}
           <button
             type="button"
             style={themeStyles.option(selected === ROTATIVO_KEY)}
@@ -818,7 +1035,7 @@ function ThemeMenu() {
 function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, myIdentity }) {
   const { t } = useLanguage();
   const { themeKey } = useTheme();
-  const lineIcons = !!THEMES[resolveThemeKey(themeKey)].lineIcons;
+  const lineIcons = !!getThemeDef(resolveThemeKey(themeKey))?.lineIcons;
   return (
     <nav style={bottomNavStyles.bar} aria-label={t("nav.main")}>
       {getBottomTabs(t).map((tab) => {
@@ -1202,11 +1419,12 @@ function App() {
 
   return (
     <div style={{ paddingBottom: isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 8}px + ${SAFE_BOTTOM})` : 0 }}>
+      <ThemeSnow />
+      <ThemeSweep />
       <header style={isMobile ? navStyles.bar : { ...navStyles.bar, ...navStyles.stickyBar(scrolled) }}>
         <div style={navStyles.logoSlot}>
-          {/* alt vacío: el nombre ya está escrito al lado */}
-          <img src="/logo-icon.webp" alt="" width="30" height="30" style={navStyles.logoImg} />
-          <span style={navStyles.logoText}>Pridethink</span>
+          <ThemeLogo />
+          <LogoTitle />
         </div>
         {!isMobile && (
           <nav style={navStyles.buttonsGroup} aria-label={t("nav.main")}>

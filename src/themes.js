@@ -114,6 +114,29 @@ const EFFECT_DEFAULTS = {
   "--star-rain-1": "var(--accent)",
   "--star-rain-2": "var(--accent2)",
   "--star-rain-3": "#ffd23f",
+  // Nieve de los temas especiales (punto 108, SnowLayer.jsx): dos colores
+  // (o degradados) que se mezclan al azar, el borde (por defecto ninguno),
+  // una sombra (filter) opcional y el color del destello de algunos copos.
+  // Solo se ve en un tema con snow: true.
+  "--snow-1": "#ffffff",
+  "--snow-2": "#ffffff",
+  "--snow-edge": "transparent",
+  "--snow-shadow": "none",
+  "--snow-glint": "#ffffff",
+  // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
+  // de los títulos) y color de los íconos inactivos de la barra inferior
+  // (por defecto, el texto secundario). Un tema con barras oscuras y
+  // fondo claro (el dorado de Navidad) los cambia.
+  "--logo-gradient": "var(--gradient-text)",
+  "--nav-inactive-color": "var(--text-muted)",
+  // Punto 108: contorno del título "Pridethink" (una copia de las letras
+  // detrás del degradado, ver logoOutline en App.js): ninguno por defecto.
+  "--logo-outline-color": "transparent",
+  "--logo-stroke": "0px transparent",
+  "--logo-shadow": "none",
+  // Franja de luz del destello de los temas especiales con sweep: true
+  // (FoilSweep.jsx).
+  "--foil-sweep": "none",
 };
 
 // Ángel (punto 85): perla pulida con relieve (neumorfismo con volumen) y
@@ -734,6 +757,258 @@ export const THEMES = {
   },
 };
 
+// ---------------------------------------------------------------------
+// Temas especiales "Special Pride" (punto 108)
+// ---------------------------------------------------------------------
+// Temas de temporada, con fecha de inicio y de fin en la hora LOCAL del
+// teléfono de cada persona. Viven aparte de THEMES a propósito:
+//   - no entran en el Rotativo (getThemeKeys) ni en isThemeKey, así que
+//     nunca se escriben en Firestore (firestore.rules solo acepta los
+//     temas fijos en private/data.theme);
+//   - la elección se guarda solo en el teléfono (localStorage, por cuenta;
+//     ver ThemeContext.jsx) y en la cuenta sigue el tema de siempre. Al
+//     vencer, la app vuelve sola a ese tema.
+// En la lista de temas todos se llaman "Special Pride" (theme.special) y
+// van justo debajo de Ángel: lo que cambia según la ocasión son los
+// colores, el logo, el sonido y los efectos.
+// NO son anuales: cada ocasión (Navidad, San Valentín, Mes del Pride,
+// Halloween, Friendsgiving…) tiene un tema por año, con un diseño distinto
+// y sus fechas fijas de ese año. La clave dice la ocasión y el año
+// ("navidad2026", "sanvalentin2027"…). Al pasar su fecha de fin se oculta
+// solo, pero el código se queda: para volver a usar uno viejo basta con
+// cambiarle start/end. Si dos están vigentes a la vez, el menú muestra los
+// dos (en el orden de SPECIAL_THEMES).
+// Para agregar uno: sus variables y una entrada en SPECIAL_THEMES con
+// start/end ([año, mes 1-12, día], a las 00:00 locales; end es el primer
+// momento en que ya NO está), su ícono en App.js (SPECIAL_THEME_ICONS) y,
+// si quiere: su sonido en themeSounds.js (con su misma clave), su logo
+// (logoSrc, una imagen de public/), las letras de "Pridethink" como
+// foquitos (logoLights, la lista de colores), la nieve (snow) y el
+// destello (sweep). Ver el punto 108 de CONTEXTO.md.
+
+// Navidad (punto 108): "boleto dorado de lámina metálica", elegante y
+// festivo, nada religioso. Es un tema CLARO: texto marrón oscuro sobre
+// dorado (contraste revisado, todo 4,5:1 o más; ver abajo).
+//   - Fondo: lámina dorada (degradados en diagonal con brillos y reflejos
+//     suaves) y, encima, copos de nieve grabados en relieve dorado sobre
+//     dorado: cada copo se dibuja 3 veces (luz arriba a la izquierda,
+//     sombra abajo a la derecha y el cuerpo casi del color del fondo).
+//     Dos mosaicos SVG en línea de tamaños distintos (173 y 251 px, como
+//     las estrellas de Noche Violeta), así no se nota la repetición.
+//   - Dorado pulido, no mate: degradados con reflejos claros y sombras
+//     marcadas en el fondo, las tarjetas, los botones y las barras, cada
+//     uno con su brillo especular, y un destello que cruza la pantalla de
+//     vez en cuando (sweep: true, FoilSweep.jsx; no con "reducir
+//     movimiento").
+//   - Tarjetas: dorado más claro, con un brillo especular arriba a la
+//     izquierda y borde doble biselado (anillos de box-shadow alternando
+//     oscuro y claro).
+//   - Botones (Publicar y el resto de los principales) y el banner: dorado
+//     pulido con borde liso biselado (luz arriba, sombra abajo).
+//   - Pestañas: pastillas crema y dorado claro; la activa ámbar oscuro con
+//     texto crema y la línea arcoíris abajo.
+//   - Barras de arriba y de abajo: bronce pulido oscuro (filo de luz
+//     arriba y un quiebre de sombra al medio), con íconos crema
+//     (--nav-inactive-color) para que se lean.
+//   - Pride: el título "Pridethink" en arcoíris claro con contorno oscuro
+//     sobre el bronce (--logo-gradient y --logo-stroke), los títulos de
+//     sección en arcoíris oscuro sobre el dorado (--gradient-text), la
+//     línea arcoíris de la pestaña activa y de la barra inferior, y el aro
+//     de Momentos.
+// Contraste (texto normal, mínimo 4,5:1): texto 6,4 o más y secundario
+// 4,9 o más sobre lo más oscuro de la lámina; sobre lo más oscuro de las
+// tarjetas, 7,0 o más; texto de los botones 6,6 o más; pestaña activa 5,4;
+// íconos de la barra inferior 5,0 o más (inactivos) y 6,6 o más (activo);
+// títulos en arcoíris oscuro 5,2 o más.
+const XMAS_RAINBOW = "#ff4d6d, #ff9f40, #ffd84d, #4ade80, #4da3ff, #a66bff";
+// Arcoíris oscuro de los títulos: 5,2:1 o más sobre lo más oscuro de la
+// lámina pulida (#cc9a34).
+const XMAS_RAINBOW_DEEP = "#5e0716, #521f00, #3a2a00, #08361a, #0f2a6e, #381063";
+const XMAS_RAINBOW_LIGHT = "#ff8a96, #ffb35c, #ffe066, #6ee79a, #7cc2ff, #cfa8ff";
+const XMAS_INK = "#2e1a05";
+const XMAS_INK_MUTED = "#4a2e08";
+const XMAS_CARD = "#f6e4ad";
+const XMAS_CREAM = "#fff4d6";
+const XMAS_EDGE = "#7a4c10";
+
+// Copo de 6 brazos con ramitas (el mismo dibujo que la nieve que cae).
+const XMAS_FLAKE_ARM = "M0 0V-10.6M0-4.4L-2.9-7.3M0-4.4L2.9-7.3M0-7.7L-2-9.7M0-7.7L2-9.7";
+const XMAS_FLAKE_SYMBOL =
+  '<symbol id="f" viewBox="-12 -12 24 24"><g fill="none" stroke-width="1.6" stroke-linecap="round">' +
+  [0, 60, 120, 180, 240, 300].map((a) => `<path d="${XMAS_FLAKE_ARM}" transform="rotate(${a})"/>`).join("") +
+  "</g></symbol>";
+// [x, y, ancho] de cada copo en el mosaico (nunca cortados por el borde).
+const embossTile = (size, flakes) =>
+  `${svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+      `<defs>${XMAS_FLAKE_SYMBOL}</defs>` +
+      flakes
+        .map(
+          ([x, y, w]) =>
+            `<use href="#f" x="${x - 0.8}" y="${y - 0.8}" width="${w}" height="${w}" stroke="#fff8dc" stroke-opacity=".8"/>` +
+            `<use href="#f" x="${x + 0.8}" y="${y + 0.8}" width="${w}" height="${w}" stroke="#7a4c10" stroke-opacity=".35"/>` +
+            `<use href="#f" x="${x}" y="${y}" width="${w}" height="${w}" stroke="#e8c060" stroke-opacity=".9"/>`
+        )
+        .join("") +
+      "</svg>"
+  )} 0 0 / ${size}px ${size}px`;
+const XMAS_EMBOSSED_SNOW = [
+  embossTile(173, [
+    [20, 24, 26],
+    [110, 70, 34],
+    [60, 130, 22],
+  ]),
+  embossTile(251, [
+    [180, 40, 38],
+    [40, 180, 30],
+    [150, 190, 24],
+    [210, 130, 20],
+  ]),
+].join(", ");
+
+// Bronce pulido de las barras: filo de luz arriba y un quiebre de sombra
+// al medio, como metal curvo (lo más claro, #80541a, deja el crema en 5,0).
+const XMAS_BRONZE = "linear-gradient(180deg, #80541a 0%, #6a400f 46%, #563208 54%, #6e4512 100%)";
+
+const NAVIDAD_2026_VARS = {
+  "--bg": "#ecc76a",
+  "--surface": XMAS_CARD,
+  "--surface-alt": "#efd590",
+  "--accent": "#7a4600",
+  "--accent2": "#8a2d0f",
+  "--text": XMAS_INK,
+  "--text-muted": XMAS_INK_MUTED,
+  "--border": "rgba(92, 55, 5, 0.35)",
+  "--accent2-soft": "rgba(138, 45, 15, 0.12)",
+  "--accent2-softer": "rgba(138, 45, 15, 0.08)",
+  "--accent2-soft-border": "rgba(138, 45, 15, 0.5)",
+  "--accent-soft": "rgba(122, 70, 0, 0.12)",
+  "--accent-softer": "rgba(122, 70, 0, 0.08)",
+  "--accent-soft-border": "rgba(122, 70, 0, 0.5)",
+  "--shadow-rgb": "90, 55, 5",
+  // Botones y banner: dorado pulido (reflejo especular grande arriba,
+  // quiebre de sombra al medio, luz rebotada abajo) con borde liso
+  // biselado: anillo oscuro, luz arriba y sombra abajo por dentro.
+  "--gradient-primary":
+    "radial-gradient(85% 55% at 50% 0%, rgba(255, 255, 255, 0.95), rgba(255, 255, 255, 0) 100%), linear-gradient(180deg, #fff3c0 0%, #f4cd55 38%, #d29a30 55%, #e9b748 80%, #fbe28e 100%)",
+  "--on-primary": XMAS_INK,
+  "--button-shine": `0 0 0 1px ${XMAS_EDGE}, inset 0 2px 0 rgba(255, 255, 255, 0.85), inset 0 -2px 0 rgba(120, 70, 0, 0.45), inset 0 0 0 1px rgba(255, 240, 190, 0.6), 0 2px 0 rgba(90, 55, 5, 0.35), 0 4px 10px rgba(90, 55, 5, 0.35)`,
+  "--button-shine-pressed": `0 0 0 1px ${XMAS_EDGE}, inset 0 2px 5px rgba(90, 55, 5, 0.45), inset 0 -1px 0 rgba(255, 240, 190, 0.6)`,
+  "--sweep-color": "rgba(255, 255, 255, 0.85)",
+  // Títulos de sección en arcoíris oscuro con un filo de luz (grabados);
+  // el título "Pridethink", en arcoíris claro sobre el bronce.
+  "--gradient-text": `linear-gradient(90deg, ${XMAS_RAINBOW_DEEP})`,
+  "--title-depth": "drop-shadow(0 1px 0 rgba(255, 248, 220, 0.7))",
+  // Título "Pridethink": arcoíris claro con contorno marrón oscuro y una
+  // sombra, en una copia detrás de las letras (logoOutline, App.js). Sin
+  // filter en las letras: con background-clip: text se veía un rectángulo.
+  "--logo-gradient": `linear-gradient(90deg, ${XMAS_RAINBOW_LIGHT})`,
+  "--logo-depth": "none",
+  "--logo-outline-color": "#2a1500",
+  "--logo-stroke": "3px #2a1500",
+  "--logo-shadow": "0 2px 3px rgba(20, 10, 0, 0.55)",
+  // Tarjetas: placa dorada clara pulida (brillo especular arriba a la
+  // izquierda, reflejos y sombras en diagonal) con borde doble biselado
+  // (oscuro, claro, oscuro, claro), filo de luz arriba y sombra cálida.
+  "--surface-sheen":
+    "radial-gradient(55% 30% at 18% 0%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0) 70%), linear-gradient(160deg, #fffbe8 0%, #f6e09a 20%, #fff7da 32%, #ecc966 56%, #fbebb4 76%, #e6bd52 100%)",
+  "--shine": `inset 0 0 0 1px ${XMAS_EDGE}, inset 0 0 0 2px #fff6d8, inset 0 0 0 3px #c8963a, inset 0 0 0 4px #fff3cc, inset 0 6px 0 -1px rgba(255, 255, 255, 0.55), inset 0 -8px 14px rgba(150, 95, 10, 0.18), 0 2px 0 rgba(120, 80, 10, 0.35), 0 8px 18px rgba(90, 55, 5, 0.32)`,
+  "--field-shine": "inset 0 2px 4px rgba(90, 55, 5, 0.25), inset 0 0 0 1px rgba(122, 76, 16, 0.55), 0 1px 0 rgba(255, 255, 255, 0.7)",
+  "--chip-shine": `inset 0 1px 0 #ffffff, inset 0 -2px 3px rgba(150, 100, 20, 0.25), 0 0 0 1px rgba(122, 76, 16, 0.5), 0 2px 4px rgba(90, 55, 5, 0.3)`,
+  "--control-ring": `0 0 0 1px ${XMAS_EDGE}`,
+  // Pestañas: pastillas crema; la activa ámbar oscuro con texto crema y la
+  // línea arcoíris abajo.
+  "--tab-bg": "linear-gradient(180deg, #ffffff 0%, #fff6dc 45%, #f2dfa8 100%)",
+  "--tab-active-bg": `linear-gradient(90deg, ${XMAS_RAINBOW}) 0 100% / 100% 3px no-repeat, radial-gradient(70% 40% at 50% 0%, rgba(255, 230, 170, 0.22), rgba(255, 230, 170, 0) 100%), linear-gradient(180deg, #8a5a0c 0%, #6e4106 100%)`,
+  "--tab-active-text": XMAS_CREAM,
+  "--tab-active-border": "#5c3600",
+  // Barras de bronce pulido con un filo de luz arriba; la de abajo con la
+  // línea arcoíris arriba. Íconos crema (blanco el activo) para que se
+  // lean.
+  "--bar-bg": `linear-gradient(180deg, rgba(255, 232, 170, 0.55) 0px, rgba(255, 232, 170, 0) 3px), ${XMAS_BRONZE}`,
+  "--bottom-bar-bg": `linear-gradient(90deg, ${XMAS_RAINBOW}) 0 0 / 100% 2px no-repeat, linear-gradient(180deg, rgba(255, 232, 170, 0.45) 2px, rgba(255, 232, 170, 0) 5px), ${XMAS_BRONZE}`,
+  "--bottom-bar-shine": "0 -4px 12px rgba(60, 35, 0, 0.35)",
+  "--nav-active-color": "#ffffff",
+  "--nav-inactive-color": "#f6dfae",
+  "--nav-active-mark": `linear-gradient(90deg, ${XMAS_RAINBOW})`,
+  "--theme-btn-bg": XMAS_CREAM,
+  "--theme-btn-border": "#5c3600",
+  "--unread-edge": "#8a2d0f",
+  // Fondo: copos grabados, brillos y reflejos sobre la lámina dorada.
+  "--page-bg": "transparent",
+  "--page-glare": [
+    XMAS_EMBOSSED_SNOW,
+    // Brillos especulares (manchas de luz casi blanca) y dos reflejos en
+    // diagonal, sobre la lámina pulida: bandas claras y oscuras marcadas
+    // (lo más oscuro, #cc9a34, deja el texto secundario en 4,9).
+    "radial-gradient(35% 20% at 18% 12%, rgba(255, 255, 255, 0.75), rgba(255, 255, 255, 0) 70%)",
+    "radial-gradient(30% 18% at 85% 38%, rgba(255, 255, 250, 0.6), rgba(255, 255, 250, 0) 70%)",
+    "radial-gradient(40% 22% at 40% 85%, rgba(255, 255, 245, 0.5), rgba(255, 255, 245, 0) 70%)",
+    "linear-gradient(115deg, rgba(255, 255, 240, 0) 28%, rgba(255, 255, 240, 0.55) 38%, rgba(255, 255, 240, 0) 48%)",
+    "linear-gradient(115deg, rgba(255, 255, 240, 0) 64%, rgba(255, 255, 240, 0.4) 71%, rgba(255, 255, 240, 0) 78%)",
+    "linear-gradient(125deg, #d6a63e 0%, #fbe9a6 12%, #cc9a34 26%, #fff6cf 38%, #d2a13a 52%, #f7df8e 64%, #cc9a34 78%, #fbe7a0 90%, #d9aa44 100%)",
+  ].join(", "),
+  // Destello que cruza de vez en cuando (FoilSweep.jsx): luz blanca
+  // translúcida en diagonal, más intensa en el centro.
+  "--foil-sweep":
+    "linear-gradient(105deg, rgba(255, 255, 255, 0) 0%, rgba(255, 252, 235, 0.14) 40%, rgba(255, 255, 255, 0.26) 50%, rgba(255, 252, 235, 0.14) 60%, rgba(255, 255, 255, 0) 100%)",
+  // Aro arcoíris de Momentos (como Ángel).
+  "--moment-unseen-shadow": "0 0 0 2px var(--surface)",
+  "--moment-ring-image": `conic-gradient(from 0deg, ${XMAS_RAINBOW}, #ff4d6d)`,
+  "--moment-ring-halo": "0 0 10px 2px rgba(255, 220, 120, 0.6)",
+  "--moment-glow-shadow": "0 0 0 2px var(--surface), 0 0 16px 6px rgba(255, 220, 120, 0.5)",
+  // Como Pinky y Ángel (punto 83), lo propio de un tema claro.
+  "--disabled-opacity": "0.85",
+  "--veil-active-bg": XMAS_CREAM,
+  "--veil-notice-bg": XMAS_CREAM,
+  "--veil-error-text": "#ffd27a",
+  "--badge-new-bg": "rgba(20, 107, 52, 0.14)",
+  "--badge-new-text": "#0f5a2b",
+  "--badge-used-bg": "rgba(138, 61, 0, 0.14)",
+  "--badge-used-text": "#7a3500",
+  "--close-hover-bg": "#ead08a",
+  // Lluvia de estrellas: se ve sobre el dorado y sobre el negro del visor.
+  "--star-rain-1": "#ffffff",
+  "--star-rain-2": "#c2185b",
+  "--star-rain-3": "#ffd45c",
+  // Nieve que cae: plata brillante con brillo metálico fuerte (bandas muy
+  // claras y muy oscuras), en dos tonos (uno un poco más frío), borde
+  // blanco y una sombra oscura suave alrededor para que resalte sobre el
+  // dorado. Algunos copos destellan en blanco.
+  "--snow-1":
+    "linear-gradient(135deg, #ffffff 0%, #e3e7ee 16%, #8a929f 36%, #fbfcfe 50%, #a7afbb 66%, #6c7482 84%, #eef1f5 100%)",
+  "--snow-2":
+    "linear-gradient(135deg, #ffffff 0%, #d9e0ec 18%, #7d899c 40%, #f6f9fd 54%, #9ba6b7 72%, #66718a 86%, #e6ebf2 100%)",
+  "--snow-edge": "#ffffff",
+  "--snow-shadow": "drop-shadow(0 0 1px rgba(30, 18, 2, 0.85)) drop-shadow(0 0 4px rgba(30, 18, 2, 0.45))",
+  "--snow-glint": "#ffffff",
+};
+
+// Temas especiales guardados. Fechas fijas de UN año; vencidos se ocultan
+// solos y se dejan acá. Mantener la lista de CONTEXTO.md (punto 108) al día.
+export const SPECIAL_THEMES = {
+  // Navidad 2026: del 5 de diciembre de 2026 hasta el 26 de diciembre de
+  // 2026 a las 00:00 (el 25 incluido).
+  navidad2026: {
+    labelKey: "theme.special",
+    vars: NAVIDAD_2026_VARS,
+    relief: true,
+    metaColor: "#7f5218",
+    start: [2026, 12, 5],
+    end: [2026, 12, 26],
+    // Nieve en el fondo (SnowLayer.jsx), con interruptor en el menú.
+    snow: true,
+    // Destello de la lámina que cruza de vez en cuando (FoilSweep.jsx).
+    sweep: true,
+    // Sin logo propio: el de siempre (a pedido de Rorby). Las letras de
+    // "Pridethink" sí: foquitos de estos colores (arcoíris claro), cada uno
+    // con su resplandor, que bajan un poco el brillo y vuelven, a su ritmo
+    // (LogoTitle en App.js). Sobre el bronce, con el contorno oscuro de
+    // --logo-stroke detrás.
+    logoLights: ["#ff8a96", "#ffb35c", "#ffe066", "#6ee79a", "#7cc2ff", "#cfa8ff"],
+  },
+};
+
 // Paleta fija de marca para la pantalla de entrada (AuthScreen.jsx, punto
 // 68, commit 7): la entrada tiene su propio estilo, siempre el mismo, sin
 // importar el tema que cada persona eligió dentro de la app. Mismas
@@ -842,8 +1117,48 @@ export function getRotativeThemeKey(date = new Date()) {
   return order[day - block * n];
 }
 
-// Clave del tema que se ve: la elegida, o la del día si es "rotativo".
+// --- Temas especiales: fechas (punto 108) ---
+
+// [año, mes 1-12, día] → las 00:00 de ese día en la hora local del
+// teléfono (se calcula cada vez, así sigue la zona horaria actual).
+const localMidnight = ([y, m, d]) => new Date(y, m - 1, d).getTime();
+
+export function isSpecialThemeKey(key) {
+  return typeof key === "string" && Object.prototype.hasOwnProperty.call(SPECIAL_THEMES, key);
+}
+
+// ¿Está disponible ahora? Desde start (incluido) hasta end (excluido).
+export function isSpecialThemeActive(key, now = Date.now()) {
+  if (!isSpecialThemeKey(key)) return false;
+  const theme = SPECIAL_THEMES[key];
+  return now >= localMidnight(theme.start) && now < localMidnight(theme.end);
+}
+
+// Claves de los temas especiales disponibles ahora, en orden.
+export function getActiveSpecialThemeKeys(now = Date.now()) {
+  return Object.keys(SPECIAL_THEMES).filter((key) => isSpecialThemeActive(key, now));
+}
+
+// Milisegundos hasta el próximo cambio de un tema especial: su fin si está
+// disponible, su inicio si todavía no empezó; null si ya pasó.
+export function msUntilSpecialThemeChange(key, now = Date.now()) {
+  if (!isSpecialThemeKey(key)) return null;
+  const start = localMidnight(SPECIAL_THEMES[key].start);
+  const end = localMidnight(SPECIAL_THEMES[key].end);
+  if (now < start) return start - now;
+  if (now < end) return end - now;
+  return null;
+}
+
+// Definición de un tema por su clave, fijo o especial.
+export function getThemeDef(key) {
+  return THEMES[key] || SPECIAL_THEMES[key] || null;
+}
+
+// Clave del tema que se ve: la elegida, o la del día si es "rotativo". Un
+// tema especial vale solo mientras está disponible.
 export function resolveThemeKey(key) {
+  if (isSpecialThemeKey(key)) return isSpecialThemeActive(key) ? key : DEFAULT_THEME_KEY;
   const resolved = key === ROTATIVO_KEY ? getRotativeThemeKey() : key;
   return THEMES[resolved] ? resolved : DEFAULT_THEME_KEY;
 }
@@ -863,7 +1178,7 @@ let transitionTimer = null;
 // globales, así que el primer pintado (initTheme) y el resto del uso de
 // la app no animan nada de más.
 export function applyTheme(key, { animate = false } = {}) {
-  const theme = THEMES[resolveThemeKey(key)];
+  const theme = getThemeDef(resolveThemeKey(key));
   const root = document.documentElement;
   if (animate) {
     root.classList.add("pt-theme-transition");
@@ -915,11 +1230,78 @@ export function loadThemePreference() {
   }
 }
 
+// --- Temas especiales: elección guardada en el teléfono (punto 108) ---
+// { uid, key }: la cuenta que lo eligió y la clave. Una sola entrada: si
+// entra otra cuenta en el mismo teléfono, no la hereda (ThemeContext mira
+// el uid). Al cerrar sesión no se borra, así al volver a entrar con la
+// misma cuenta sigue puesto.
+const SPECIAL_STORAGE_KEY = "pridethink-special-theme";
+
+export function loadSpecialThemeChoice(uid) {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SPECIAL_STORAGE_KEY) || "null");
+    if (!saved || !isSpecialThemeKey(saved.key)) return null;
+    if (uid !== undefined && saved.uid !== uid) return null;
+    return saved.key;
+  } catch {
+    return null;
+  }
+}
+
+export function saveSpecialThemeChoice(uid, key) {
+  try {
+    localStorage.setItem(SPECIAL_STORAGE_KEY, JSON.stringify({ uid, key }));
+  } catch {
+    // sin caché local: el tema especial vale hasta recargar
+  }
+}
+
+export function clearSpecialThemeChoice() {
+  try {
+    localStorage.removeItem(SPECIAL_STORAGE_KEY);
+  } catch {
+    // nada que borrar
+  }
+}
+
+// Nieve encendida o apagada (interruptor del menú de temas), por
+// teléfono. Encendida si nunca se tocó.
+const SNOW_STORAGE_KEY = "pridethink-snow";
+
+export function loadSnowEnabled() {
+  try {
+    return localStorage.getItem(SNOW_STORAGE_KEY) !== "off";
+  } catch {
+    return true;
+  }
+}
+
+export function saveSnowEnabled(enabled) {
+  try {
+    localStorage.setItem(SNOW_STORAGE_KEY, enabled ? "on" : "off");
+  } catch {
+    // sin caché local: vale hasta recargar
+  }
+}
+
+// Tema especial para el primer pintado: solo si hay caché del tema de una
+// cuenta (con sesión; al cerrarla se borra) y el especial sigue
+// disponible. Sin uid todavía: se confirma en ThemeContext cuando llega.
+export function loadBootSpecialThemeKey() {
+  try {
+    if (!localStorage.getItem(STORAGE_KEY)) return null;
+  } catch {
+    return null;
+  }
+  const key = loadSpecialThemeChoice();
+  return key && isSpecialThemeActive(key) ? key : null;
+}
+
 // Carga la caché (o "noche" por defecto) y la aplica, sin fundido. La
-// llama index.js antes del primer render (ver ThemeContext.jsx).
-// Devuelve la clave cargada.
+// llama index.js antes del primer render (ver ThemeContext.jsx). Si hay un
+// tema especial elegido y disponible, sale ese. Devuelve la clave aplicada.
 export function initTheme() {
-  const pref = loadThemePreference();
+  const pref = loadBootSpecialThemeKey() || loadThemePreference();
   applyTheme(pref);
   return pref;
 }

@@ -74,6 +74,10 @@ export const translations = {
     "theme.elegante": "Clásico",
     "theme.pinky": "Pinky",
     "theme.angel": "Ángel",
+    // Temas especiales (punto 108, themes.js -> SPECIAL_THEMES): todos se
+    // llaman "Special Pride" en la lista
+    "theme.special": "Special Pride",
+    "nav.snow": "Nieve",
 
     // Login (LoginForm, dentro de AuthProfile.jsx)
     "login.eyebrowBack": "Bienvenido de vuelta",
@@ -918,6 +922,10 @@ export const translations = {
     "theme.elegante": "Classic",
     "theme.pinky": "Pinky",
     "theme.angel": "Angel",
+    // Seasonal themes (point 108, themes.js -> SPECIAL_THEMES): always
+    // listed as "Special Pride"
+    "theme.special": "Special Pride",
+    "nav.snow": "Snow",
 
     // Login (LoginForm, inside AuthProfile.jsx)
     "login.eyebrowBack": "Welcome back",

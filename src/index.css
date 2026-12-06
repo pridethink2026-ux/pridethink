@@ -778,3 +778,87 @@ code {
     scroll-behavior: auto !important;
   }
 }
+
+/* Temas especiales (punto 108). Nieve (SnowLayer.jsx): cada copo cae de
+   arriba hacia abajo con un vaivén lateral de --pt-snow-drift, en bucle.
+   Solo transform. Con "reducir movimiento" SnowLayer no se monta. */
+@keyframes pt-snow-fall {
+  0% {
+    transform: translate3d(0, -5vh, 0);
+  }
+  25% {
+    transform: translate3d(var(--pt-snow-drift, 12px), 22vh, 0);
+  }
+  50% {
+    transform: translate3d(0, 50vh, 0);
+  }
+  75% {
+    transform: translate3d(calc(var(--pt-snow-drift, 12px) * -1), 77vh, 0);
+  }
+  100% {
+    transform: translate3d(0, 105vh, 0);
+  }
+}
+
+/* Destello de la lámina dorada (FoilSweep.jsx): la franja cruza la
+   pantalla de izquierda a derecha en el primer 12 % (~1 s de 9 s) y espera
+   fuera de la vista el resto. Solo transform. */
+@keyframes pt-foil-sweep {
+  0% {
+    transform: translate3d(-50vw, 0, 0);
+  }
+  12% {
+    transform: translate3d(110vw, 0, 0);
+  }
+  100% {
+    transform: translate3d(110vw, 0, 0);
+  }
+}
+
+/* Giro lento de cada copo mientras cae (el dibujo, por dentro). */
+@keyframes pt-snow-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Destello de algunos copos (SnowLayer.jsx): apagado casi todo el tiempo,
+   se enciende y se apaga en un instante. Solo opacity y transform. */
+@keyframes pt-snow-glint {
+  0%,
+  84%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  90% {
+    opacity: 1;
+    transform: scale(1) rotate(20deg);
+  }
+}
+
+/* Letras de "Pridethink" como foquitos (App.js, LogoLetters; temas con
+   logoLights: true): cada letra baja un poco el brillo y el resplandor de
+   su color (--pt-bulb) y vuelve a encenderse, a su ritmo. Nunca se apaga
+   del todo (opacity 0,72 como mínimo). Con "reducir movimiento", quietas y
+   encendidas (el estado de 0 % y 100 % es el encendido). */
+@keyframes pt-logo-bulb {
+  0%,
+  100% {
+    opacity: 1;
+    text-shadow: 0 0 4px var(--pt-bulb), 0 0 10px var(--pt-bulb);
+  }
+  50% {
+    opacity: 0.72;
+    text-shadow: 0 0 1px var(--pt-bulb);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-logo-bulb {
+    animation: none !important;
+  }
+}

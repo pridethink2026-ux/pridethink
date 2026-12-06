@@ -1,13 +1,22 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import React, { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { doc, onSnapshot, setDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
 import {
   applyTheme,
+  clearSpecialThemeChoice,
   clearThemePreference,
   DEFAULT_THEME_KEY,
+  isSpecialThemeActive,
+  isSpecialThemeKey,
   isThemeKey,
+  loadBootSpecialThemeKey,
+  loadSnowEnabled,
+  loadSpecialThemeChoice,
   loadThemePreference,
+  msUntilSpecialThemeChange,
+  saveSnowEnabled,
+  saveSpecialThemeChoice,
   saveThemePreference,
 } from "./themes";
 
@@ -15,8 +24,9 @@ import {
   ThemeContext
   ------------
   Tema visual activo, disponible en toda la app con
-  useTheme() -> { themeKey, setTheme }. `themeKey` es la clave elegida
-  ("noche", "oceano"… o "rotativo"), no el tema resuelto del día.
+  useTheme() -> { themeKey, setTheme, snowEnabled, setSnowEnabled }.
+  `themeKey` es la clave elegida que se ve ("noche", "oceano"…,
+  "rotativo" o un tema especial disponible), no el tema resuelto del día.
 
   Primer pintado (punto 68): index.js llama a initTheme() (themes.js)
   ANTES de root.render, así la primera pantalla ya sale con los colores y
@@ -38,39 +48,78 @@ import {
       pantalla de carga. La entrada usa su paleta fija igual
       (ENTRY_THEME_VARS).
 
+  Temas especiales (punto 108, "Special Pride"): se eligen igual, con
+  setTheme, pero NO se escriben en Firestore (las reglas solo aceptan los
+  temas fijos): la elección queda en el teléfono, por cuenta
+  (saveSpecialThemeChoice). Mientras el tema está disponible se ve ese; el
+  de la cuenta sigue guardado debajo. Al llegar la fecha de fin (un
+  temporizador, y además se revisa al volver a la app, porque el teléfono
+  congela los temporizadores en segundo plano) se vuelve solo al tema de
+  la cuenta, con el fundido, y se borra la elección. Elegir un tema fijo
+  también la borra. No se sincroniza entre dispositivos, a propósito.
+
   setTheme(key) lo aplica al instante con el fundido de tema (la clase
-  .pt-theme-transition en <html>, solo mientras dura el cambio), lo guarda
-  en la caché y lo escribe en private/data con merge:true. Si la escritura
-  falla, el tema vale igual en este dispositivo.
+  .pt-theme-transition en <html>, solo mientras dura el cambio). Con un
+  tema fijo, lo guarda en la caché y lo escribe en private/data con
+  merge:true; si la escritura falla, el tema vale igual en este
+  dispositivo.
+
+  snowEnabled: el interruptor de la nieve de los temas especiales
+  (SnowLayer.jsx), por teléfono, encendido si nunca se tocó.
 */
 
 const ThemeContext = createContext({
   themeKey: DEFAULT_THEME_KEY,
   setTheme: () => {},
+  snowEnabled: true,
+  setSnowEnabled: () => {},
 });
 
-export function ThemeProvider({ children }) {
-  const [themeKey, setThemeKey] = useState(loadThemePreference);
-  const [uid, setUid] = useState(null);
-  // El tema que se ve ahora, para compararlo desde los listeners.
-  const shownRef = useRef(themeKey);
+// setTimeout no acepta más de ~24,8 días.
+const MAX_TIMEOUT_MS = 2147483647;
 
-  const show = useCallback((key, animate) => {
-    if (key === shownRef.current) return;
-    shownRef.current = key;
-    setThemeKey(key);
-    applyTheme(key, { animate });
-  }, []);
+export function ThemeProvider({ children }) {
+  // Tema de la cuenta (o de la caché) y tema especial elegido en este
+  // teléfono. Los mismos valores iniciales que usa initTheme().
+  const [accountKey, setAccountKey] = useState(loadThemePreference);
+  const [specialKey, setSpecialKey] = useState(loadBootSpecialThemeKey);
+  const [uid, setUid] = useState(null);
+  const [snowEnabled, setSnowState] = useState(loadSnowEnabled);
+  // Subirlo vuelve a mirar las fechas (fin del tema especial, volver a la
+  // app).
+  const [clock, setClock] = useState(0);
+
+  const specialShown = specialKey && isSpecialThemeActive(specialKey) ? specialKey : null;
+  const themeKey = specialShown || accountKey;
+
+  // El tema que está pintado (initTheme ya pintó el inicial) y si el
+  // próximo cambio va con fundido: cada cambio de estado lo decide antes.
+  const appliedRef = useRef(themeKey);
+  const animateRef = useRef(false);
+  const specialRef = useRef(specialKey);
+  specialRef.current = specialKey;
+
+  // Antes del pintado, para que no se vea un cuadro con el tema viejo.
+  useLayoutEffect(() => {
+    if (themeKey === appliedRef.current) return;
+    appliedRef.current = themeKey;
+    applyTheme(themeKey, { animate: animateRef.current });
+  }, [themeKey]);
 
   useEffect(() => {
     return onAuthStateChanged(auth, (user) => {
       setUid(user ? user.uid : null);
+      animateRef.current = false;
       if (!user) {
         clearThemePreference();
-        show(DEFAULT_THEME_KEY, false);
+        setAccountKey(DEFAULT_THEME_KEY);
+        setSpecialKey(null);
+      } else {
+        // Solo el tema especial que eligió ESTA cuenta en este teléfono.
+        setSpecialKey(loadSpecialThemeChoice(user.uid));
       }
     });
-  }, [show]);
+  }, []);
 
   useEffect(() => {
     if (!uid) return;
@@ -86,19 +135,64 @@ export function ThemeProvider({ children }) {
         else if (!snap.metadata.fromCache) key = DEFAULT_THEME_KEY;
         else return;
         saveThemePreference(key);
-        show(key, !first);
+        animateRef.current = !first;
+        setAccountKey(key);
         first = false;
       },
       (err) => {
         console.error("ThemeContext: no se pudo leer el tema", err.code, err);
       }
     );
-  }, [uid, show]);
+  }, [uid]);
+
+  // Fecha del tema especial: un temporizador hasta su próximo cambio (fin,
+  // o inicio si todavía no empezó). Si ya pasó, se borra la elección.
+  useEffect(() => {
+    if (!specialKey) return undefined;
+    const ms = msUntilSpecialThemeChange(specialKey);
+    if (ms === null) {
+      clearSpecialThemeChoice();
+      animateRef.current = true;
+      setSpecialKey(null);
+      return undefined;
+    }
+    const timer = setTimeout(() => {
+      animateRef.current = true;
+      setClock((c) => c + 1);
+    }, Math.min(ms + 50, MAX_TIMEOUT_MS));
+    return () => clearTimeout(timer);
+  }, [specialKey, clock]);
+
+  // Al volver a la app se revisan las fechas otra vez: con la app en
+  // segundo plano el teléfono puede no haber disparado el temporizador.
+  useEffect(() => {
+    const recheck = () => {
+      if (document.hidden || !specialRef.current) return;
+      animateRef.current = true;
+      setClock((c) => c + 1);
+    };
+    document.addEventListener("visibilitychange", recheck);
+    window.addEventListener("focus", recheck);
+    return () => {
+      document.removeEventListener("visibilitychange", recheck);
+      window.removeEventListener("focus", recheck);
+    };
+  }, []);
 
   const setTheme = useCallback(
     (key) => {
+      if (isSpecialThemeKey(key)) {
+        if (!isSpecialThemeActive(key)) return;
+        animateRef.current = true;
+        setSpecialKey(key);
+        if (uid) saveSpecialThemeChoice(uid, key);
+        return;
+      }
       if (!isThemeKey(key)) return;
-      show(key, true);
+      animateRef.current = true;
+      setSpecialKey(null);
+      clearSpecialThemeChoice();
+      setAccountKey(key);
       saveThemePreference(key);
       if (uid) {
         setDoc(doc(db, "users", uid, "private", "data"), { theme: key }, { merge: true }).catch((err) => {
@@ -106,10 +200,19 @@ export function ThemeProvider({ children }) {
         });
       }
     },
-    [uid, show]
+    [uid]
   );
 
-  return <ThemeContext.Provider value={{ themeKey, setTheme }}>{children}</ThemeContext.Provider>;
+  const setSnowEnabled = useCallback((enabled) => {
+    setSnowState(enabled);
+    saveSnowEnabled(enabled);
+  }, []);
+
+  return (
+    <ThemeContext.Provider value={{ themeKey, setTheme, snowEnabled, setSnowEnabled }}>
+      {children}
+    </ThemeContext.Provider>
+  );
 }
 
 export function useTheme() {
