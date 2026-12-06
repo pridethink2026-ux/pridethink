@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
-import { DEFAULT_LOOK, isLookSupported, isNeutralLook, renderLook } from "./photoFilters";
-import LookControls, { LookTabs, buildFilterThumbs, thumbSource } from "./LookControls";
+import { DEFAULT_LOOK, isEffectSupported, isLookSupported, isNeutralLook, renderLook } from "./photoFilters";
+import LookControls, { LookTabs, buildEffectThumbs, buildFilterThumbs, thumbSource } from "./LookControls";
 
 /*
   ImageEditor
@@ -34,6 +34,9 @@ import LookControls, { LookTabs, buildFilterThumbs, thumbSource } from "./LookCo
     vivo (sobre una copia del tamaño de la pantalla); en Recortar, la foto
     sin filtro. Al usar la foto, el filtro se aplica al resultado final ya
     recortado y reducido. Si en ese momento WebGL falla, sale sin filtro.
+    Punto 109: con filtros, además la pestaña "Pride" (efectos Pride,
+    `look.effect`), si el teléfono puede dibujarlos. Así salen en el Muro
+    y en Momentos (los dos abren este editor con `withFilters`).
   - `onConfirm(blob)`, `onCancel()` (obligatorias).
   - `onError(code)` (obligatoria): la imagen no se pudo abrir o exportar
     ("decode" | "empty" | "nocontext" | "noblob" — los mismos códigos que
@@ -255,7 +258,8 @@ export default function ImageEditor({
   const vp = useViewport();
   // Punto 105: filtros solo si se pidieron Y el teléfono puede dibujarlos.
   const filtersOn = useMemo(() => withFilters && isLookSupported(), [withFilters]);
-  const [tab, setTab] = useState("crop"); // "crop" | "filters" | "adjust"
+  const effectsOn = useMemo(() => filtersOn && isEffectSupported(), [filtersOn]); // punto 109
+  const [tab, setTab] = useState("crop"); // "crop" | "filters" | "effects" | "adjust"
   const [look, setLook] = useState(DEFAULT_LOOK);
   const previewRef = useRef(null);
   const [working, setWorking] = useState(null); // canvas de la copia de trabajo
@@ -362,6 +366,14 @@ export default function ImageEditor({
     const base = thumbSource(croppedPreview, croppedPreview.width, croppedPreview.height);
     return base ? buildFilterThumbs(base) : null;
   }, [croppedPreview]);
+
+  // Punto 109: las de los efectos Pride, solo al abrir esa pestaña.
+  const onEffectsTab = tab === "effects";
+  const effectThumbs = useMemo(() => {
+    if (!croppedPreview || !onEffectsTab) return null;
+    const base = thumbSource(croppedPreview, croppedPreview.width, croppedPreview.height);
+    return base ? buildEffectThumbs(base) : null;
+  }, [croppedPreview, onEffectsTab]);
 
   // Vista previa en vivo: a lo sumo un dibujo por cuadro de pantalla.
   useEffect(() => {
@@ -489,6 +501,7 @@ export default function ImageEditor({
           tabs={[
             { id: "crop", label: t("filters.tabCrop") },
             { id: "filters", label: t("filters.tabFilters") },
+            ...(effectsOn ? [{ id: "effects", label: t("filters.tabPride") }] : []),
             { id: "adjust", label: t("filters.tabAdjust") },
           ]}
           active={tab}
@@ -539,7 +552,12 @@ export default function ImageEditor({
       )}
 
       {showLook ? (
-        <LookControls mode={tab} look={look} onChange={setLook} thumbs={thumbs} />
+        <LookControls
+          mode={tab}
+          look={look}
+          onChange={setLook}
+          thumbs={onEffectsTab ? effectThumbs : thumbs}
+        />
       ) : (
         <div style={filtersOn ? styles.cropPanel : styles.row}>
           <button

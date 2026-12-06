@@ -15,7 +15,10 @@
   - intensity: 0..100, cuánto del filtro se aplica (100 = completo).
   - brightness, contrast, saturation, warmth: -100..100 (0 = sin cambio).
   - beauty: 0..100 (0 = apagado), ver BELLEZA abajo.
-  Los ajustes se suman ENCIMA del filtro.
+  - effect + effectIntensity (punto 109): uno de EFFECT_IDS ("none" = sin
+    efecto) y 0..100; ver EFECTOS PRIDE abajo. Solo los pide el editor de
+    fotos; un look sin estos campos queda "none" (videos: igual que antes).
+  Los ajustes se suman ENCIMA del filtro, y el efecto encima de todo.
 
   POR QUÉ WEBGL: `ctx.filter` del canvas no funciona en todos los iPhone,
   y recorrer los píxeles en JavaScript es demasiado lento para video. Un
@@ -67,6 +70,40 @@ export const FILTER_IDS = [
 
 export const ADJUSTMENT_IDS = ["brightness", "contrast", "saturation", "warmth"];
 
+/*
+  EFECTOS PRIDE (punto 109): originales, con los colores de las banderas.
+  Van en su propia pestaña (solo en el editor de FOTOS por ahora; los
+  videos después) y se suman ENCIMA del filtro y los ajustes, en una
+  pasada más (EFFECT_SHADER). El orden de esta lista es el número que
+  recibe el programa (uEffect). Todos se ven igual en la miniatura, la
+  vista previa y la foto final: los tamaños son proporción del lado corto.
+  - prisma: haz de luz diagonal desde arriba a la izquierda que se abre
+    en las 6 franjas; pinta sobre todo las partes claras.
+  - prideMap: los tonos pasan a la bandera según su luz (sombras violeta
+    y azul, medios verde y amarillo, luces naranja y rojo).
+  - transPastel: sombras celestes, medios rosados, luces blancas.
+  - biNeon: azul, lavanda y magenta, con brillo en las luces.
+  - lesbian: rosa oscuro en las sombras, rosa en los medios y naranja en
+    las luces.
+  - glitter: destellos en forma de estrella en los puntos más brillantes,
+    cada uno de un color de la bandera.
+  - stainedGlass: piezas de vidrio irregulares teñidas con los colores de
+    la bandera y unidas por líneas de plomo.
+  - prideOutline: los bordes brillan como neón y su color da la vuelta al
+    arcoíris según la dirección del borde; el resto se oscurece.
+*/
+export const EFFECT_IDS = [
+  "none",
+  "prisma",
+  "prideMap",
+  "transPastel",
+  "biNeon",
+  "lesbian",
+  "glitter",
+  "stainedGlass",
+  "prideOutline",
+];
+
 export const DEFAULT_LOOK = Object.freeze({
   filter: "original",
   intensity: 100,
@@ -75,6 +112,8 @@ export const DEFAULT_LOOK = Object.freeze({
   saturation: 0,
   warmth: 0,
   beauty: 0,
+  effect: "none",
+  effectIntensity: 100,
 });
 
 /*
@@ -134,6 +173,8 @@ export function normalizeLook(look) {
     out[id] = Math.round(clampNumber(src[id], -100, 100, 0));
   });
   out.beauty = Math.round(clampNumber(src.beauty, 0, 100, 0));
+  out.effect = EFFECT_IDS.includes(src.effect) ? src.effect : "none";
+  out.effectIntensity = Math.round(clampNumber(src.effectIntensity, 0, 100, 100));
   return out;
 }
 
@@ -142,7 +183,8 @@ export function normalizeLook(look) {
 export function isNeutralLook(look) {
   const l = normalizeLook(look);
   const noFilter = l.filter === "original" || l.intensity === 0;
-  return noFilter && l.beauty === 0 && ADJUSTMENT_IDS.every((id) => l[id] === 0);
+  const noEffect = l.effect === "none" || l.effectIntensity === 0;
+  return noFilter && noEffect && l.beauty === 0 && ADJUSTMENT_IDS.every((id) => l[id] === 0);
 }
 
 // El look pasado a los valores que recibe el programa: filtro escalado por
@@ -162,6 +204,8 @@ function lookUniforms(look) {
     fade: (f.fade || 0) * k,
     vignette: (f.vignette || 0) * k,
     beauty: l.beauty / 100,
+    effect: l.effectIntensity > 0 ? EFFECT_IDS.indexOf(l.effect) : 0,
+    effectAmount: l.effectIntensity / 100,
   };
 }
 
@@ -252,6 +296,231 @@ void main() {
   vec3 smoothed = sum / wsum;
   vec3 original = texture2D(uOriginal, vUv).rgb;
   gl_FragColor = vec4(mix(original, smoothed, uAmount), 1.0);
+}
+`;
+
+// Efectos Pride (punto 109): una pasada encima del color. uImage es la foto
+// ya con filtro y ajustes. uAspect = (ancho, alto) / lado corto: `p` mide
+// en "lados cortos", así los dibujos tienen el mismo tamaño relativo en la
+// miniatura, la vista previa y la foto final. uEdgeStep: paso en píxeles
+// para detectar bordes (crece con la foto, para que se vea igual).
+const EFFECT_SHADER = `${PRECISION}
+varying vec2 vUv;
+uniform sampler2D uImage;
+uniform float uEffect;
+uniform float uAmount;
+uniform vec2 uAspect;
+uniform vec2 uTexel;
+uniform float uEdgeStep;
+
+float lumaOf(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
+
+// Número "al azar" fijo para cada celda (sin sin(), que en teléfonos con
+// poca precisión se repite).
+float hash(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.x + p3.y) * p3.z);
+}
+
+// Las 6 franjas de la bandera del orgullo.
+vec3 flagColor(float i) {
+  i = mod(i, 6.0);
+  if (i < 0.5) return vec3(0.894, 0.012, 0.012);
+  if (i < 1.5) return vec3(1.0, 0.549, 0.0);
+  if (i < 2.5) return vec3(1.0, 0.929, 0.0);
+  if (i < 3.5) return vec3(0.0, 0.502, 0.149);
+  if (i < 4.5) return vec3(0.0, 0.302, 1.0);
+  return vec3(0.459, 0.027, 0.529);
+}
+
+// Franjas con el paso de una a otra suavizado (x de 0 a 6).
+vec3 flagBands(float x) {
+  x = clamp(x, 0.0, 5.999);
+  float i = floor(x);
+  float f = x - i;
+  return mix(flagColor(i), flagColor(min(i + 1.0, 5.0)), smoothstep(0.75, 1.0, f));
+}
+
+// Degradados por luz (t de 0 = sombra a 1 = luz), paradas parejas.
+vec3 grad4(float t, vec3 a, vec3 b, vec3 c, vec3 d) {
+  t = clamp(t, 0.0, 1.0) * 3.0;
+  if (t < 1.0) return mix(a, b, t);
+  if (t < 2.0) return mix(b, c, t - 1.0);
+  return mix(c, d, t - 2.0);
+}
+vec3 grad5(float t, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e) {
+  t = clamp(t, 0.0, 1.0) * 4.0;
+  if (t < 1.0) return mix(a, b, t);
+  if (t < 2.0) return mix(b, c, t - 1.0);
+  if (t < 3.0) return mix(c, d, t - 2.0);
+  return mix(d, e, t - 3.0);
+}
+vec3 grad6(float t, vec3 a, vec3 b, vec3 c, vec3 d, vec3 e, vec3 f) {
+  t = clamp(t, 0.0, 1.0) * 5.0;
+  if (t < 1.0) return mix(a, b, t);
+  if (t < 2.0) return mix(b, c, t - 1.0);
+  if (t < 3.0) return mix(c, d, t - 2.0);
+  if (t < 4.0) return mix(d, e, t - 3.0);
+  return mix(e, f, t - 4.0);
+}
+
+vec3 hsv(float h, float s, float v) {
+  vec3 k = clamp(abs(mod(h * 6.0 + vec3(0.0, 4.0, 2.0), 6.0) - 3.0) - 1.0, 0.0, 1.0);
+  return v * mix(vec3(1.0), k, s);
+}
+
+float lumaAt(vec2 uv) { return lumaOf(texture2D(uImage, uv).rgb); }
+
+// Bordes (Sobel) con paso s, en coordenadas de textura; grad = dirección.
+float sobel(vec2 uv, vec2 s, out vec2 grad) {
+  float tl = lumaAt(uv + s * vec2(-1.0, 1.0));
+  float tc = lumaAt(uv + s * vec2(0.0, 1.0));
+  float tr = lumaAt(uv + s * vec2(1.0, 1.0));
+  float ml = lumaAt(uv + s * vec2(-1.0, 0.0));
+  float mr = lumaAt(uv + s * vec2(1.0, 0.0));
+  float bl = lumaAt(uv + s * vec2(-1.0, -1.0));
+  float bc = lumaAt(uv + s * vec2(0.0, -1.0));
+  float br = lumaAt(uv + s * vec2(1.0, -1.0));
+  float gx = (tr + 2.0 * mr + br) - (tl + 2.0 * ml + bl);
+  float gy = (tl + 2.0 * tc + tr) - (bl + 2.0 * bc + br);
+  grad = vec2(gx, gy);
+  return length(grad);
+}
+
+// Destello de 4 puntas (más 4 chicas en diagonal); d en "radios".
+float starShape(vec2 d) {
+  float ax = abs(d.x);
+  float ay = abs(d.y);
+  float rays = max(0.0, 1.0 - ax) * exp(-ay * 26.0) + max(0.0, 1.0 - ay) * exp(-ax * 26.0);
+  vec2 e = vec2(d.x + d.y, d.x - d.y) * 0.7071;
+  float diag = max(0.0, 1.0 - abs(e.x) * 1.8) * exp(-abs(e.y) * 40.0)
+             + max(0.0, 1.0 - abs(e.y) * 1.8) * exp(-abs(e.x) * 40.0);
+  float core = exp(-dot(d, d) * 60.0);
+  return rays * 0.9 + diag * 0.35 + core * 1.2;
+}
+
+void main() {
+  vec3 c = texture2D(uImage, vUv).rgb;
+  float l = lumaOf(c);
+  vec2 p = vUv * uAspect; // origen abajo a la izquierda
+  vec3 res = c;
+
+  if (uEffect < 1.5) {
+    // Prisma: el haz nace arriba a la izquierda y se abre al avanzar.
+    vec2 q = vec2(p.x, uAspect.y - p.y);
+    float along = dot(q, vec2(0.7071, 0.7071));
+    float across = dot(q, vec2(0.7071, -0.7071));
+    float width = 0.1 + 0.32 * along;
+    float t = across / width * 0.5 + 0.5;
+    float inside = smoothstep(0.0, 0.1, t) * (1.0 - smoothstep(0.9, 1.0, t));
+    float fall = exp(-along * 0.5);
+    float hl = smoothstep(0.25, 0.85, l);
+    float k = inside * (0.25 + 0.75 * hl) * fall;
+    vec3 band = flagBands(t * 6.0);
+    // Teñir (para que se vean las franjas también sobre lo muy claro) y
+    // después un poco de luz encima.
+    vec3 colored = mix(c, band * (0.55 + 0.6 * l), k * 0.7);
+    res = 1.0 - (1.0 - colored) * (1.0 - band * k * 0.25);
+    // Un poco de luz blanca donde nace el haz.
+    res += vec3(1.0) * exp(-along * 5.0) * 0.12 * hl;
+  } else if (uEffect < 2.5) {
+    // Mapa Orgullo.
+    float t = smoothstep(0.03, 0.97, l);
+    vec3 m = grad6(t,
+      vec3(0.30, 0.02, 0.36), vec3(0.0, 0.302, 1.0), vec3(0.0, 0.502, 0.149),
+      vec3(1.0, 0.929, 0.0), vec3(1.0, 0.549, 0.0), vec3(0.894, 0.012, 0.012));
+    res = mix(c, m, 0.9);
+  } else if (uEffect < 3.5) {
+    // Trans Pastel (negros un poco levantados, como un pastel).
+    vec3 m = grad4(l,
+      vec3(0.10, 0.22, 0.32), vec3(0.357, 0.808, 0.98),
+      vec3(0.961, 0.663, 0.722), vec3(1.0));
+    res = mix(c, 0.05 + m * 0.95, 0.9);
+  } else if (uEffect < 4.5) {
+    // Bi Neón, con un brillo magenta alrededor de las luces.
+    vec3 m = grad5(smoothstep(0.02, 0.95, l),
+      vec3(0.04, 0.01, 0.12), vec3(0.0, 0.22, 0.66), vec3(0.608, 0.31, 0.588),
+      vec3(0.839, 0.008, 0.439), vec3(1.0, 0.80, 0.93));
+    float glow = 0.0;
+    for (int i = 0; i < 8; i++) {
+      float a = float(i) * 0.7854;
+      vec2 off = vec2(cos(a), sin(a)) * 0.018 / uAspect;
+      glow += max(lumaAt(vUv + off) - 0.6, 0.0);
+    }
+    m += vec3(0.85, 0.15, 0.6) * glow * 0.35;
+    res = mix(c, m, 0.9);
+  } else if (uEffect < 5.5) {
+    // Lésbico: rosa oscuro, rosa y naranja (con una leve inclinación
+    // hacia el naranja arriba).
+    float t = smoothstep(0.02, 0.97, l) + (vUv.y - 0.5) * 0.08;
+    vec3 m = grad5(t,
+      vec3(0.22, 0.0, 0.12), vec3(0.639, 0.008, 0.384), vec3(0.82, 0.384, 0.643),
+      vec3(1.0, 0.604, 0.337), vec3(1.0, 0.93, 0.86));
+    res = mix(c, m, 0.9);
+  } else if (uEffect < 6.5) {
+    // Purpurina: una posible estrella por celda, solo donde la foto
+    // brilla; se miran las celdas vecinas porque las puntas salen afuera.
+    float cells = 22.0;
+    vec2 g = p * cells;
+    vec2 id = floor(g);
+    vec2 f = g - id;
+    vec3 add = vec3(0.0);
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 o = vec2(float(x), float(y));
+        vec2 cid = id + o;
+        vec2 jitter = vec2(hash(cid), hash(cid + 17.31)) * 0.7 + 0.15;
+        float b = lumaAt((cid + jitter) / cells / uAspect);
+        float prob = smoothstep(0.55, 0.95, b);
+        if (hash(cid + 41.7) < prob * 0.6) {
+          float size = 0.55 + 0.45 * hash(cid + 5.13);
+          float s = starShape((f - o - jitter) / size);
+          vec3 col = mix(flagColor(floor(hash(cid + 9.77) * 6.0)), vec3(1.0), 0.3);
+          add += col * s;
+        }
+      }
+    }
+    res = 1.0 - (1.0 - c) * (1.0 - clamp(add, 0.0, 1.0));
+  } else if (uEffect < 7.5) {
+    // Vitral: celdas de Voronoi (la más cercana y la segunda, para el plomo).
+    float cells = 9.0;
+    vec2 g = p * cells;
+    vec2 id = floor(g);
+    vec2 f = g - id;
+    float f1 = 8.0;
+    float f2 = 8.0;
+    vec2 best = id;
+    for (int y = -1; y <= 1; y++) {
+      for (int x = -1; x <= 1; x++) {
+        vec2 o = vec2(float(x), float(y));
+        vec2 cid = id + o;
+        vec2 pt = o + vec2(hash(cid + 3.1), hash(cid + 27.9)) * 0.85 + 0.075;
+        float d = length(pt - f);
+        if (d < f1) { f2 = f1; f1 = d; best = cid; }
+        else if (d < f2) { f2 = d; }
+      }
+    }
+    vec3 glass = flagColor(floor(hash(best + 11.3) * 6.0));
+    // La foto se sigue viendo a través del vidrio.
+    vec3 tinted = mix(c, glass * (0.25 + 1.1 * l), 0.55);
+    tinted *= 1.0 + 0.2 * (1.0 - smoothstep(0.0, 0.55, f1));
+    float lead = 1.0 - smoothstep(0.035, 0.07, f2 - f1);
+    res = mix(tinted, vec3(0.05, 0.04, 0.06), lead);
+  } else {
+    // Contorno Orgullo: borde fino y un halo más ancho.
+    vec2 g1;
+    vec2 g2;
+    float m1 = sobel(vUv, uTexel * uEdgeStep, g1);
+    float m2 = sobel(vUv, uTexel * uEdgeStep * 3.0, g2);
+    vec3 col1 = hsv(atan(g1.y, g1.x) / 6.2831853 + 0.5, 0.85, 1.0);
+    vec3 col2 = hsv(atan(g2.y, g2.x) / 6.2831853 + 0.5, 0.85, 1.0);
+    float e1 = smoothstep(0.1, 0.45, m1);
+    float e2 = smoothstep(0.1, 0.6, m2) * 0.45;
+    res = c * 0.35 + col1 * e1 * 1.3 + col2 * e2;
+  }
+
+  gl_FragColor = vec4(clamp(mix(c, res, uAmount), 0.0, 1.0), 1.0);
 }
 `;
 
@@ -357,6 +626,16 @@ function createRenderer() {
     "uRange",
     "uAmount",
   ]);
+  // Efectos Pride (punto 109): igual que Belleza, si no compila en algún
+  // teléfono los filtros siguen andando y la pestaña Pride no aparece.
+  const effect = makeProgram(gl, EFFECT_SHADER, [
+    "uImage",
+    "uEffect",
+    "uAmount",
+    "uAspect",
+    "uTexel",
+    "uEdgeStep",
+  ]);
 
   // Un rectángulo que cubre todo el canvas (dos triángulos).
   const buffer = gl.createBuffer();
@@ -379,6 +658,9 @@ function createRenderer() {
     source,
     passA: bilateral ? makeTarget(gl) : null,
     passB: bilateral ? makeTarget(gl) : null,
+    effect,
+    // El color se dibuja acá cuando después va un efecto encima.
+    effectInput: effect ? makeTarget(gl) : null,
     lost: false,
   };
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -404,6 +686,12 @@ function getRenderer() {
 // ¿Se pueden mostrar los filtros en este teléfono?
 export function isLookSupported() {
   return !!getRenderer();
+}
+
+// ¿Se pueden mostrar los efectos Pride (punto 109) en este teléfono?
+export function isEffectSupported() {
+  const r = getRenderer();
+  return !!(r && r.effect && r.effectInput);
 }
 
 function sourceSize(source) {
@@ -473,8 +761,13 @@ export function renderLook(source, look, width, height) {
     // se aplica directo sobre la imagen.
     const input = (v.beauty > 0 && renderBeauty(r, v.beauty, w, h)) || r.source;
 
+    // Con un efecto (punto 109), el color va a una textura intermedia y el
+    // efecto lo dibuja en el canvas. Si no se puede, sale sin efecto.
+    const withEffect = v.effect > 0 && r.effect && r.effectInput && sizeTarget(gl, r.effectInput, w, h);
+
     const u = r.color.uniforms;
     gl.useProgram(r.color.program);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, withEffect ? r.effectInput.framebuffer : null);
     gl.viewport(0, 0, w, h);
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, input);
@@ -488,6 +781,23 @@ export function renderLook(source, look, width, height) {
     gl.uniform1f(u.uFade, v.fade);
     gl.uniform1f(u.uVignette, v.vignette);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+
+    if (withEffect) {
+      const e = r.effect.uniforms;
+      const side = Math.min(w, h);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+      gl.useProgram(r.effect.program);
+      gl.viewport(0, 0, w, h);
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, r.effectInput.texture);
+      gl.uniform1i(e.uImage, 0);
+      gl.uniform1f(e.uEffect, v.effect);
+      gl.uniform1f(e.uAmount, v.effectAmount);
+      gl.uniform2f(e.uAspect, w / side, h / side);
+      gl.uniform2f(e.uTexel, 1 / w, 1 / h);
+      gl.uniform1f(e.uEdgeStep, Math.max(1, side / 600));
+      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    }
     if (gl.getError() !== gl.NO_ERROR || gl.isContextLost()) return null;
     return r.canvas;
   } catch (e) {

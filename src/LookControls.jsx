@@ -1,7 +1,7 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { buttonStyle } from "./ImageEditor";
-import { ADJUSTMENT_IDS, FILTER_IDS, applyLook } from "./photoFilters";
+import { ADJUSTMENT_IDS, EFFECT_IDS, FILTER_IDS, applyLook } from "./photoFilters";
 
 /*
   LookControls — punto 105, parte 2: los controles de filtros y ajustes.
@@ -19,8 +19,12 @@ import { ADJUSTMENT_IDS, FILTER_IDS, applyLook } from "./photoFilters";
       se mueve su barrita (-100..100). Cerca de 0 se pega al 0, para poder
       volver al centro con el dedo. Además "Belleza" (punto 106), de 0
       (apagada) a 100. Si los 5 botones no entran, la fila se desliza.
+    · "effects" (punto 109, solo el editor de fotos): igual que
+      "filters", pero con los efectos Pride (EFFECT_IDS) y su propia
+      intensidad (`effectIntensity`); se suman encima del filtro.
   - buildFilterThumbs(canvas): las miniaturas (dataURL por filtro) a
     partir de un canvas chico de la foto o del cuadro del video.
+  - buildEffectThumbs(canvas): lo mismo, una por efecto Pride.
 
   Colores fijos (blanco sobre el velo negro) igual que ImageEditor y
   VideoTrimmer: van encima de una imagen cualquiera. Los botones usan
@@ -50,6 +54,21 @@ export function buildFilterThumbs(source) {
   });
   return thumbs;
 }
+
+export function buildEffectThumbs(source) {
+  const thumbs = {};
+  EFFECT_IDS.forEach((id) => {
+    const canvas = applyLook(source, { effect: id });
+    thumbs[id] = canvas ? canvas.toDataURL("image/jpeg", 0.8) : null;
+  });
+  return thumbs;
+}
+
+// Tiras de miniaturas: los filtros y los efectos Pride (punto 109).
+const STRIPS = {
+  filters: { ids: FILTER_IDS, key: "filter", amountKey: "intensity", prefix: "filters", none: "original" },
+  effects: { ids: EFFECT_IDS, key: "effect", amountKey: "effectIntensity", prefix: "effects", none: "none" },
+};
 
 // Un canvas chico y cuadrado (centro de la imagen) para las miniaturas.
 export function thumbSource(source, width, height) {
@@ -209,6 +228,12 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
   const [adjustment, setAdjustment] = useState(ADJUSTMENT_IDS[0]);
   const [hovered, setHovered] = useState(null);
 
+  // Punto 109: al pasar de Filtros a Pride (o al revés) se vuelve a la
+  // tira, no a la barrita de intensidad de la otra pestaña.
+  useEffect(() => {
+    setIntensityOpen(false);
+  }, [mode]);
+
   // Punto 106: en pantallas táctiles el "pasar el mouse" se queda pegado
   // en el último botón tocado y se ve igual que el activo; ahí no se usa.
   const hoverProps = (key) =>
@@ -219,16 +244,19 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
         }
       : {};
 
-  if (mode === "filters") {
-    if (intensityOpen && look.filter !== "original") {
+  const strip = STRIPS[mode];
+  if (strip) {
+    const current = look[strip.key] || strip.none;
+    const amount = look[strip.amountKey] ?? 100;
+    if (intensityOpen && current !== strip.none) {
       return (
         <div style={styles.panel}>
           <Slider
-            label={`${t(`filters.${look.filter}`)} · ${t("filters.intensity")}`}
-            value={look.intensity}
+            label={`${t(`${strip.prefix}.${current}`)} · ${t("filters.intensity")}`}
+            value={amount}
             min={0}
             max={100}
-            onChange={(v) => onChange({ ...look, intensity: v })}
+            onChange={(v) => onChange({ ...look, [strip.amountKey]: v })}
           />
           <div style={styles.chips}>
             <button
@@ -244,17 +272,17 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
       );
     }
     const pick = (id) => {
-      if (id === look.filter) {
-        if (id !== "original") setIntensityOpen(true);
+      if (id === current) {
+        if (id !== strip.none) setIntensityOpen(true);
         return;
       }
-      onChange({ ...look, filter: id, intensity: 100 });
+      onChange({ ...look, [strip.key]: id, [strip.amountKey]: 100 });
     };
     return (
       <div style={styles.panel}>
         <div style={styles.strip}>
-          {FILTER_IDS.map((id) => {
-            const selected = look.filter === id;
+          {strip.ids.map((id) => {
+            const selected = current === id;
             return (
               <button
                 key={id}
@@ -268,12 +296,12 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
                 ) : (
                   <span style={styles.thumbImg(selected)} />
                 )}
-                <span style={styles.thumbLabel(selected)}>{t(`filters.${id}`)}</span>
+                <span style={styles.thumbLabel(selected)}>{t(`${strip.prefix}.${id}`)}</span>
               </button>
             );
           })}
         </div>
-        {look.filter !== "original" && <p style={styles.hint}>{t("filters.intensityHint")}</p>}
+        {current !== strip.none && <p style={styles.hint}>{t(`${strip.prefix}.intensityHint`)}</p>}
       </div>
     );
   }
