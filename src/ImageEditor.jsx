@@ -1,7 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
-import { DEFAULT_LOOK, isEffectSupported, isLookSupported, isNeutralLook, renderLook } from "./photoFilters";
+import {
+  DEFAULT_LOOK,
+  isEffectSupported,
+  isLipsSupported,
+  isLookSupported,
+  isNeutralLook,
+  renderLook,
+} from "./photoFilters";
 import LookControls, { LookTabs, buildEffectThumbs, buildFilterThumbs, thumbSource } from "./LookControls";
+import { buildLipMask, detectLips, releaseFaceLandmarker } from "./faceLandmarks";
 
 /*
   ImageEditor
@@ -37,6 +45,12 @@ import LookControls, { LookTabs, buildEffectThumbs, buildFilterThumbs, thumbSour
     Punto 109: con filtros, además la pestaña "Pride" (efectos Pride,
     `look.effect`), si el teléfono puede dibujarlos. Así salen en el Muro
     y en Momentos (los dos abren este editor con `withFilters`).
+    Punto 110: con filtros, en Ajustes el botón "Labios". Al tocarlo se
+    carga el detector (faceLandmarks.js, en el teléfono) y se buscan las
+    caras en el recorte; con la máscara de los labios se pinta el tono en
+    la vista previa y en la foto final. Si cambia el recorte o el giro, se
+    vuelve a buscar (la máscara vieja ya no se usa). Al cerrar el editor
+    se libera el detector.
   - `onConfirm(blob)`, `onCancel()` (obligatorias).
   - `onError(code)` (obligatoria): la imagen no se pudo abrir o exportar
     ("decode" | "empty" | "nocontext" | "noblob" — los mismos códigos que
@@ -66,6 +80,7 @@ import LookControls, { LookTabs, buildEffectThumbs, buildFilterThumbs, thumbSour
 */
 
 const WORKING_MAX = 2048;
+const LIPS_DETECT_MAX = 1024; // lado máximo de la copia donde se busca la cara (punto 110)
 const JPEG_QUALITY = 0.85;
 const HANDLE_HIT = 32; // área táctil de cada esquina, en px de pantalla
 const MIN_CROP_PX = 40; // tamaño mínimo del recorte, en px de pantalla
@@ -259,6 +274,12 @@ export default function ImageEditor({
   // Punto 105: filtros solo si se pidieron Y el teléfono puede dibujarlos.
   const filtersOn = useMemo(() => withFilters && isLookSupported(), [withFilters]);
   const effectsOn = useMemo(() => filtersOn && isEffectSupported(), [filtersOn]); // punto 109
+  const lipsOn = useMemo(() => filtersOn && isLipsSupported(), [filtersOn]); // punto 110
+  // Labios: se pidió la herramienta (se tocó "Labios") y el resultado de
+  // la última búsqueda, con el recorte y el giro para los que vale.
+  const [lipsWanted, setLipsWanted] = useState(false);
+  const [lips, setLips] = useState({ status: "loading", mask: null, crop: null, rotated: null });
+  const lipsTokenRef = useRef(0);
   const [tab, setTab] = useState("crop"); // "crop" | "filters" | "effects" | "adjust"
   const [look, setLook] = useState(DEFAULT_LOOK);
   const previewRef = useRef(null);
@@ -375,6 +396,51 @@ export default function ImageEditor({
     return base ? buildEffectThumbs(base) : null;
   }, [croppedPreview, onEffectsTab]);
 
+  // Punto 110: buscar las caras en el recorte (no mientras se recorta, para
+  // no buscar en cada movimiento). Solo vale la última búsqueda.
+  useEffect(() => {
+    if (!lipsOn || !lipsWanted || !showLook || !rotated || !crop) return;
+    if (lips.crop === crop && lips.rotated === rotated) return; // ya está
+    const token = ++lipsTokenRef.current;
+    setLips({ status: "loading", mask: null, crop: null, rotated: null });
+    const res = Math.min(1, LIPS_DETECT_MAX / Math.max(crop.w, crop.h));
+    const copy = whiteCanvas(Math.max(1, Math.round(crop.w * res)), Math.max(1, Math.round(crop.h * res)));
+    if (!copy) {
+      setLips({ status: "error", mask: null, crop, rotated });
+      return;
+    }
+    copy.ctx.drawImage(rotated, crop.x, crop.y, crop.w, crop.h, 0, 0, copy.canvas.width, copy.canvas.height);
+    detectLips(copy.canvas)
+      .then((faces) => {
+        if (token !== lipsTokenRef.current) return;
+        const mask = buildLipMask(faces, copy.canvas.width, copy.canvas.height);
+        setLips({ status: mask ? "ready" : "noface", mask, crop, rotated });
+      })
+      .catch((err) => {
+        if (token !== lipsTokenRef.current) return;
+        // eslint-disable-next-line no-console
+        console.warn("ImageEditor: no se pudo cargar el detector de caras", err);
+        setLips({ status: "error", mask: null, crop, rotated });
+      });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [lipsOn, lipsWanted, showLook, rotated, crop]);
+
+  // Al cerrar el editor: descartar búsquedas en curso y liberar el detector.
+  useEffect(
+    () => () => {
+      lipsTokenRef.current += 1;
+      releaseFaceLandmarker();
+    },
+    []
+  );
+
+  // La máscara sirve solo para el recorte y el giro con que se hizo.
+  const lipMask = lips.mask && lips.crop === crop && lips.rotated === rotated ? lips.mask : null;
+  const lipsTool = useMemo(
+    () => (lipsOn ? { status: lips.status, onOpen: () => setLipsWanted(true) } : undefined),
+    [lipsOn, lips.status]
+  );
+
   // Vista previa en vivo: a lo sumo un dibujo por cuadro de pantalla.
   useEffect(() => {
     if (!showLook || !croppedPreview) return undefined;
@@ -385,11 +451,11 @@ export default function ImageEditor({
       if (target.height !== croppedPreview.height) target.height = croppedPreview.height;
       const ctx = target.getContext("2d");
       if (!ctx) return;
-      const filtered = renderLook(croppedPreview, look);
+      const filtered = renderLook(croppedPreview, look, undefined, undefined, lipMask);
       ctx.drawImage(filtered || croppedPreview, 0, 0);
     });
     return () => cancelAnimationFrame(frame);
-  }, [showLook, croppedPreview, look, tab]);
+  }, [showLook, croppedPreview, look, tab, lipMask]);
 
   const startDrag = (e, kind) => {
     if (!crop || busy) return;
@@ -462,7 +528,8 @@ export default function ImageEditor({
     // Punto 105: el filtro va sobre el resultado final. Si WebGL falla
     // justo ahora, la foto sale sin filtro (nunca se pierde la foto).
     if (filtersOn && !isNeutralLook(look)) {
-      const filtered = renderLook(out.canvas, look);
+      // Punto 110: la misma máscara de labios (se estira al tamaño final).
+      const filtered = renderLook(out.canvas, look, undefined, undefined, lipMask);
       if (filtered) out.ctx.drawImage(filtered, 0, 0);
       // eslint-disable-next-line no-console
       else console.warn("ImageEditor: no se pudo aplicar el filtro");
@@ -557,6 +624,7 @@ export default function ImageEditor({
           look={look}
           onChange={setLook}
           thumbs={onEffectsTab ? effectThumbs : thumbs}
+          lipsTool={lipsTool}
         />
       ) : (
         <div style={filtersOn ? styles.cropPanel : styles.row}>

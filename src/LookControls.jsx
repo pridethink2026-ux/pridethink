@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { buttonStyle } from "./ImageEditor";
-import { ADJUSTMENT_IDS, EFFECT_IDS, FILTER_IDS, applyLook } from "./photoFilters";
+import { ADJUSTMENT_IDS, EFFECT_IDS, FILTER_IDS, LIP_COLORS, applyLook } from "./photoFilters";
 
 /*
   LookControls — punto 105, parte 2: los controles de filtros y ajustes.
@@ -22,6 +22,12 @@ import { ADJUSTMENT_IDS, EFFECT_IDS, FILTER_IDS, applyLook } from "./photoFilter
     · "effects" (punto 109, solo el editor de fotos): igual que
       "filters", pero con los efectos Pride (EFFECT_IDS) y su propia
       intensidad (`effectIntensity`); se suman encima del filtro.
+    · Labios (punto 110, solo si se pasa `lipsTool`, o sea solo el editor
+      de fotos): un botón más en Ajustes, después de Belleza. Al tocarlo
+      llama a `lipsTool.onOpen()` (quien lo usa carga el detector y busca
+      la cara) y muestra `lipsTool.status`: "loading" (Buscando la
+      cara…), "noface", "error" o "ready" (fila de tonos + barrita de
+      intensidad del tono elegido).
   - buildFilterThumbs(canvas): las miniaturas (dataURL por filtro) a
     partir de un canvas chico de la foto o del cuadro del video.
   - buildEffectThumbs(canvas): lo mismo, una por efecto Pride.
@@ -169,6 +175,27 @@ const styles = {
     textAlign: "right",
   },
   chips: { display: "flex", gap: "6px", justifyContent: "center", flexWrap: "wrap" },
+  // Labios (punto 110): círculos de color; se desliza si no entran.
+  swatchRow: {
+    display: "flex",
+    gap: "8px",
+    overflowX: "auto",
+    padding: "3px 6px",
+    WebkitOverflowScrolling: "touch",
+    scrollbarWidth: "none",
+  },
+  swatch: (background, selected) => ({
+    flex: "0 0 auto",
+    width: "26px",
+    height: "26px",
+    borderRadius: "50%",
+    padding: 0,
+    cursor: "pointer",
+    background,
+    border: "1px solid rgba(255,255,255,0.55)",
+    boxShadow: selected ? "0 0 0 2px #000, 0 0 0 4px #fff" : "none",
+    margin: selected ? "0 3px" : 0,
+  }),
   chipScroll: {
     display: "flex",
     gap: "5px",
@@ -222,7 +249,11 @@ function Slider({ label, value, min, max, onChange }) {
   );
 }
 
-export default function LookControls({ mode, look, onChange, thumbs }) {
+const RAINBOW_SWATCH =
+  "linear-gradient(90deg, #E40303 0 17%, #FF8C00 17% 33%, #FFED00 33% 50%, #008026 50% 67%, #004DFF 67% 83%, #750787 83%)";
+const NO_LIP_SWATCH = "linear-gradient(135deg, #2a2a2a 44%, #fff 44% 56%, #2a2a2a 56%)";
+
+export default function LookControls({ mode, look, onChange, thumbs, lipsTool }) {
   const { t } = useLanguage();
   const [intensityOpen, setIntensityOpen] = useState(false);
   const [adjustment, setAdjustment] = useState(ADJUSTMENT_IDS[0]);
@@ -307,12 +338,71 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
   }
 
   // mode === "adjust"
-  const anyChanged = ADJUST_TOOLS.some((id) => (look[id] || 0) !== 0);
+  // Punto 110: "Labios" solo en el editor de fotos (con lipsTool).
+  const tools = lipsTool ? [...ADJUST_TOOLS, "lips"] : ADJUST_TOOLS;
+  const lipColor = look.lipColor || "none";
+  const lipsChanged = !!lipsTool && lipColor !== "none";
+  const isChanged = (id) => (id === "lips" ? lipsChanged : (look[id] || 0) !== 0);
+  const anyChanged = tools.some(isChanged);
   const isBeauty = adjustment === "beauty";
+  const isLips = adjustment === "lips" && !!lipsTool;
+  const pickTool = (id) => {
+    setAdjustment(id);
+    if (id === "lips" && lipsTool) lipsTool.onOpen();
+  };
+
+  let lipsPanel = null;
+  if (isLips) {
+    const status = lipsTool.status;
+    if (status !== "ready") {
+      const key = status === "noface" ? "lips.noFace" : status === "error" ? "lips.unavailable" : "lips.searching";
+      lipsPanel = (
+        <p style={styles.hint} role="status">
+          {t(key)}
+        </p>
+      );
+    } else {
+      const swatches = [{ id: "none", background: NO_LIP_SWATCH }].concat(
+        LIP_COLORS.map((c) => ({ id: c.id, background: c.hex || RAINBOW_SWATCH }))
+      );
+      lipsPanel = (
+        <>
+          <div style={styles.swatchRow}>
+            {/* Los márgenes "auto" de los extremos la centran cuando entra. */}
+            <span style={{ flex: "0 0 0px", marginLeft: "auto" }} />
+            {swatches.map((s) => (
+              <button
+                key={s.id}
+                type="button"
+                style={styles.swatch(s.background, lipColor === s.id)}
+                aria-label={t(`lips.${s.id}`)}
+                title={t(`lips.${s.id}`)}
+                aria-pressed={lipColor === s.id}
+                onClick={() => onChange({ ...look, lipColor: s.id })}
+              />
+            ))}
+            <span style={{ flex: "0 0 1px", marginRight: "auto" }} />
+          </div>
+          {lipColor !== "none" ? (
+            <Slider
+              label={t(`lips.${lipColor}`)}
+              value={look.lipIntensity ?? 60}
+              min={0}
+              max={100}
+              onChange={(v) => onChange({ ...look, lipIntensity: v })}
+            />
+          ) : (
+            <p style={styles.hint}>{t("lips.pickHint")}</p>
+          )}
+        </>
+      );
+    }
+  }
+
   return (
     <div style={styles.panel}>
       <div style={styles.chipScroll}>
-        {ADJUST_TOOLS.map((id, i) => (
+        {tools.map((id, i) => (
           <button
             key={id}
             type="button"
@@ -329,26 +419,31 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
               flex: "0 0 auto",
               whiteSpace: "nowrap",
               marginLeft: i === 0 ? "auto" : 0,
-              marginRight: i === ADJUST_TOOLS.length - 1 ? "auto" : 0,
+              marginRight: i === tools.length - 1 ? "auto" : 0,
             }}
             aria-pressed={adjustment === id}
-            onClick={() => setAdjustment(id)}
+            onClick={() => pickTool(id)}
             {...hoverProps(id)}
           >
             {t(`filters.${id}`)}
-            {(look[id] || 0) !== 0 ? " •" : ""}
+            {isChanged(id) ? " •" : ""}
           </button>
         ))}
       </div>
-      <Slider
-        label={t(`filters.${adjustment}`)}
-        value={look[adjustment] || 0}
-        // Belleza va de 0 (apagada) a 100; los demás, de -100 a 100.
-        min={isBeauty ? 0 : -100}
-        max={100}
-        onChange={(v) => onChange({ ...look, [adjustment]: v })}
-      />
-      {anyChanged && (
+      {isLips ? (
+        lipsPanel
+      ) : (
+        <Slider
+          label={t(`filters.${adjustment}`)}
+          value={look[adjustment] || 0}
+          // Belleza va de 0 (apagada) a 100; los demás, de -100 a 100.
+          min={isBeauty ? 0 : -100}
+          max={100}
+          onChange={(v) => onChange({ ...look, [adjustment]: v })}
+        />
+      )}
+      {/* En Labios no entra: ahí se quita con el círculo tachado. */}
+      {anyChanged && !isLips && (
         <div style={styles.chips}>
           <button
             type="button"
@@ -358,6 +453,7 @@ export default function LookControls({ mode, look, onChange, thumbs }) {
               ADJUST_TOOLS.forEach((id) => {
                 next[id] = 0;
               });
+              if (lipsTool) next.lipColor = "none";
               onChange(next);
             }}
             {...hoverProps("reset")}

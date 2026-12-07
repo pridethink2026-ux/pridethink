@@ -1,0 +1,50 @@
+MediaPipe Face Landmarker, para el retoque de labios del editor de fotos de
+Pridethink (punto 110). Detecta la cara y los labios EN EL TELEFONO; la foto
+no se sube a ningun servicio.
+
+Licencia: Apache License 2.0 (ver LICENSE y NOTICE en esta carpeta, copiados
+tal cual del paquete oficial). Copyright Google LLC / The MediaPipe Authors.
+
+ORIGEN (descargado el 2026-12-06, solo de fuentes oficiales)
+------------------------------------------------------------
+Paquete oficial de npm @mediapipe/tasks-vision, version 1.3.0
+  (npm pack @mediapipe/tasks-vision@1.3.0;
+   integrity sha512-o6WLaHNBATRfbPJxK/gtsE8qpl4FWyyXNnDBERwRWymZ7Ep+/IcDdvj9hq0OYxotTgW1g8c2HCPRJwkFRVD1qA==)
+  - vision_bundle.mjs          <- package/vision_bundle.mjs  (MODIFICADO, ver abajo)
+  - vision_wasm_internal.js    <- package/wasm/vision_wasm_internal.js    (sin cambios)
+  - vision_wasm_internal.wasm  <- package/wasm/vision_wasm_internal.wasm  (sin cambios)
+  - LICENSE, NOTICE            <- package/LICENSE, package/NOTICE         (sin cambios)
+
+Modelo oficial de Google (almacenamiento de MediaPipe):
+  https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task
+  - face_landmarker.task (sin cambios; 3 758 596 bytes; md5 b0e7274907a1644404fef66b28dd6d85,
+    igual al que informa el servidor; Last-Modified: 2023-05-03)
+
+SHA-256 de cada archivo, para comprobar que nadie los cambio:
+  vision_bundle.mjs          ec77d8e6c31593eb840436916fdd28cc2dd6d152631750b3b7b992145f0b9dd2 (ya modificado)
+  original del paquete       3fafd86d571630b39ca04db9b4c86e78b08cee5aade8896f67e6adc806c058f6
+  vision_wasm_internal.js    63ccda62678e13d5070d638e067406717c299a6e72936979d7c6efc4ae9c272d
+  vision_wasm_internal.wasm  c17c385bfc0000852dacf350f92c19a0e4bc353c2e17d96a866259bc9f68fe8e
+  face_landmarker.task       64184e229b263107bc2b804c6625db1341ff2bb731874b0bcc2fe6544e0bc9ff
+
+CAMBIOS HECHOS POR PRIDETHINK (Apache 2.0, seccion 4b)
+------------------------------------------------------
+Solo en vision_bundle.mjs (tambien anotado en su primera linea):
+  1. Registro de uso APAGADO. MediaPipe trae un registro que cada 60 s manda
+     a Google (https://odml.pa.googleapis.com/v1/log) el tipo de sistema, la
+     version, la herramienta usada y cuanto tardo. No manda la foto, pero si
+     le avisa a Google cada uso y su README pide el consentimiento de cada
+     usuario. En la clase del registro se cambio
+       this.h=setInterval(()=>{this.flush()},6e4)}
+     por
+       this.h=void 0,this.error=Error("Pridethink: registro de uso apagado")}
+     Con `error` puesto, el registro no guarda nada y nunca envia.
+  2. Se quito la ultima linea `//# sourceMappingURL=vision_bundle_mjs.js.map`
+     (el mapa no se incluye; evita un pedido que daria 404).
+
+PARA ACTUALIZAR A OTRA VERSION
+------------------------------
+Crear una carpeta nueva con el numero de version (no pisar esta), repetir el
+cambio 1 (buscar el mismo texto; si no esta, revisar a mano la clase que usa
+odml.pa.googleapis.com), actualizar este archivo y MP_VERSION en
+src/faceLandmarks.js.

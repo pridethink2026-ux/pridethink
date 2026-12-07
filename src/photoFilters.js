@@ -18,6 +18,7 @@
   - effect + effectIntensity (punto 109): uno de EFFECT_IDS ("none" = sin
     efecto) y 0..100; ver EFECTOS PRIDE abajo. Solo los pide el editor de
     fotos; un look sin estos campos queda "none" (videos: igual que antes).
+  - lipColor + lipIntensity (punto 110): ver LABIOS abajo.
   Los ajustes se suman ENCIMA del filtro, y el efecto encima de todo.
 
   POR QUÉ WEBGL: `ctx.filter` del canvas no funciona en todos los iPhone,
@@ -104,6 +105,36 @@ export const EFFECT_IDS = [
   "prideOutline",
 ];
 
+/*
+  LABIOS (punto 110, solo fotos): un tono para los labios, con su
+  barrita (`lipIntensity`, 0..100, empieza en 60). Dónde están los labios
+  NO va en el look: lo detecta faceLandmarks.js y llega a renderLook como
+  máscara (5.º argumento). Sin máscara no se pinta nada. Va primero (después
+  de Belleza), como un maquillaje: el filtro y el efecto van encima.
+  Natural: el tono se sombrea con la luz del propio labio (se ven las
+  líneas y el volumen), los brillos se conservan y el borde se difumina.
+  `hex` null = Arcoíris: las 6 franjas de una comisura a la otra.
+*/
+export const LIP_COLORS = [
+  { id: "nude", hex: "#C98B86" },
+  { id: "coral", hex: "#E86A5C" },
+  { id: "red", hex: "#B3122E" },
+  { id: "wine", hex: "#6E1A2E" },
+  { id: "mauve", hex: "#A8667E" },
+  { id: "transPink", hex: "#F5A9B8" },
+  { id: "transBlue", hex: "#5BCEFA" },
+  { id: "biMagenta", hex: "#D60270" },
+  { id: "lesbianOrange", hex: "#EF7627" },
+  { id: "rainbow", hex: null },
+];
+const LIP_COLOR_IDS = ["none", ...LIP_COLORS.map((c) => c.id)];
+export const DEFAULT_LIP_INTENSITY = 60;
+
+function hexToRgb(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
+}
+
 export const DEFAULT_LOOK = Object.freeze({
   filter: "original",
   intensity: 100,
@@ -114,6 +145,8 @@ export const DEFAULT_LOOK = Object.freeze({
   beauty: 0,
   effect: "none",
   effectIntensity: 100,
+  lipColor: "none",
+  lipIntensity: DEFAULT_LIP_INTENSITY,
 });
 
 /*
@@ -175,6 +208,8 @@ export function normalizeLook(look) {
   out.beauty = Math.round(clampNumber(src.beauty, 0, 100, 0));
   out.effect = EFFECT_IDS.includes(src.effect) ? src.effect : "none";
   out.effectIntensity = Math.round(clampNumber(src.effectIntensity, 0, 100, 100));
+  out.lipColor = LIP_COLOR_IDS.includes(src.lipColor) ? src.lipColor : "none";
+  out.lipIntensity = Math.round(clampNumber(src.lipIntensity, 0, 100, DEFAULT_LIP_INTENSITY));
   return out;
 }
 
@@ -184,7 +219,8 @@ export function isNeutralLook(look) {
   const l = normalizeLook(look);
   const noFilter = l.filter === "original" || l.intensity === 0;
   const noEffect = l.effect === "none" || l.effectIntensity === 0;
-  return noFilter && noEffect && l.beauty === 0 && ADJUSTMENT_IDS.every((id) => l[id] === 0);
+  const noLips = l.lipColor === "none" || l.lipIntensity === 0;
+  return noFilter && noEffect && noLips && l.beauty === 0 && ADJUSTMENT_IDS.every((id) => l[id] === 0);
 }
 
 // El look pasado a los valores que recibe el programa: filtro escalado por
@@ -206,6 +242,8 @@ function lookUniforms(look) {
     beauty: l.beauty / 100,
     effect: l.effectIntensity > 0 ? EFFECT_IDS.indexOf(l.effect) : 0,
     effectAmount: l.effectIntensity / 100,
+    lipColor: l.lipColor === "none" ? null : LIP_COLORS.find((c) => c.id === l.lipColor),
+    lipAmount: l.lipIntensity / 100,
   };
 }
 
@@ -296,6 +334,62 @@ void main() {
   vec3 smoothed = sum / wsum;
   vec3 original = texture2D(uOriginal, vUv).rgb;
   gl_FragColor = vec4(mix(original, smoothed, uAmount), 1.0);
+}
+`;
+
+// Labios (punto 110): uMask es la máscara de faceLandmarks.js (rojo =
+// dónde, verde = posición de comisura a comisura). Se difumina el borde
+// con 5×5 muestras (paso uMaskStep); la posición se promedia solo donde
+// hay labio, así el Arcoíris no se ensucia en el borde.
+const LIPS_SHADER = `${PRECISION}
+varying vec2 vUv;
+uniform sampler2D uImage;
+uniform sampler2D uMask;
+uniform vec2 uMaskStep;
+uniform vec3 uColor;
+uniform float uRainbow;
+uniform float uAmount;
+
+vec3 flagColor(float i) {
+  i = mod(i, 6.0);
+  if (i < 0.5) return vec3(0.894, 0.012, 0.012);
+  if (i < 1.5) return vec3(1.0, 0.549, 0.0);
+  if (i < 2.5) return vec3(1.0, 0.929, 0.0);
+  if (i < 3.5) return vec3(0.0, 0.502, 0.149);
+  if (i < 4.5) return vec3(0.0, 0.302, 1.0);
+  return vec3(0.459, 0.027, 0.529);
+}
+
+void main() {
+  vec3 c = texture2D(uImage, vUv).rgb;
+  float cov = 0.0;
+  float pos = 0.0;
+  for (int j = -2; j <= 2; j++) {
+    for (int i = -2; i <= 2; i++) {
+      vec4 m = texture2D(uMask, vUv + vec2(float(i), float(j)) * uMaskStep);
+      cov += m.r;
+      pos += m.r * m.g;
+    }
+  }
+  pos = pos / max(cov, 0.0001);
+  cov = cov / 25.0;
+  if (cov < 0.002) {
+    gl_FragColor = vec4(c, 1.0);
+    return;
+  }
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  vec3 col = uColor;
+  if (uRainbow > 0.5) {
+    // Las 6 franjas, con el paso de una a otra suavizado.
+    float x = clamp(pos * 6.0, 0.0, 5.999);
+    float k = floor(x);
+    col = mix(flagColor(k), flagColor(min(k + 1.0, 5.0)), smoothstep(0.6, 1.0, x - k));
+  }
+  // El tono sombreado con la luz del labio (líneas y volumen), y los
+  // brillos se conservan.
+  vec3 painted = col * clamp(l * 1.9, 0.0, 1.25);
+  painted = mix(painted, c, smoothstep(0.6, 0.95, l) * 0.55);
+  gl_FragColor = vec4(mix(c, painted, cov * uAmount * 0.85), 1.0);
 }
 `;
 
@@ -636,6 +730,15 @@ function createRenderer() {
     "uTexel",
     "uEdgeStep",
   ]);
+  // Labios (punto 110): si no compila, el botón Labios no aparece.
+  const lips = makeProgram(gl, LIPS_SHADER, [
+    "uImage",
+    "uMask",
+    "uMaskStep",
+    "uColor",
+    "uRainbow",
+    "uAmount",
+  ]);
 
   // Un rectángulo que cubre todo el canvas (dos triángulos).
   const buffer = gl.createBuffer();
@@ -661,6 +764,9 @@ function createRenderer() {
     effect,
     // El color se dibuja acá cuando después va un efecto encima.
     effectInput: effect ? makeTarget(gl) : null,
+    lips,
+    lipMask: lips ? makeTexture(gl) : null,
+    lipsOut: lips ? makeTarget(gl) : null,
     lost: false,
   };
   canvas.addEventListener("webglcontextlost", (e) => {
@@ -692,6 +798,39 @@ export function isLookSupported() {
 export function isEffectSupported() {
   const r = getRenderer();
   return !!(r && r.effect && r.effectInput);
+}
+
+// ¿Se puede pintar los labios (punto 110) en este teléfono? (Además hace
+// falta que cargue el detector: eso lo dice faceLandmarks.js al usarlo.)
+export function isLipsSupported() {
+  const r = getRenderer();
+  return !!(r && r.lips && r.lipMask && r.lipsOut);
+}
+
+// Labios: pinta `inputTexture` con la máscara en lipsOut y devuelve esa
+// textura, o null si no se pudo (entonces se sigue sin labios).
+function renderLips(r, inputTexture, v, mask, w, h) {
+  const { gl, lips, lipsOut, lipMask } = r;
+  if (!lips || !sizeTarget(gl, lipsOut, w, h)) return null;
+  const color = v.lipColor.hex ? hexToRgb(v.lipColor.hex) : [1, 1, 1];
+  const u = lips.uniforms;
+  gl.activeTexture(gl.TEXTURE1);
+  gl.bindTexture(gl.TEXTURE_2D, lipMask);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, mask.canvas);
+  gl.activeTexture(gl.TEXTURE0);
+  gl.bindTexture(gl.TEXTURE_2D, inputTexture);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, lipsOut.framebuffer);
+  gl.useProgram(lips.program);
+  gl.viewport(0, 0, w, h);
+  gl.uniform1i(u.uImage, 0);
+  gl.uniform1i(u.uMask, 1);
+  gl.uniform2f(u.uMaskStep, mask.blurPx / mask.canvas.width, mask.blurPx / mask.canvas.height);
+  gl.uniform3f(u.uColor, color[0], color[1], color[2]);
+  gl.uniform1f(u.uRainbow, v.lipColor.hex ? 0 : 1);
+  gl.uniform1f(u.uAmount, v.lipAmount);
+  gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  return lipsOut.texture;
 }
 
 function sourceSize(source) {
@@ -737,11 +876,14 @@ function renderBeauty(r, amount, w, h) {
 
 /*
   Dibuja `source` con el look en el canvas WebGL COMPARTIDO, a width x
-  height (por defecto, el tamaño de la fuente), y lo devuelve. El mismo
+  height (por defecto, el tamaño de la fuente), y lo devuelve.
+  `lipMask` (opcional, punto 110): { canvas, blurPx } de buildLipMask
+  (faceLandmarks.js), hecha sobre el MISMO recorte que `source` (puede
+  tener otro tamaño: se estira). El mismo
   canvas se reutiliza en la próxima llamada: quien lo necesite guardar lo
   copia antes (applyLook ya lo hace). null si no se pudo.
 */
-export function renderLook(source, look, width, height) {
+export function renderLook(source, look, width, height, lipMask) {
   const r = getRenderer();
   if (!r || !source) return null;
   const size = sourceSize(source);
@@ -759,7 +901,11 @@ export function renderLook(source, look, width, height) {
 
     // Belleza primero (sobre los colores originales); sin ella, el color
     // se aplica directo sobre la imagen.
-    const input = (v.beauty > 0 && renderBeauty(r, v.beauty, w, h)) || r.source;
+    const afterBeauty = (v.beauty > 0 && renderBeauty(r, v.beauty, w, h)) || r.source;
+    // Labios (punto 110): solo con tono elegido Y máscara de la foto.
+    const input =
+      (v.lipColor && v.lipAmount > 0 && lipMask && lipMask.canvas && renderLips(r, afterBeauty, v, lipMask, w, h)) ||
+      afterBeauty;
 
     // Con un efecto (punto 109), el color va a una textura intermedia y el
     // efecto lo dibuja en el canvas. Si no se puede, sale sin efecto.
@@ -810,8 +956,8 @@ export function renderLook(source, look, width, height) {
   Como renderLook, pero devuelve un canvas 2D NUEVO (propio de quien lo
   pide), o null si no se pudo. Con un look neutro igual dibuja (copia).
 */
-export function applyLook(source, look, width, height) {
-  const glCanvas = renderLook(source, look, width, height);
+export function applyLook(source, look, width, height, lipMask) {
+  const glCanvas = renderLook(source, look, width, height, lipMask);
   if (!glCanvas) return null;
   const out = document.createElement("canvas");
   out.width = glCanvas.width;
