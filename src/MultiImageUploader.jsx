@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { storage } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
@@ -63,21 +63,31 @@ import ImageEditor from "./ImageEditor";
   - `maxImages` (número, default 5): `CreateProductScreen.jsx` pasa 5,
     `Feed.jsx` pasa 4.
   - `maxSize` (número, default 1024): lado máximo de la foto, en píxeles.
+  - `hideAddButton` (punto 111, default false): sin el cuadro "+" ni el
+    texto "N de M fotos"; las fotos llegan desde afuera con
+    `ref.current.addFiles(files)` (el botón único de Feed.jsx,
+    MediaPickButton.jsx). Mientras sube una foto se ve igual una miniatura
+    con la ruedita. La Tienda no lo usa y queda como siempre.
 */
 
 const MAX_INPUT_MB = 10;
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export default function MultiImageUploader({
-  basePath,
-  images,
-  onChange,
-  maxImages = 5,
-  maxSize = 1024,
-  // Punto 105: filtros y ajustes en el editor. Solo el Muro (Feed.jsx);
-  // la Tienda no los pidió.
-  withFilters = false,
-}) {
+const MultiImageUploader = forwardRef(function MultiImageUploader(
+  {
+    basePath,
+    images,
+    onChange,
+    maxImages = 5,
+    maxSize = 1024,
+    // Punto 105: filtros y ajustes en el editor. Solo el Muro (Feed.jsx);
+    // la Tienda no los pidió.
+    withFilters = false,
+    // Punto 111: ver el docstring de arriba.
+    hideAddButton = false,
+  },
+  forwardedRef
+) {
   const { t } = useLanguage();
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -105,6 +115,14 @@ export default function MultiImageUploader({
   const handleFile = (e) => {
     const picked = Array.from(e.target.files || []);
     e.target.value = "";
+    addFiles(picked);
+  };
+
+  // Punto 111: lo mismo que elegir con el "+", pero con archivos que llegan
+  // desde afuera (ver `hideAddButton`).
+  useImperativeHandle(forwardedRef, () => ({ addFiles }));
+
+  function addFiles(picked) {
     if (picked.length === 0 || !basePath) return;
 
     setError("");
@@ -134,7 +152,7 @@ export default function MultiImageUploader({
       return { id: queueIdRef.current, file };
     });
     if (accepted.length > 0) setQueue((q) => [...q, ...accepted]);
-  };
+  }
 
   // "Usar foto" en ImageEditor: el Blob ya viene girado, recortado,
   // reducido a maxSize y en JPEG 0.85.
@@ -272,7 +290,13 @@ export default function MultiImageUploader({
           </div>
         ))}
 
-        {images.length < maxImages && (
+        {hideAddButton && busy && (
+          <div style={{ ...thumbStyle, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <span className="pt-spin" style={spinnerStyle} />
+          </div>
+        )}
+
+        {!hideAddButton && images.length < maxImages && (
           <button
             type="button"
             style={addTileStyle}
@@ -299,7 +323,9 @@ export default function MultiImageUploader({
         />
       </div>
 
-      <p style={hintStyle}>{t("image.countHint", { count: images.length, max: maxImages })}</p>
+      {!hideAddButton && (
+        <p style={hintStyle}>{t("image.countHint", { count: images.length, max: maxImages })}</p>
+      )}
 
       {error && <p style={errorStyle}>{error}</p>}
 
@@ -316,4 +342,6 @@ export default function MultiImageUploader({
       )}
     </div>
   );
-}
+});
+
+export default MultiImageUploader;

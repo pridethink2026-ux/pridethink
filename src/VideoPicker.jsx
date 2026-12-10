@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { MAX_VIDEO_SECONDS, videoStatsText } from "./videoCompress";
 import { DEBUG } from "./debug";
@@ -55,11 +55,19 @@ export function videoErrorText(t, job, maxSeconds) {
 // Punto 102: destination es el trabajo de videoJob.js (VIDEO_DEST_FEED o
 // VIDEO_DEST_MOMENT); maxSeconds, el máximo de ese destino (90 el Muro,
 // 77 Momentos).
-export default function VideoPicker({
-  disabled = false,
-  destination = VIDEO_DEST_FEED,
-  maxSeconds = MAX_VIDEO_SECONDS,
-}) {
+// Punto 111: con hideAddButton no se muestra el botón "🎥 Video"; el video
+// llega desde afuera con ref.current.pickFile(file) (el botón único de
+// Feed.jsx, MediaPickButton.jsx) y sigue igual: recorte, compresión, vista
+// previa. Momentos no lo usa y queda como siempre.
+const VideoPicker = forwardRef(function VideoPicker(
+  {
+    disabled = false,
+    destination = VIDEO_DEST_FEED,
+    maxSeconds = MAX_VIDEO_SECONDS,
+    hideAddButton = false,
+  },
+  forwardedRef
+) {
   const { t } = useLanguage();
   const inputRef = useRef(null);
   const job = useVideoJob(destination);
@@ -95,6 +103,12 @@ export default function VideoPicker({
     e.target.value = "";
     if (file) setTrimFile(file);
   };
+
+  useImperativeHandle(forwardedRef, () => ({
+    pickFile: (file) => {
+      if (file) setTrimFile(file);
+    },
+  }));
 
   // `look`: el filtro elegido en el editor (punto 105), o null.
   const handleTrimConfirm = ({ start, end, look }) => {
@@ -190,7 +204,7 @@ export default function VideoPicker({
 
   return (
     <div>
-      {(job.status === "idle" || (job.status === "error" && !job.canRetry)) && (
+      {!hideAddButton && (job.status === "idle" || (job.status === "error" && !job.canRetry)) && (
         <button
           type="button"
           style={addBtnStyle}
@@ -310,4 +324,6 @@ export default function VideoPicker({
       )}
     </div>
   );
-}
+});
+
+export default VideoPicker;

@@ -862,3 +862,53 @@ code {
     animation: none !important;
   }
 }
+
+/* Botón "Foto / Video" del Muro (MediaPickButton.jsx, punto 111). Al
+   tocarlo, las dos fichas del ícono se abren en abanico y vuelven a su
+   lugar (0,32 s, una vez). Solo transform. Se hunde un poco al presionar
+   (en los temas con relieve ya lo hace .pt-relief). Con "reducir
+   movimiento", nada se mueve. */
+.pt-media-btn {
+  transition: transform 0.12s ease;
+}
+.pt-media-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+.pt-media-back,
+.pt-media-front {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+}
+.pt-media-fan .pt-media-back {
+  animation: pt-media-fan-back 0.32s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+.pt-media-fan .pt-media-front {
+  animation: pt-media-fan-front 0.32s cubic-bezier(0.3, 0.7, 0.4, 1) 1;
+}
+@keyframes pt-media-fan-back {
+  0%,
+  100% {
+    transform: rotate(0deg) translateX(0);
+  }
+  45% {
+    transform: rotate(-12deg) translateX(-1.5px);
+  }
+}
+@keyframes pt-media-fan-front {
+  0%,
+  100% {
+    transform: rotate(0deg) translate(0, 0);
+  }
+  45% {
+    transform: rotate(12deg) translate(1.5px, -1px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pt-media-fan .pt-media-back,
+  .pt-media-fan .pt-media-front {
+    animation: none !important;
+  }
+  .pt-media-btn:active:not(:disabled) {
+    transform: none;
+  }
+}

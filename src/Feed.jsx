@@ -18,6 +18,7 @@ import {
 import Avatar from "./Avatar";
 import MultiImageUploader from "./MultiImageUploader";
 import VideoPicker from "./VideoPicker";
+import MediaPickButton from "./MediaPickButton";
 import { useVideoJob, clearVideoJob, publishVideo, VIDEO_DEST_FEED } from "./videoJob";
 import PostVideo from "./PostVideo";
 import MomentsStrip from "./MomentsStrip";
@@ -1062,6 +1063,17 @@ export default function Feed({
   const videoBusy =
     videoJob.status === "working" || videoJob.status === "paused" || videoJob.status === "uploading";
   const [composerNotice, setComposerNotice] = useState("");
+  // Punto 111: un solo botón "Foto / Video" (MediaPickButton.jsx) le pasa
+  // lo elegido al uploader de fotos o al de video, que ya no muestran sus
+  // propios botones. Se ve mientras quepan fotos y no haya un video en curso.
+  const photoPickerRef = useRef(null);
+  const videoPickerRef = useRef(null);
+  const videoFree = videoJob.status === "idle" || (videoJob.status === "error" && !videoJob.canRetry);
+  const showMediaButton = videoFree && composerImages.length < 4;
+  const handlePickPhotos = (files) => {
+    if (videoJob.status !== "idle") clearVideoJob(VIDEO_DEST_FEED);
+    if (photoPickerRef.current) photoPickerRef.current.addFiles(files);
+  };
   useEffect(() => {
     if (!hasVideo) setComposerNotice("");
   }, [hasVideo]);
@@ -1385,22 +1397,27 @@ export default function Feed({
               )}
             </div>
             <div style={styles.composerImagesWrap}>
-              {!hasVideo && (
-                <MultiImageUploader
-                  basePath={`postImages/${currentUid}/${composerPostId}`}
-                  images={composerImages}
-                  onChange={setComposerImages}
-                  maxImages={4}
-                  maxSize={1024}
-                  withFilters
-                />
-              )}
-              {composerImages.length === 0 ? (
-                <div style={hasVideo ? undefined : styles.composerVideoWrap}>
-                  <VideoPicker disabled={posting} />
+              <MultiImageUploader
+                ref={photoPickerRef}
+                basePath={`postImages/${currentUid}/${composerPostId}`}
+                images={composerImages}
+                onChange={setComposerImages}
+                maxImages={4}
+                maxSize={1024}
+                withFilters
+                hideAddButton
+              />
+              <VideoPicker ref={videoPickerRef} disabled={posting} hideAddButton />
+              {showMediaButton && (
+                <div style={composerImages.length > 0 || hasVideo ? styles.composerVideoWrap : undefined}>
+                  <MediaPickButton
+                    photoCount={composerImages.length}
+                    maxPhotos={4}
+                    disabled={posting}
+                    onPhotos={handlePickPhotos}
+                    onVideo={(file) => videoPickerRef.current && videoPickerRef.current.pickFile(file)}
+                  />
                 </div>
-              ) : (
-                <p style={styles.composerHint}>{t("video.photosOrVideo")}</p>
               )}
               {composerNotice && <p style={styles.composerNotice}>{composerNotice}</p>}
             </div>
