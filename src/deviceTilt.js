@@ -122,11 +122,13 @@ export function markTiltAsked() {
 
 // ---- El movimiento ----
 // Cuántos grados de inclinación dan el corrimiento máximo de cada capa, y
-// qué tan rápido siguen las capas al teléfono (por cuadro) y vuelve el
-// centro a la posición en que se sostiene (por lectura del sensor, ~3 s).
-const FULL_TILT_DEG = 18;
-const FOLLOW = 0.08;
-const RECENTER = 0.006;
+// qué tan rápido siguen las capas al teléfono (por cuadro: rápido, ~0,1 s)
+// y vuelve el centro a la posición en que se sostiene (por lectura del
+// sensor: despacio, ~4 s). Segunda versión (punto 112): antes 18° / 0,08 /
+// 0,006 se sentía lento.
+const FULL_TILT_DEG = 12;
+const FOLLOW = 0.22;
+const RECENTER = 0.004;
 const clamp = (v) => Math.max(-1, Math.min(1, v));
 
 // `layers`: refs de las capas; `depths`: píxeles máximos de cada una (las

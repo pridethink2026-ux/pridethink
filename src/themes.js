@@ -129,6 +129,9 @@ const EFFECT_DEFAULTS = {
   "--stars-1": "#ffffff",
   "--stars-2": "#ffffff",
   "--shooting-star": "#ffffff",
+  // Nebulosa de la capa lejana del parallax (StarsLayer.jsx): ninguna por
+  // defecto.
+  "--nebula": "none",
   "--petal-1": "#ffffff",
   "--petal-2": "#ffffff",
   "--petal-heart": "#ffffff",
@@ -420,6 +423,10 @@ const NOCHE_VARS = {
   "--stars-1": "#ffffff",
   "--stars-2": "#d9c9ff",
   "--shooting-star": "#f6f3ff",
+  // Nebulosa violeta suave, casi quieta, en la capa más lejana del parallax
+  // (punto fijo de referencia): una nube lila grande y otra rosada.
+  "--nebula":
+    "radial-gradient(55% 32% at 28% 30%, rgba(150, 110, 255, 0.2), rgba(150, 110, 255, 0) 70%), radial-gradient(45% 28% at 75% 62%, rgba(255, 138, 196, 0.11), rgba(255, 138, 196, 0) 70%), radial-gradient(35% 22% at 55% 45%, rgba(190, 160, 255, 0.1), rgba(190, 160, 255, 0) 70%)",
 };
 
 // Atardecer (punto 75), "Brasas": fondo casi negro con un resplandor de
