@@ -866,34 +866,59 @@ code {
 /* Efectos de fondo de Violet Night y Pinky (punto 112; StarsLayer.jsx,
    PetalsLayer.jsx). Solo transform y opacity. Con "reducir movimiento"
    las capas no se montan (useAmbientMotion.js). */
+/* Titileo: de un brillo bajo a su brillo máximo (--pt-star-max, propio
+   de cada estrella), creciendo un poco; el resplandor (box-shadow) sube
+   y baja con la opacidad. */
 @keyframes pt-star-twinkle {
   0%,
   100% {
-    opacity: 0.25;
-    transform: scale(0.7);
+    opacity: 0.15;
+    transform: scale(0.6);
   }
   50% {
-    opacity: 0.95;
-    transform: scale(1);
+    opacity: var(--pt-star-max, 1);
+    transform: scale(1.15);
   }
 }
-/* La fugaz vive el primer 5 % del ciclo (~0,8 s de 16 s) y espera
-   apagada el resto. */
+/* Destello de 4 puntas de las estrellas grandes: apagado casi todo el
+   ciclo; se enciende girando un poco y se apaga. */
+@keyframes pt-star-rays {
+  0%,
+  78%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1) rotate(20deg);
+  }
+  94% {
+    opacity: 0;
+    transform: scale(0.6) rotate(40deg);
+  }
+}
+/* La fugaz vive el primer 9,5 % del ciclo (~1,5 s de 16 s, a velocidad
+   pareja: animation linear) y espera apagada el resto. La cola crece al
+   salir (scaleX desde la cabeza) y todo se desvanece al final. */
 @keyframes pt-shooting-star {
   0% {
     opacity: 0;
-    transform: translateX(-40px) scaleX(0.3);
+    transform: translateX(-60px) scaleX(0.3);
   }
-  1% {
-    opacity: 0.9;
+  1.5% {
+    opacity: 1;
   }
-  5% {
+  6.5% {
+    opacity: 1;
+  }
+  9.5% {
     opacity: 0;
-    transform: translateX(280px) scaleX(1);
+    transform: translateX(440px) scaleX(1);
   }
   100% {
     opacity: 0;
-    transform: translateX(280px) scaleX(1);
+    transform: translateX(440px) scaleX(1);
   }
 }
 /* Balanceo de cada pétalo mientras cae (por dentro; la caída es
