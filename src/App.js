@@ -35,6 +35,8 @@ import PrideSnowflakeIcon from "./PrideSnowflakeIcon";
 import SnowLayer from "./SnowLayer";
 import StarsLayer from "./StarsLayer";
 import PetalsLayer from "./PetalsLayer";
+import TiltPrompt from "./TiltPrompt";
+import { disableTilt, enableTilt, tiltNeedsPermission, tiltSupported, useTiltPref } from "./deviceTilt";
 import FoilSweep from "./FoilSweep";
 
 /*
@@ -387,6 +389,13 @@ const specialMenuStyles = {
     background: on ? "var(--bg)" : "var(--text-muted)",
     transition: "left 0.2s ease",
   }),
+  // Aviso debajo de "Movimiento con el teléfono" si Safari no dio permiso.
+  hint: {
+    margin: "0 12px 6px",
+    fontSize: "11px",
+    lineHeight: 1.4,
+    color: "var(--text-muted)",
+  },
 };
 
 // Íconos de los temas especiales en el menú (punto 108).
@@ -869,7 +878,12 @@ function ThemeMenu() {
   // el tema puesto tiene un efecto de fondo (para mostrar el interruptor
   // "Efectos de fondo", punto 112).
   const specialKeys = getActiveSpecialThemeKeys();
-  const selectedHasBgFx = themeHasBgFx(getThemeDef(resolveThemeKey(selected)));
+  const selectedDef = getThemeDef(resolveThemeKey(selected));
+  const selectedHasBgFx = themeHasBgFx(selectedDef);
+  // Parallax de las estrellas (punto 112): solo Violet Night, con los
+  // efectos encendidos y en un teléfono (deviceTilt.js).
+  const tilt = useTiltPref();
+  const showTiltRow = selectedDef?.bgFx === "stars" && bgFxEnabled && tiltSupported();
   // { id, x, y } de la explosión en curso (centro del botón en la
   // ventana), o null. El id cambia en cada apertura para reiniciar las
   // animaciones aunque se toque de nuevo antes de que terminen.
@@ -1043,6 +1057,28 @@ function ThemeMenu() {
                 <span style={specialMenuStyles.knob(bgFxEnabled)} />
               </span>
             </button>
+          )}
+          {/* Punto 112, parallax: en el iPhone, encenderla pide el permiso
+              del sensor a Safari (tiene que ser dentro de este toque). */}
+          {showTiltRow && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={tilt.enabled}
+              style={specialMenuStyles.bgFxRow}
+              onClick={() => (tilt.enabled ? disableTilt() : enableTilt())}
+            >
+              <span>
+                <span aria-hidden="true">📱 </span>
+                {t("tilt.menu")}
+              </span>
+              <span style={specialMenuStyles.track(tilt.enabled)} aria-hidden="true">
+                <span style={specialMenuStyles.knob(tilt.enabled)} />
+              </span>
+            </button>
+          )}
+          {showTiltRow && tilt.denied && tiltNeedsPermission() && (
+            <p style={specialMenuStyles.hint}>{t("tilt.denied")}</p>
           )}
         </div>
       )}
@@ -1439,6 +1475,7 @@ function App() {
     <div style={{ paddingBottom: isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 8}px + ${SAFE_BOTTOM})` : 0 }}>
       <ThemeBackgroundFx />
       <ThemeSweep />
+      <TiltPrompt bottom={isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 12}px + ${SAFE_BOTTOM})` : "20px"} />
       <header style={isMobile ? navStyles.bar : { ...navStyles.bar, ...navStyles.stickyBar(scrolled) }}>
         <div style={navStyles.logoSlot}>
           <ThemeLogo />

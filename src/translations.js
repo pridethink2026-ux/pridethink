@@ -78,6 +78,13 @@ export const translations = {
     // llaman "Special Pride" en la lista
     "theme.special": "Special Pride",
     "nav.bgEffects": "Efectos de fondo",
+    // Parallax de Violet Night (deviceTilt.js, TiltPrompt.jsx; punto 112)
+    "tilt.menu": "Movimiento con el teléfono",
+    "tilt.denied": "Safari no dio permiso para el sensor de movimiento. Si no aparece el pedido, cierra la app, vuelve a abrirla y tócalo otra vez.",
+    "tilt.promptTitle": "✨ ¿Activar el efecto 3D?",
+    "tilt.promptText": "Inclina tu teléfono para ver las estrellas moverse",
+    "tilt.activate": "Activar",
+    "tilt.notNow": "Ahora no",
 
     // Login (LoginForm, dentro de AuthProfile.jsx)
     "login.eyebrowBack": "Bienvenido de vuelta",
@@ -962,6 +969,13 @@ export const translations = {
     // listed as "Special Pride"
     "theme.special": "Special Pride",
     "nav.bgEffects": "Background effects",
+    // Violet Night parallax (deviceTilt.js, TiltPrompt.jsx; punto 112)
+    "tilt.menu": "Move with your phone",
+    "tilt.denied": "Safari didn't allow the motion sensor. If the request doesn't appear, close the app, open it again and tap this again.",
+    "tilt.promptTitle": "✨ Turn on the 3D effect?",
+    "tilt.promptText": "Tilt your phone to see the stars move",
+    "tilt.activate": "Turn on",
+    "tilt.notNow": "Not now",
 
     // Login (LoginForm, inside AuthProfile.jsx)
     "login.eyebrowBack": "Welcome back",
