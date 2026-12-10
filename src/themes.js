@@ -123,6 +123,15 @@ const EFFECT_DEFAULTS = {
   "--snow-edge": "transparent",
   "--snow-shadow": "none",
   "--snow-glint": "#ffffff",
+  // Efectos de fondo de Violet Night y Pinky (punto 112): estrellitas y la
+  // fugaz (StarsLayer.jsx), pétalos y corazones (PetalsLayer.jsx). Solo se
+  // ven en un tema con bgFx; cada uno pone los suyos.
+  "--stars-1": "#ffffff",
+  "--stars-2": "#ffffff",
+  "--shooting-star": "#ffffff",
+  "--petal-1": "#ffffff",
+  "--petal-2": "#ffffff",
+  "--petal-heart": "#ffffff",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -407,6 +416,10 @@ const NOCHE_VARS = {
   // Punto 83: "Publicar" del editor y "Enviar" de los Momentos (lila
   // claro con texto oscuro) piden un poco más.
   "--disabled-opacity": "0.75",
+  // Punto 112: estrellitas blancas y lila, fugaz blanca (StarsLayer.jsx).
+  "--stars-1": "#ffffff",
+  "--stars-2": "#d9c9ff",
+  "--shooting-star": "#f6f3ff",
 };
 
 // Atardecer (punto 75), "Brasas": fondo casi negro con un resplandor de
@@ -687,6 +700,11 @@ const PINKY_VARS = {
   "--badge-new-text": "#0f5a2b",
   "--badge-used-bg": "rgba(138, 61, 0, 0.14)",
   "--badge-used-text": "#7a3500",
+  // Punto 112: pétalos rosa fuerte y blancos, corazones frambuesa
+  // (PetalsLayer.jsx; semitransparentes sobre el rosa claro).
+  "--petal-1": "#ff7fae",
+  "--petal-2": "#ffffff",
+  "--petal-heart": "#e0457f",
   // Punto 104: botón "Eliminar" que aparece al deslizar una conversación
   // del Chat a la izquierda. El mismo rojo en todos los temas (se lee
   // sobre fondos claros y oscuros); el texto blanco tiene contraste 4.6:1.
@@ -701,6 +719,8 @@ export const THEMES = {
     vars: NOCHE_VARS,
     // Activa .pt-relief (index.css) en los botones principales.
     relief: true,
+    // Punto 112: estrellitas que titilan y una fugaz (StarsLayer.jsx).
+    bgFx: "stars",
   },
   arcoiris: {
     labelKey: "theme.arcoiris",
@@ -744,6 +764,8 @@ export const THEMES = {
     vars: PINKY_VARS,
     relief: true,
     metaColor: "#ffd0dc",
+    // Punto 112: pétalos y corazoncitos que caen (PetalsLayer.jsx).
+    bgFx: "petals",
   },
   // Ángel (punto 85): clave "angel" (sin tilde), en firestore.rules. Ícono
   // propio (AngelWingsIcon.jsx) y, solo en este tema, íconos de línea en la
@@ -1276,21 +1298,29 @@ export function clearSpecialThemeChoice() {
   }
 }
 
-// Nieve encendida o apagada (interruptor del menú de temas), por
-// teléfono. Encendida si nunca se tocó.
-const SNOW_STORAGE_KEY = "pridethink-snow";
+// Interruptor "Efectos de fondo" del menú de temas (punto 112; antes
+// "Nieve", punto 108): uno solo para la nieve de Navidad, las estrellas de
+// Violet Night y los pétalos de Pinky. Por teléfono, encendido si nunca se
+// tocó. Usa la misma clave que la nieve: quien la apagó lo sigue teniendo
+// apagado.
+const BG_FX_STORAGE_KEY = "pridethink-snow";
 
-export function loadSnowEnabled() {
+// Si el tema (ya resuelto, ver resolveThemeKey) tiene un efecto de fondo.
+export function themeHasBgFx(def) {
+  return !!(def && (def.snow || def.bgFx));
+}
+
+export function loadBgFxEnabled() {
   try {
-    return localStorage.getItem(SNOW_STORAGE_KEY) !== "off";
+    return localStorage.getItem(BG_FX_STORAGE_KEY) !== "off";
   } catch {
     return true;
   }
 }
 
-export function saveSnowEnabled(enabled) {
+export function saveBgFxEnabled(enabled) {
   try {
-    localStorage.setItem(SNOW_STORAGE_KEY, enabled ? "on" : "off");
+    localStorage.setItem(BG_FX_STORAGE_KEY, enabled ? "on" : "off");
   } catch {
     // sin caché local: vale hasta recargar
   }

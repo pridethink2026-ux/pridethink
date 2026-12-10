@@ -10,12 +10,12 @@ import {
   isSpecialThemeActive,
   isSpecialThemeKey,
   isThemeKey,
+  loadBgFxEnabled,
   loadBootSpecialThemeKey,
-  loadSnowEnabled,
   loadSpecialThemeChoice,
   loadThemePreference,
   msUntilSpecialThemeChange,
-  saveSnowEnabled,
+  saveBgFxEnabled,
   saveSpecialThemeChoice,
   saveThemePreference,
 } from "./themes";
@@ -24,7 +24,7 @@ import {
   ThemeContext
   ------------
   Tema visual activo, disponible en toda la app con
-  useTheme() -> { themeKey, setTheme, snowEnabled, setSnowEnabled }.
+  useTheme() -> { themeKey, setTheme, bgFxEnabled, setBgFxEnabled }.
   `themeKey` es la clave elegida que se ve ("noche", "oceano"…,
   "rotativo" o un tema especial disponible), no el tema resuelto del día.
 
@@ -64,15 +64,17 @@ import {
   merge:true; si la escritura falla, el tema vale igual en este
   dispositivo.
 
-  snowEnabled: el interruptor de la nieve de los temas especiales
-  (SnowLayer.jsx), por teléfono, encendido si nunca se tocó.
+  bgFxEnabled: el interruptor "Efectos de fondo" (punto 112; antes solo la
+  nieve, punto 108): nieve de Navidad (SnowLayer.jsx), estrellas de Violet
+  Night (StarsLayer.jsx) y pétalos de Pinky (PetalsLayer.jsx). Por
+  teléfono, encendido si nunca se tocó.
 */
 
 const ThemeContext = createContext({
   themeKey: DEFAULT_THEME_KEY,
   setTheme: () => {},
-  snowEnabled: true,
-  setSnowEnabled: () => {},
+  bgFxEnabled: true,
+  setBgFxEnabled: () => {},
 });
 
 // setTimeout no acepta más de ~24,8 días.
@@ -84,7 +86,7 @@ export function ThemeProvider({ children }) {
   const [accountKey, setAccountKey] = useState(loadThemePreference);
   const [specialKey, setSpecialKey] = useState(loadBootSpecialThemeKey);
   const [uid, setUid] = useState(null);
-  const [snowEnabled, setSnowState] = useState(loadSnowEnabled);
+  const [bgFxEnabled, setBgFxState] = useState(loadBgFxEnabled);
   // Subirlo vuelve a mirar las fechas (fin del tema especial, volver a la
   // app).
   const [clock, setClock] = useState(0);
@@ -203,13 +205,13 @@ export function ThemeProvider({ children }) {
     [uid]
   );
 
-  const setSnowEnabled = useCallback((enabled) => {
-    setSnowState(enabled);
-    saveSnowEnabled(enabled);
+  const setBgFxEnabled = useCallback((enabled) => {
+    setBgFxState(enabled);
+    saveBgFxEnabled(enabled);
   }, []);
 
   return (
-    <ThemeContext.Provider value={{ themeKey, setTheme, snowEnabled, setSnowEnabled }}>
+    <ThemeContext.Provider value={{ themeKey, setTheme, bgFxEnabled, setBgFxEnabled }}>
       {children}
     </ThemeContext.Provider>
   );

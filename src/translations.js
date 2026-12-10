@@ -77,7 +77,7 @@ export const translations = {
     // Temas especiales (punto 108, themes.js -> SPECIAL_THEMES): todos se
     // llaman "Special Pride" en la lista
     "theme.special": "Special Pride",
-    "nav.snow": "Nieve",
+    "nav.bgEffects": "Efectos de fondo",
 
     // Login (LoginForm, dentro de AuthProfile.jsx)
     "login.eyebrowBack": "Bienvenido de vuelta",
@@ -961,7 +961,7 @@ export const translations = {
     // Seasonal themes (point 108, themes.js -> SPECIAL_THEMES): always
     // listed as "Special Pride"
     "theme.special": "Special Pride",
-    "nav.snow": "Snow",
+    "nav.bgEffects": "Background effects",
 
     // Login (LoginForm, inside AuthProfile.jsx)
     "login.eyebrowBack": "Welcome back",

@@ -863,6 +863,50 @@ code {
   }
 }
 
+/* Efectos de fondo de Violet Night y Pinky (punto 112; StarsLayer.jsx,
+   PetalsLayer.jsx). Solo transform y opacity. Con "reducir movimiento"
+   las capas no se montan (useAmbientMotion.js). */
+@keyframes pt-star-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.7);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+/* La fugaz vive el primer 5 % del ciclo (~0,8 s de 16 s) y espera
+   apagada el resto. */
+@keyframes pt-shooting-star {
+  0% {
+    opacity: 0;
+    transform: translateX(-40px) scaleX(0.3);
+  }
+  1% {
+    opacity: 0.9;
+  }
+  5% {
+    opacity: 0;
+    transform: translateX(280px) scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(280px) scaleX(1);
+  }
+}
+/* Balanceo de cada pétalo mientras cae (por dentro; la caída es
+   pt-snow-fall). */
+@keyframes pt-petal-sway {
+  from {
+    transform: rotate(-28deg);
+  }
+  to {
+    transform: rotate(28deg);
+  }
+}
+
 /* Botón "Foto / Video" del Muro (MediaPickButton.jsx, punto 111). Al
    tocarlo, las dos fichas del ícono se abren en abanico y vuelven a su
    lugar (0,32 s, una vez). Solo transform. Se hunde un poco al presionar

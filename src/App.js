@@ -18,13 +18,23 @@ import { useFollowsMigration } from "./follows";
 import { useChatsMigration, useChatUnread } from "./chatMessages";
 import { setAppBadge } from "./appBadge";
 import { useLanguage } from "./LanguageContext";
-import { THEMES, SPECIAL_THEMES, ROTATIVO_KEY, resolveThemeKey, getThemeDef, getActiveSpecialThemeKeys } from "./themes";
+import {
+  THEMES,
+  SPECIAL_THEMES,
+  ROTATIVO_KEY,
+  resolveThemeKey,
+  getThemeDef,
+  getActiveSpecialThemeKeys,
+  themeHasBgFx,
+} from "./themes";
 import { useTheme } from "./ThemeContext";
 import { playThemeSound } from "./themeSounds";
 import PinkyHeartIcon from "./PinkyHeartIcon";
 import AngelWingsIcon from "./AngelWingsIcon";
 import PrideSnowflakeIcon from "./PrideSnowflakeIcon";
 import SnowLayer from "./SnowLayer";
+import StarsLayer from "./StarsLayer";
+import PetalsLayer from "./PetalsLayer";
 import FoilSweep from "./FoilSweep";
 
 /*
@@ -337,10 +347,10 @@ const themeStyles = {
   dropIcon: { display: "flex" },
 };
 
-// Interruptor de la nieve en el menú de temas, debajo de "Special Pride"
-// (punto 108).
+// Interruptor "Efectos de fondo" al final del menú de temas (punto 112;
+// antes "Nieve", debajo de "Special Pride", punto 108).
 const specialMenuStyles = {
-  snowRow: {
+  bgFxRow: {
     display: "flex",
     alignItems: "center",
     justifyContent: "space-between",
@@ -449,12 +459,18 @@ function LogoTitle() {
   );
 }
 
-// Nieve de fondo (punto 108): solo con un tema especial con snow: true y
-// el interruptor encendido.
-function ThemeSnow() {
-  const { themeKey, snowEnabled } = useTheme();
-  const snow = !!getThemeDef(resolveThemeKey(themeKey))?.snow;
-  return snow && snowEnabled ? <SnowLayer /> : null;
+// Efectos de fondo animados, con el interruptor "Efectos de fondo"
+// encendido: la nieve de los temas especiales con snow: true (punto 108) y,
+// desde el punto 112, las estrellas de Violet Night y los pétalos de Pinky
+// (bgFx en themes.js). Con "Rotativo", los del tema del día.
+function ThemeBackgroundFx() {
+  const { themeKey, bgFxEnabled } = useTheme();
+  if (!bgFxEnabled) return null;
+  const def = getThemeDef(resolveThemeKey(themeKey));
+  if (def?.snow) return <SnowLayer />;
+  if (def?.bgFx === "stars") return <StarsLayer />;
+  if (def?.bgFx === "petals") return <PetalsLayer />;
+  return null;
 }
 
 // Destello que cruza la pantalla de vez en cuando (punto 108): solo con un
@@ -847,12 +863,13 @@ const THEME_SVG_ICONS = {
 
 function ThemeMenu() {
   const { t } = useLanguage();
-  const { themeKey: selected, setTheme, snowEnabled, setSnowEnabled } = useTheme();
+  const { themeKey: selected, setTheme, bgFxEnabled, setBgFxEnabled } = useTheme();
   const [open, setOpen] = useState(false);
   // Temas especiales disponibles hoy (se calcula al dibujar el menú) y si
-  // el tema puesto tiene nieve (para mostrar su interruptor).
+  // el tema puesto tiene un efecto de fondo (para mostrar el interruptor
+  // "Efectos de fondo", punto 112).
   const specialKeys = getActiveSpecialThemeKeys();
-  const selectedHasSnow = !!getThemeDef(resolveThemeKey(selected))?.snow;
+  const selectedHasBgFx = themeHasBgFx(getThemeDef(resolveThemeKey(selected)));
   // { id, x, y } de la explosión en curso (centro del botón en la
   // ventana), o null. El id cambia en cada apertura para reiniciar las
   // animaciones aunque se toque de nuevo antes de que terminen.
@@ -974,41 +991,22 @@ function ThemeMenu() {
           })}
           {/* Punto 108: el tema especial disponible hoy, en la misma lista,
               debajo de Ángel; siempre se llama "Special Pride". Desaparece
-              solo al vencer. Con él puesto, debajo va el interruptor de la
-              nieve. */}
+              solo al vencer. */}
           {specialKeys.map((key) => {
             const SvgIcon = SPECIAL_THEME_ICONS[key];
             return (
-              <React.Fragment key={key}>
-                <button
-                  type="button"
-                  style={themeStyles.option(selected === key)}
-                  aria-pressed={selected === key}
-                  onClick={() => handleSelect(key)}
-                >
-                  <span style={themeStyles.animatedIcon} aria-hidden="true">
-                    {SvgIcon ? <SvgIcon /> : "✨"}
-                  </span>
-                  <span>{t(SPECIAL_THEMES[key].labelKey)}</span>
-                </button>
-                {selected === key && selectedHasSnow && (
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={snowEnabled}
-                    style={specialMenuStyles.snowRow}
-                    onClick={() => setSnowEnabled(!snowEnabled)}
-                  >
-                    <span>
-                      <span aria-hidden="true">❄️ </span>
-                      {t("nav.snow")}
-                    </span>
-                    <span style={specialMenuStyles.track(snowEnabled)} aria-hidden="true">
-                      <span style={specialMenuStyles.knob(snowEnabled)} />
-                    </span>
-                  </button>
-                )}
-              </React.Fragment>
+              <button
+                type="button"
+                key={key}
+                style={themeStyles.option(selected === key)}
+                aria-pressed={selected === key}
+                onClick={() => handleSelect(key)}
+              >
+                <span style={themeStyles.animatedIcon} aria-hidden="true">
+                  {SvgIcon ? <SvgIcon /> : "✨"}
+                </span>
+                <span>{t(SPECIAL_THEMES[key].labelKey)}</span>
+              </button>
             );
           })}
           <button
@@ -1026,6 +1024,26 @@ function ThemeMenu() {
             </span>{" "}
             {t("nav.themeRotating")}
           </button>
+          {/* Punto 112: un solo interruptor para la nieve, las estrellas y
+              los pétalos, al final del menú, solo si el tema puesto (o el
+              del día, con Rotativo) tiene un efecto de fondo. */}
+          {selectedHasBgFx && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={bgFxEnabled}
+              style={specialMenuStyles.bgFxRow}
+              onClick={() => setBgFxEnabled(!bgFxEnabled)}
+            >
+              <span>
+                <span aria-hidden="true">✨ </span>
+                {t("nav.bgEffects")}
+              </span>
+              <span style={specialMenuStyles.track(bgFxEnabled)} aria-hidden="true">
+                <span style={specialMenuStyles.knob(bgFxEnabled)} />
+              </span>
+            </button>
+          )}
         </div>
       )}
     </div>
@@ -1419,7 +1437,7 @@ function App() {
 
   return (
     <div style={{ paddingBottom: isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 8}px + ${SAFE_BOTTOM})` : 0 }}>
-      <ThemeSnow />
+      <ThemeBackgroundFx />
       <ThemeSweep />
       <header style={isMobile ? navStyles.bar : { ...navStyles.bar, ...navStyles.stickyBar(scrolled) }}>
         <div style={navStyles.logoSlot}>
