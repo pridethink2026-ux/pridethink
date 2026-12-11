@@ -26,6 +26,7 @@ import {
   getThemeDef,
   getActiveSpecialThemeKeys,
   themeHasBgFx,
+  themeHasParallax,
 } from "./themes";
 import { useTheme } from "./ThemeContext";
 import { playThemeSound } from "./themeSounds";
@@ -892,11 +893,10 @@ function ThemeMenu() {
   const specialKeys = getActiveSpecialThemeKeys();
   const selectedDef = getThemeDef(resolveThemeKey(selected));
   const selectedHasBgFx = themeHasBgFx(selectedDef);
-  // Parallax (punto 112): las estrellas de Violet Night y las alas Pride de
-  // Angel, con los efectos encendidos y en un teléfono (deviceTilt.js).
+  // Parallax (puntos 112 y 113): todos los temas con efecto de fondo, con
+  // los efectos encendidos y en un teléfono (deviceTilt.js).
   const tilt = useTiltPref();
-  const showTiltRow =
-    (selectedDef?.bgFx === "stars" || selectedDef?.bgFx === "feathers") && bgFxEnabled && tiltSupported();
+  const showTiltRow = themeHasParallax(selectedDef) && bgFxEnabled && tiltSupported();
   // { id, x, y } de la explosión en curso (centro del botón en la
   // ventana), o null. El id cambia en cada apertura para reiniciar las
   // animaciones aunque se toque de nuevo antes de que terminen.

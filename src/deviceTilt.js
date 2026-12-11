@@ -1,11 +1,13 @@
-import { useEffect, useSyncExternalStore } from "react";
+import { createRef, useEffect, useRef, useSyncExternalStore } from "react";
 
 /*
-  deviceTilt.js — punto 112, experimento del parallax (solo Violet Night).
+  deviceTilt.js — punto 112 (parallax de Violet Night) y punto 113 (en
+  todos los temas con efectos de fondo: themeHasParallax en themes.js).
 
-  "Movimiento con el teléfono": las capas de StarsLayer.jsx se corren un
-  poco al inclinar el teléfono (deviceorientation). Este módulo guarda si
-  está encendido, pide el permiso de Safari y hace el movimiento.
+  "Movimiento con el teléfono": las capas de los efectos de fondo se corren
+  un poco al inclinar el teléfono (deviceorientation). Este módulo guarda
+  si está encendido (una sola preferencia para todos los temas), pide el
+  permiso de Safari y hace el movimiento.
 
   - Solo en teléfonos y tabletas (puntero "coarse" y DeviceOrientationEvent);
     en la PC la opción no aparece y las estrellas quedan quietas.
@@ -185,4 +187,22 @@ export function useTiltParallax(layers, depths, active) {
     // `layers` y `depths` son fijos (refs y una constante).
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+}
+
+/*
+  Capas de profundidad para cualquier efecto de fondo (punto 113): una ref
+  por profundidad de `depths` (constante, de afuera del componente), que se
+  corren con useTiltParallax si "Movimiento con el teléfono" está
+  encendido y `active` (la app a la vista). Cada capa es un div de
+  DEPTH_LAYER_STYLE (del tamaño de la pantalla, así las piezas se ubican
+  igual que antes) y va en el orden de `depths`: la primera, atrás.
+*/
+export const DEPTH_LAYER_STYLE = { position: "absolute", inset: 0, willChange: "transform" };
+
+export function useDepthLayers(depths, active) {
+  const { enabled } = useTiltPref();
+  const refs = useRef(null);
+  if (!refs.current) refs.current = depths.map(() => createRef());
+  useTiltParallax(refs.current, depths, enabled && active);
+  return refs.current;
 }

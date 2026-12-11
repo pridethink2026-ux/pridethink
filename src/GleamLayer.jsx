@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useSurprise } from "./useAmbientMotion";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   GleamLayer (punto 112, ronda 2)
@@ -28,6 +29,9 @@ import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useS
     rayo girado y con el giro contrario, así coincide con la de afuera.
   - Sorpresa cada 8-15 s (useSurprise): el reflejo de satén negro que ya
     tenía (pt-gleam-pass, --gleam y --gleam-soft).
+
+  Parallax (punto 113): con "Movimiento con el teléfono", el rayo ~3 px y
+  las volutas en dos capas, ~10 y ~18 px (DEPTHS).
 
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también los relojes)
@@ -327,66 +331,99 @@ function Pass({ p, playState, onDone }) {
   );
 }
 
-const BEAM_MASK = "linear-gradient(90deg, transparent 0%, #000 32%, #000 68%, transparent 100%)";
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. El rayo y el reflejo de satén al fondo, muy sutil
+// (BEAM); las volutas en dos capas según su número (SMOKE_A y SMOKE_B).
+// Las copias iluminadas van dentro del rayo, que ya se corre lo de BEAM:
+// cada una se corre además la diferencia (LIT_A y LIT_B), así coincide
+// siempre con su voluta.
+const BEAM_DEPTH = 3;
+const SMOKE_DEPTHS = [10, 18];
+const DEPTHS = [BEAM_DEPTH, ...SMOKE_DEPTHS, ...SMOKE_DEPTHS.map((d) => d - BEAM_DEPTH)];
+const BEAM = 0;
+const SMOKE_A = 1;
+const SMOKE_B = 2;
+const LIT_OF = { [SMOKE_A]: 3, [SMOKE_B]: 4 };
+const wispDepth = (v) => (v.id % 2 ? SMOKE_A : SMOKE_B);
+
+const BEAM_MASK ="linear-gradient(90deg, transparent 0%, #000 32%, #000 68%, transparent 100%)";
 
 export default function GleamLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [beam] = useState(makeBeam);
   const [wisps, removeWisp] = useWisps(!reduced && !paused);
   const [pass, clearPass] = useSurprise(makePass, 8, 15, !reduced && !paused);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
       <SmokeDefs />
-      {wisps.map((v) => (
-        <Wisp key={v.id} v={v} playState={playState} onDone={() => removeWisp(v.id)} />
+      {[SMOKE_A, SMOKE_B].map((layer) => (
+        <div key={layer} ref={layers[layer]} style={DEPTH_LAYER_STYLE}>
+          {wisps
+            .filter((v) => wispDepth(v) === layer)
+            .map((v) => (
+              <Wisp key={v.id} v={v} playState={playState} onDone={() => removeWisp(v.id)} />
+            ))}
+        </div>
       ))}
-      {/* El rayo, con su pivote en la esquina. */}
-      <div
-        style={{
-          position: "absolute",
-          left: `${(beam.px - beam.width / 2).toFixed(0)}px`,
-          top: `${beam.py}px`,
-          width: `${beam.width.toFixed(0)}px`,
-          height: `${beam.length.toFixed(0)}px`,
-          transformOrigin: "50% 0",
-          transform: `rotate(${beam.angle.toFixed(1)}deg)`,
-          overflow: "hidden",
-          WebkitMask: BEAM_MASK,
-          mask: BEAM_MASK,
-        }}
-      >
+      <div ref={layers[BEAM]} style={DEPTH_LAYER_STYLE}>
+        {/* El rayo, con su pivote en la esquina. */}
         <div
           style={{
             position: "absolute",
-            inset: 0,
-            background: "linear-gradient(180deg, var(--smoke-beam) 0%, var(--smoke-beam) 25%, transparent 92%)",
-            willChange: "opacity",
-            animation: "pt-beam-breathe 9s ease-in-out infinite alternate",
-            animationPlayState: playState,
-          }}
-        />
-        {/* La pantalla otra vez (giro contrario sobre el mismo pivote), con
-            las volutas iluminadas: el rayo las recorta. */}
-        <div
-          style={{
-            position: "absolute",
-            left: `${(-(beam.px - beam.width / 2)).toFixed(0)}px`,
-            top: `${-beam.py}px`,
-            width: `${beam.w}px`,
-            height: `${beam.h}px`,
-            transformOrigin: `${beam.px}px ${beam.py}px`,
-            transform: `rotate(${(-beam.angle).toFixed(1)}deg)`,
+            left: `${(beam.px - beam.width / 2).toFixed(0)}px`,
+            top: `${beam.py}px`,
+            width: `${beam.width.toFixed(0)}px`,
+            height: `${beam.length.toFixed(0)}px`,
+            transformOrigin: "50% 0",
+            transform: `rotate(${beam.angle.toFixed(1)}deg)`,
+            overflow: "hidden",
+            WebkitMask: BEAM_MASK,
+            mask: BEAM_MASK,
           }}
         >
-          {wisps.map((v) => (
-            <Wisp key={v.id} v={v} lit playState={playState} />
-          ))}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "linear-gradient(180deg, var(--smoke-beam) 0%, var(--smoke-beam) 25%, transparent 92%)",
+              willChange: "opacity",
+              animation: "pt-beam-breathe 9s ease-in-out infinite alternate",
+              animationPlayState: playState,
+            }}
+          />
+          {/* La pantalla otra vez (giro contrario sobre el mismo pivote), con
+              las volutas iluminadas: el rayo las recorta. */}
+          <div
+            style={{
+              position: "absolute",
+              left: `${(-(beam.px - beam.width / 2)).toFixed(0)}px`,
+              top: `${-beam.py}px`,
+              width: `${beam.w}px`,
+              height: `${beam.h}px`,
+              transformOrigin: `${beam.px}px ${beam.py}px`,
+              transform: `rotate(${(-beam.angle).toFixed(1)}deg)`,
+            }}
+          >
+            {/* Cada copia se corre lo que le falta a su capa de volutas
+                sobre lo que ya se corre el rayo (aquí dentro, el giro ya
+                está deshecho: es la pantalla), así sigue calzando. */}
+            {[SMOKE_A, SMOKE_B].map((layer) => (
+              <div key={layer} ref={layers[LIT_OF[layer]]} style={DEPTH_LAYER_STYLE}>
+                {wisps
+                  .filter((v) => wispDepth(v) === layer)
+                  .map((v) => (
+                    <Wisp key={v.id} v={v} lit playState={playState} />
+                  ))}
+              </div>
+            ))}
+          </div>
         </div>
+        {pass && <Pass key={pass.id} p={pass} playState={playState} onDone={clearPass} />}
       </div>
-      {pass && <Pass key={pass.id} p={pass} playState={playState} onDone={clearPass} />}
     </div>
   );
 }

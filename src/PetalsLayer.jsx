@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import useAmbientMotion, { ambientLayerStyle, between } from "./useAmbientMotion";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   PetalsLayer (punto 112)
@@ -33,6 +34,9 @@ import useAmbientMotion, { ambientLayerStyle, between } from "./useAmbientMotion
     pasa el unicornio (su animation-delay sale de su posición); así no hay
     JavaScript por cuadro. Al apagarse la última mota se desmonta todo.
 
+  Parallax (punto 113): con "Movimiento con el teléfono", brillitos ~3 px,
+  lo que cae chico ~10, pétalos grandes ~20 y el unicornio ~16 (DEPTHS).
+
   Lo mismo que la nieve (useAmbientMotion.js): detrás del contenido, sin
   toques, en pausa con la app oculta (también el reloj del unicornio) y sin
   montar con "reducir movimiento". Solo transform y opacity. Dibujos en
@@ -44,6 +48,17 @@ const STAR_COUNT = 7;
 const GLINT_COUNT = 3;
 const SPARKLE_COUNT = 8;
 const DUST_COUNT = 36;
+
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. Los brillitos quietos lejos, los pétalos chicos,
+// estrellitas y destellos que caen en el medio, los pétalos grandes cerca
+// y el unicornio en su propia capa (dibujada encima de todo, como antes).
+const DEPTHS = [3, 10, 20, 16];
+const FAR = 0;
+const MID = 1;
+const NEAR = 2;
+const UNICORN = 3;
+const fallerDepth = (p) => (p.kind === "petal" && p.size >= 12 ? NEAR : MID);
 
 const shapeMask = (path) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="${path}"/></svg>`;
@@ -77,6 +92,7 @@ function makeFaller(i, kind) {
   const duration = between(17, 30);
   const base = {
     id: i,
+    kind,
     left: between(0, 100),
     tilt: between(-60, 60),
     duration,
@@ -288,6 +304,7 @@ export default function PetalsLayer() {
   const [petals] = useState(makePetals);
   const [sparkles] = useState(makeSparkles);
   const [run, setRun] = useState(null);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   // Reloj del unicornio: corre solo con la app a la vista y sin otra pasada
@@ -299,64 +316,75 @@ export default function PetalsLayer() {
   }, [reduced, paused, run]);
 
   if (reduced) return null;
-  return (
-    <div style={ambientLayerStyle} aria-hidden="true">
-      {sparkles.map((s) => (
+  const sparkle = (s) => (
+    <span
+      key={`s${s.id}`}
+      style={{
+        position: "absolute",
+        left: `${s.left}%`,
+        top: `${s.top}%`,
+        width: `${s.size.toFixed(1)}px`,
+        height: `${s.size.toFixed(1)}px`,
+        background: s.star ? s.color : `radial-gradient(circle, ${s.color} 0 40%, transparent 72%)`,
+        WebkitMask: s.star ? STAR4 : undefined,
+        mask: s.star ? STAR4 : undefined,
+        opacity: 0,
+        "--pt-star-max": s.max.toFixed(2),
+        willChange: "transform, opacity",
+        animation: `pt-sparkle ${s.duration.toFixed(1)}s ease-in-out ${s.delay.toFixed(1)}s infinite`,
+        animationPlayState: playState,
+      }}
+    />
+  );
+  const faller = (p) => (
+    <span
+      key={p.id}
+      style={{
+        position: "absolute",
+        top: 0,
+        left: `${p.left}%`,
+        width: `${p.size.toFixed(1)}px`,
+        height: `${p.size.toFixed(1)}px`,
+        opacity: p.opacity,
+        willChange: "transform",
+        "--pt-snow-drift": `${p.drift.toFixed(0)}px`,
+        animation: `pt-snow-fall ${p.duration.toFixed(1)}s linear ${p.delay.toFixed(1)}s infinite`,
+        animationPlayState: playState,
+      }}
+    >
+      <span style={{ position: "absolute", inset: 0, transform: `rotate(${p.tilt.toFixed(0)}deg)` }}>
         <span
-          key={`s${s.id}`}
           style={{
             position: "absolute",
-            left: `${s.left}%`,
-            top: `${s.top}%`,
-            width: `${s.size.toFixed(1)}px`,
-            height: `${s.size.toFixed(1)}px`,
-            background: s.star ? s.color : `radial-gradient(circle, ${s.color} 0 40%, transparent 72%)`,
-            WebkitMask: s.star ? STAR4 : undefined,
-            mask: s.star ? STAR4 : undefined,
-            opacity: 0,
-            "--pt-star-max": s.max.toFixed(2),
-            willChange: "transform, opacity",
-            animation: `pt-sparkle ${s.duration.toFixed(1)}s ease-in-out ${s.delay.toFixed(1)}s infinite`,
+            inset: 0,
+            display: "block",
+            background: p.color,
+            WebkitMask: p.mask,
+            mask: p.mask,
+            "--pt-petal-amp": `${p.amp.toFixed(0)}deg`,
+            "--pt-star-max": p.max ? p.max.toFixed(2) : undefined,
+            willChange: "transform",
+            animation: p.motion,
             animationPlayState: playState,
           }}
         />
-      ))}
-      {petals.map((p) => (
-        <span
-          key={p.id}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: `${p.left}%`,
-            width: `${p.size.toFixed(1)}px`,
-            height: `${p.size.toFixed(1)}px`,
-            opacity: p.opacity,
-            willChange: "transform",
-            "--pt-snow-drift": `${p.drift.toFixed(0)}px`,
-            animation: `pt-snow-fall ${p.duration.toFixed(1)}s linear ${p.delay.toFixed(1)}s infinite`,
-            animationPlayState: playState,
-          }}
-        >
-          <span style={{ position: "absolute", inset: 0, transform: `rotate(${p.tilt.toFixed(0)}deg)` }}>
-            <span
-              style={{
-                position: "absolute",
-                inset: 0,
-                display: "block",
-                background: p.color,
-                WebkitMask: p.mask,
-                mask: p.mask,
-                "--pt-petal-amp": `${p.amp.toFixed(0)}deg`,
-                "--pt-star-max": p.max ? p.max.toFixed(2) : undefined,
-                willChange: "transform",
-                animation: p.motion,
-                animationPlayState: playState,
-              }}
-            />
-          </span>
-        </span>
-      ))}
-      {run && <UnicornRun key={run.id} run={run} playState={playState} onDone={() => setRun(null)} />}
+      </span>
+    </span>
+  );
+  return (
+    <div style={ambientLayerStyle} aria-hidden="true">
+      <div ref={layers[FAR]} style={DEPTH_LAYER_STYLE}>
+        {sparkles.map(sparkle)}
+      </div>
+      <div ref={layers[MID]} style={DEPTH_LAYER_STYLE}>
+        {petals.filter((p) => fallerDepth(p) === MID).map(faller)}
+      </div>
+      <div ref={layers[NEAR]} style={DEPTH_LAYER_STYLE}>
+        {petals.filter((p) => fallerDepth(p) === NEAR).map(faller)}
+      </div>
+      <div ref={layers[UNICORN]} style={DEPTH_LAYER_STYLE}>
+        {run && <UnicornRun key={run.id} run={run} playState={playState} onDone={() => setRun(null)} />}
+      </div>
     </div>
   );
 }

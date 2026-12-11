@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   SnowLayer (punto 108)
@@ -31,12 +32,19 @@ import React, { useEffect, useState } from "react";
     tema (body::before en index.css) pero después en el orden, así queda
     entre el fondo y las pantallas. Las tarjetas la tapan, como debe ser.
   - No estorba: pointer-events: none y aria-hidden.
+  - Parallax (punto 113, deviceTilt.js): con "Movimiento con el teléfono",
+    los copos chicos se corren ~3 px y los grandes ~20 px al inclinarlo.
   - Se pausa con la app fuera de la vista (visibilitychange) y no se
     muestra con "reducir movimiento" del sistema (escuchado en vivo): ni
     nieve ni destellos.
 */
 
 const COUNT = 24;
+
+// Parallax (punto 113): copos chicos lejos (casi quietos) y grandes cerca.
+const DEPTHS = [3, 20];
+const FAR = 0;
+const NEAR = 1;
 const REDUCED_MOTION_QUERY = "(prefers-reduced-motion: reduce)";
 
 // Brazo de un copo, hacia arriba desde el centro (viewBox -12 -12 24 24).
@@ -76,6 +84,7 @@ function makeFlakes() {
     const glint = between(4, 9);
     return {
       id: i,
+      big,
       left: between(0, 100),
       size: big ? between(14, 24) : between(7, 11),
       mask: big ? MASK_DETAILED : MASK_SIMPLE,
@@ -171,6 +180,7 @@ export default function SnowLayer() {
   const [flakes] = useState(makeFlakes);
   const [reduced, setReduced] = useState(prefersReducedMotion);
   const [hidden, setHidden] = useState(() => typeof document !== "undefined" && document.hidden);
+  const layers = useDepthLayers(DEPTHS, !hidden && !reduced);
 
   useEffect(() => {
     const onVisibility = () => setHidden(document.hidden);
@@ -194,14 +204,20 @@ export default function SnowLayer() {
   if (reduced) return null;
   return (
     <div style={styles.layer} aria-hidden="true">
-      {flakes.map((f) => (
-        <span key={f.id} style={styles.flake(f, hidden)}>
-          <span style={styles.spin(f, hidden)}>
-            <span style={styles.edge(f)} />
-            <span style={styles.shape(f)} />
-          </span>
-          {f.glint && <span style={styles.glint(f, hidden)} />}
-        </span>
+      {DEPTHS.map((_, layer) => (
+        <div key={layer} ref={layers[layer]} style={DEPTH_LAYER_STYLE}>
+          {flakes
+            .filter((f) => (f.big ? NEAR : FAR) === layer)
+            .map((f) => (
+              <span key={f.id} style={styles.flake(f, hidden)}>
+                <span style={styles.spin(f, hidden)}>
+                  <span style={styles.edge(f)} />
+                  <span style={styles.shape(f)} />
+                </span>
+                {f.glint && <span style={styles.glint(f, hidden)} />}
+              </span>
+            ))}
+        </div>
       ))}
     </div>
   );

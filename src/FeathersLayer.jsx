@@ -9,6 +9,7 @@ import useAmbientMotion, {
 } from "./useAmbientMotion";
 import { ANGEL_GEM_TILES } from "./themes";
 import PrideWings from "./PrideWings";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   FeathersLayer (punto 112, ronda 2)
@@ -38,6 +39,8 @@ import PrideWings from "./PrideWings";
   - Cada 15-20 s pasa volando un par de alas Pride, aleteando, que suelta
     plumitas y destellos (PrideWings.jsx; con parallax si está encendido
     "Movimiento con el teléfono").
+  - Parallax (punto 113): plumas en 3 capas, ~3 / 10 / 20 px según su
+    tamaño (DEPTHS); las gemas y sus destellos quedan quietos.
 
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
@@ -45,6 +48,15 @@ import PrideWings from "./PrideWings";
 */
 
 const COUNT = 12;
+
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. Plumas chicas lejos, medianas en el medio y
+// grandes (y la dorada) cerca. Las gemas del fondo y sus destellos quedan
+// quietos (el fondo de la página no se mueve: punto fijo de referencia);
+// las alas Pride tienen sus propias capas (PrideWings.jsx).
+const DEPTHS = [3, 10, 20];
+const NEAR = 2;
+const featherDepth = (height) => (height < 31 ? 0 : height < 39 ? 1 : NEAR);
 
 // Plumas en un viewBox de 24 x 48, con la punta arriba: contorno (vane) y
 // cañón con algunas barbas (lines).
@@ -351,6 +363,7 @@ export default function FeathersLayer() {
   const [feathers] = useState(makeFeathers);
   const [flashes, removeFlash] = useGemFlashes(!reduced && !paused);
   const [golden, clearGolden] = useSurprise(makeGolden, 15, 30, !reduced && !paused);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
@@ -359,34 +372,40 @@ export default function FeathersLayer() {
       {flashes.map((f) => (
         <GemFlash key={`g${f.id}`} f={f} playState={playState} onDone={() => removeFlash(f.id)} />
       ))}
-      {feathers.map((f) => (
-        <span
-          key={f.id}
-          style={{
-            position: "absolute",
-            top: 0,
-            left: `${f.left.toFixed(1)}%`,
-            opacity: f.opacity,
-            "--pt-snow-drift": `${f.drift.toFixed(0)}px`,
-            willChange: "transform",
-            animation: `pt-snow-fall ${f.duration.toFixed(1)}s linear ${f.delay.toFixed(1)}s infinite`,
-            animationPlayState: playState,
-          }}
-        >
-          <span style={{ display: "block", transform: `rotate(${f.tilt.toFixed(0)}deg)` }}>
-            <Swinging f={f} playState={playState}>
-              <Feather
-                shape={f.shape}
-                height={f.height}
-                fill={f.fill}
-                edge="var(--feather-edge)"
-                gradientId={`pt-feather-rb-${f.id}`}
-              />
-            </Swinging>
-          </span>
-        </span>
+      {DEPTHS.map((_, layer) => (
+        <div key={`l${layer}`} ref={layers[layer]} style={DEPTH_LAYER_STYLE}>
+          {feathers.filter((f) => featherDepth(f.height) === layer).map((f) => (
+            <span
+              key={f.id}
+              style={{
+                position: "absolute",
+                top: 0,
+                left: `${f.left.toFixed(1)}%`,
+                opacity: f.opacity,
+                "--pt-snow-drift": `${f.drift.toFixed(0)}px`,
+                willChange: "transform",
+                animation: `pt-snow-fall ${f.duration.toFixed(1)}s linear ${f.delay.toFixed(1)}s infinite`,
+                animationPlayState: playState,
+              }}
+            >
+              <span style={{ display: "block", transform: `rotate(${f.tilt.toFixed(0)}deg)` }}>
+                <Swinging f={f} playState={playState}>
+                  <Feather
+                    shape={f.shape}
+                    height={f.height}
+                    fill={f.fill}
+                    edge="var(--feather-edge)"
+                    gradientId={`pt-feather-rb-${f.id}`}
+                  />
+                </Swinging>
+              </span>
+            </span>
+          ))}
+          {layer === NEAR && golden && (
+            <GoldenFeather key={golden.id} g={golden} playState={playState} onDone={clearGolden} />
+          )}
+        </div>
       ))}
-      {golden && <GoldenFeather key={golden.id} g={golden} playState={playState} onDone={clearGolden} />}
       <PrideWings paused={paused} playState={playState} />
     </div>
   );

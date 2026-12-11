@@ -7,6 +7,7 @@ import useAmbientMotion, {
   useRespawn,
   useSurprise,
 } from "./useAmbientMotion";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   EmbersLayer (punto 112, ronda 2)
@@ -30,6 +31,9 @@ import useAmbientMotion, {
   - Sorpresa cada 15-30 s (useSurprise): una ráfaga de viento arrastra 6 a
     8 motas juntas de un lado al otro (pt-ember-gust).
 
+  Parallax (punto 113): con "Movimiento con el teléfono", 3 capas (DEPTHS):
+  el resplandor ~3 px, las motas tenues ~10 y luciérnagas y chispas ~20.
+
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
   sorpresa) y sin montar con "reducir movimiento". Solo transform y opacity.
@@ -39,6 +43,17 @@ const FIREFLIES = 14;
 const SOFT = 5;
 const SPARKS = 12;
 const COLORS = ["var(--ember-1)", "var(--ember-2)", "var(--ember-3)"];
+
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. El resplandor de la fogata al fondo (casi quieto),
+// las motas tenues y la ráfaga en el medio, y las luciérnagas y las
+// chispas cerca. La capa del resplandor sobresale 4 px por los lados y
+// por abajo, así al correrse no asoma el borde.
+const DEPTHS = [3, 10, 20];
+const FIRE = 0;
+const MID = 1;
+const NEAR = 2;
+const FIRE_LAYER_STYLE = { ...DEPTH_LAYER_STYLE, inset: "0 -4px -4px -4px" };
 
 const coreLook = (color) => `radial-gradient(circle, #fffbe6 0 14%, ${color} 34%, transparent 70%)`;
 const haloLook = (color) => `radial-gradient(circle, ${color} 0%, transparent 68%)`;
@@ -167,112 +182,123 @@ export default function EmbersLayer() {
   const [motes] = useState(makeMotes);
   const [sparks, respawnSpark] = useRespawn(makeSpark, SPARKS);
   const [gust, clearGust] = useSurprise(makeGust, 15, 30, !reduced && !paused);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
-  return (
-    <div style={ambientLayerStyle} aria-hidden="true">
-      {FIRE_GLOWS.map((f, i) => (
-        <div
-          key={`f${i}`}
+  const glow = (f, i) => (
+    <div
+      key={`f${i}`}
+      style={{
+        position: "absolute",
+        left: 0,
+        right: 0,
+        bottom: 0,
+        height: f.height,
+        background: f.background,
+        transformOrigin: "50% 100%",
+        willChange: "transform, opacity",
+        animation: `pt-fire-flicker ${f.duration}s ease-in-out ${-i * 0.9}s infinite alternate`,
+        animationPlayState: playState,
+      }}
+    />
+  );
+  const mote = (m) => (
+    <span
+      key={m.id}
+      style={{
+        position: "absolute",
+        left: `${m.left.toFixed(1)}%`,
+        top: "100%",
+        width: `${m.halo.toFixed(1)}px`,
+        height: `${m.halo.toFixed(1)}px`,
+        "--pt-drift": `${m.drift.toFixed(0)}px`,
+        willChange: "transform",
+        animation: `pt-ember-rise ${m.duration.toFixed(1)}s linear ${m.delay.toFixed(1)}s infinite`,
+        animationPlayState: playState,
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          "--pt-star-max": m.max.toFixed(2),
+          willChange: "transform, opacity",
+          animation: `pt-firefly ${m.pulse.toFixed(1)}s ease-in-out ${m.pulseDelay.toFixed(1)}s infinite`,
+          animationPlayState: playState,
+        }}
+      >
+        {/* Resplandor grande alrededor... */}
+        <span
           style={{
             position: "absolute",
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: f.height,
-            background: f.background,
-            transformOrigin: "50% 100%",
-            willChange: "transform, opacity",
-            animation: `pt-fire-flicker ${f.duration}s ease-in-out ${-i * 0.9}s infinite alternate`,
-            animationPlayState: playState,
+            inset: 0,
+            background: haloLook(m.color),
+            opacity: m.soft ? 1 : 0.55,
           }}
         />
-      ))}
-      {motes.map((m) => (
-        <span
-          key={m.id}
-          style={{
-            position: "absolute",
-            left: `${m.left.toFixed(1)}%`,
-            top: "100%",
-            width: `${m.halo.toFixed(1)}px`,
-            height: `${m.halo.toFixed(1)}px`,
-            "--pt-drift": `${m.drift.toFixed(0)}px`,
-            willChange: "transform",
-            animation: `pt-ember-rise ${m.duration.toFixed(1)}s linear ${m.delay.toFixed(1)}s infinite`,
-            animationPlayState: playState,
-          }}
-        >
+        {/* ...y la luz nítida en el centro. */}
+        {!m.soft && (
           <span
             style={{
               position: "absolute",
-              inset: 0,
-              "--pt-star-max": m.max.toFixed(2),
-              willChange: "transform, opacity",
-              animation: `pt-firefly ${m.pulse.toFixed(1)}s ease-in-out ${m.pulseDelay.toFixed(1)}s infinite`,
-              animationPlayState: playState,
-            }}
-          >
-            {/* Resplandor grande alrededor... */}
-            <span
-              style={{
-                position: "absolute",
-                inset: 0,
-                background: haloLook(m.color),
-                opacity: m.soft ? 1 : 0.55,
-              }}
-            />
-            {/* ...y la luz nítida en el centro. */}
-            {!m.soft && (
-              <span
-                style={{
-                  position: "absolute",
-                  left: "50%",
-                  top: "50%",
-                  width: `${m.core.toFixed(1)}px`,
-                  height: `${m.core.toFixed(1)}px`,
-                  marginLeft: `${(-m.core / 2).toFixed(1)}px`,
-                  marginTop: `${(-m.core / 2).toFixed(1)}px`,
-                  background: coreLook(m.color),
-                }}
-              />
-            )}
-          </span>
-        </span>
-      ))}
-      {sparks.map((s, i) => (
-        <span
-          key={s.key}
-          onAnimationEnd={(e) => e.animationName === "pt-spark-rise" && respawnSpark(i)}
-          style={{
-            position: "absolute",
-            left: `${s.left.toFixed(1)}%`,
-            top: "100%",
-            width: `${s.size.toFixed(1)}px`,
-            height: `${s.size.toFixed(1)}px`,
-            opacity: 0,
-            "--pt-drift": `${s.drift.toFixed(0)}px`,
-            "--pt-rise": `${(-s.rise).toFixed(0)}vh`,
-            willChange: "transform, opacity",
-            animation: `pt-spark-rise ${s.duration.toFixed(2)}s ease-out ${s.delay.toFixed(2)}s both`,
-            animationPlayState: playState,
-          }}
-        >
-          <span
-            style={{
-              position: "absolute",
-              inset: 0,
-              background: `radial-gradient(circle, #ffffff 0 18%, ${s.color} 38%, transparent 70%)`,
-              "--pt-wobble": `${s.amp.toFixed(0)}px`,
-              willChange: "transform",
-              animation: `pt-bubble-wobble ${s.zig.toFixed(2)}s ease-in-out infinite alternate`,
-              animationPlayState: playState,
+              left: "50%",
+              top: "50%",
+              width: `${m.core.toFixed(1)}px`,
+              height: `${m.core.toFixed(1)}px`,
+              marginLeft: `${(-m.core / 2).toFixed(1)}px`,
+              marginTop: `${(-m.core / 2).toFixed(1)}px`,
+              background: coreLook(m.color),
             }}
           />
-        </span>
-      ))}
-      {gust && <Gust key={gust.id} g={gust} playState={playState} onDone={clearGust} />}
+        )}
+      </span>
+    </span>
+  );
+  const spark = (s, i) => (
+    <span
+      key={s.key}
+      onAnimationEnd={(e) => e.animationName === "pt-spark-rise" && respawnSpark(i)}
+      style={{
+        position: "absolute",
+        left: `${s.left.toFixed(1)}%`,
+        top: "100%",
+        width: `${s.size.toFixed(1)}px`,
+        height: `${s.size.toFixed(1)}px`,
+        opacity: 0,
+        "--pt-drift": `${s.drift.toFixed(0)}px`,
+        "--pt-rise": `${(-s.rise).toFixed(0)}vh`,
+        willChange: "transform, opacity",
+        animation: `pt-spark-rise ${s.duration.toFixed(2)}s ease-out ${s.delay.toFixed(2)}s both`,
+        animationPlayState: playState,
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          background: `radial-gradient(circle, #ffffff 0 18%, ${s.color} 38%, transparent 70%)`,
+          "--pt-wobble": `${s.amp.toFixed(0)}px`,
+          willChange: "transform",
+          animation: `pt-bubble-wobble ${s.zig.toFixed(2)}s ease-in-out infinite alternate`,
+          animationPlayState: playState,
+        }}
+      />
+    </span>
+  );
+  return (
+    <div style={ambientLayerStyle} aria-hidden="true">
+      <div ref={layers[FIRE]} style={FIRE_LAYER_STYLE}>
+        {FIRE_GLOWS.map(glow)}
+      </div>
+      <div ref={layers[MID]} style={DEPTH_LAYER_STYLE}>
+        {motes.filter((m) => m.soft).map(mote)}
+        {gust && <Gust key={gust.id} g={gust} playState={playState} onDone={clearGust} />}
+      </div>
+      <div ref={layers[NEAR]} style={DEPTH_LAYER_STYLE}>
+        {motes.filter((m) => !m.soft).map(mote)}
+        {sparks.map(spark)}
+      </div>
     </div>
   );
 }

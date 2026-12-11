@@ -1,18 +1,19 @@
 import React, { useEffect, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { useTheme } from "./ThemeContext";
-import { getThemeDef, resolveThemeKey } from "./themes";
+import { getThemeDef, resolveThemeKey, themeHasParallax } from "./themes";
 import { enableTilt, markTiltAsked, tiltAsked, tiltNeedsPermission, useTiltPref } from "./deviceTilt";
 import useAmbientMotion from "./useAmbientMotion";
 
 /*
-  TiltPrompt (punto 112, parallax de Violet Night)
-  ------------------------------------------------
-  Aviso pequeño, UNA sola vez por teléfono: "✨ ¿Activar el efecto 3D?",
-  con "Activar" (pide el permiso del sensor de Safari, que solo se puede
-  pedir dentro de un toque) y "Ahora no". Solo en el iPhone/iPad
-  (tiltNeedsPermission), con Violet Night puesto (o el del día con
-  Rotativo), los efectos de fondo encendidos y sin "reducir movimiento".
+  TiltPrompt (punto 112, parallax; desde el punto 113 en todos los temas)
+  ----------------------------------------------------------------------
+  Aviso pequeño, UNA sola vez por teléfono (en total, no por tema): "✨
+  ¿Activar el efecto 3D?", con "Activar" (pide el permiso del sensor de
+  Safari, que solo se puede pedir dentro de un toque) y "Ahora no". Solo
+  en el iPhone/iPad (tiltNeedsPermission), con un tema con parallax puesto
+  (themeHasParallax; o el del día con Rotativo), los efectos de fondo
+  encendidos y sin "reducir movimiento".
   Con cualquiera de los dos botones (o al tocar la opción del menú) queda
   marcado y no vuelve a salir. Sale un momento después de poner el tema,
   para no aparecer de golpe.
@@ -28,8 +29,8 @@ export default function TiltPrompt({ bottom }) {
   const [dismissed, setDismissed] = useState(tiltAsked);
   const [ready, setReady] = useState(false);
 
-  const isStars = getThemeDef(resolveThemeKey(themeKey))?.bgFx === "stars";
-  const eligible = isStars && bgFxEnabled && !reduced && !enabled && !dismissed && tiltNeedsPermission();
+  const hasParallax = themeHasParallax(getThemeDef(resolveThemeKey(themeKey)));
+  const eligible = hasParallax && bgFxEnabled && !reduced && !enabled && !dismissed && tiltNeedsPermission();
 
   useEffect(() => {
     if (!eligible) {

@@ -7,6 +7,7 @@ import useAmbientMotion, {
   useRespawn,
   useSurprise,
 } from "./useAmbientMotion";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   BubblesLayer (punto 112, ronda 2)
@@ -31,12 +32,22 @@ import useAmbientMotion, {
     subida, revienta (pt-bubble-pop) en 8 chispitas de colores
     (pt-pop-spark).
 
+  Parallax (punto 113): con "Movimiento con el teléfono", 4 capas (DEPTHS):
+  burbujas chicas ~3 px, medianas ~10, grandes ~20 y la sorpresa ~28.
+
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
   sorpresa) y sin montar con "reducir movimiento". Solo transform y opacity.
 */
 
 const COUNT = 14;
+
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. Burbujas chicas lejos (casi quietas), medianas en
+// el medio, grandes cerca y la burbuja grande de la sorpresa, más cerca.
+const DEPTHS = [3, 10, 20, 28];
+const BIG = 3;
+const bubbleDepth = (size) => (size < 16 ? 0 : size < 28 ? 1 : 2);
 const COLORS = ["var(--bubble-1)", "var(--bubble-2)", "var(--bubble-3)", "var(--bubble-4)"];
 const RING =
   "conic-gradient(var(--bubble-1), var(--bubble-2), var(--bubble-3), var(--bubble-4), var(--bubble-1))";
@@ -232,59 +243,65 @@ export default function BubblesLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [bubbles, respawn] = useRespawn(makeBubble, COUNT);
   const [big, clearBig] = useSurprise(makeBigBubble, 15, 30, !reduced && !paused);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
-  return (
-    <div style={ambientLayerStyle} aria-hidden="true">
-      {bubbles.map((b, i) => {
-        const timing = `${b.duration.toFixed(1)}s ease-in-out ${b.delay.toFixed(1)}s both`;
-        const pathVars = {};
-        b.points.forEach(([x, y], k) => {
-          pathVars[`--pt-p${k}x`] = `${x.toFixed(0)}px`;
-          pathVars[`--pt-p${k}y`] = `${y.toFixed(0)}px`;
-        });
-        return (
+  const bubble = (b, i) => {
+    const timing = `${b.duration.toFixed(1)}s ease-in-out ${b.delay.toFixed(1)}s both`;
+    const pathVars = {};
+    b.points.forEach(([x, y], k) => {
+      pathVars[`--pt-p${k}x`] = `${x.toFixed(0)}px`;
+      pathVars[`--pt-p${k}y`] = `${y.toFixed(0)}px`;
+    });
+    return (
+      <span
+        key={b.key}
+        onAnimationEnd={(e) => e.animationName === "pt-bubble-roam" && respawn(i)}
+        style={{
+          position: "absolute",
+          left: `${b.left.toFixed(0)}px`,
+          top: `${b.top.toFixed(0)}px`,
+          width: `${b.size.toFixed(1)}px`,
+          height: `${b.size.toFixed(1)}px`,
+          ...pathVars,
+          willChange: "transform",
+          animation: `pt-bubble-roam ${timing}`,
+          animationPlayState: playState,
+        }}
+      >
+        <span
+          style={{
+            ...fill,
+            "--pt-bubble-max": b.opacity.toFixed(2),
+            willChange: "opacity",
+            animation: `pt-bubble-fade ${timing}`,
+            animationPlayState: playState,
+          }}
+        >
           <span
-            key={b.key}
-            onAnimationEnd={(e) => e.animationName === "pt-bubble-roam" && respawn(i)}
             style={{
-              position: "absolute",
-              left: `${b.left.toFixed(0)}px`,
-              top: `${b.top.toFixed(0)}px`,
-              width: `${b.size.toFixed(1)}px`,
-              height: `${b.size.toFixed(1)}px`,
-              ...pathVars,
+              ...fill,
+              "--pt-wobble": `${b.amp.toFixed(0)}px`,
               willChange: "transform",
-              animation: `pt-bubble-roam ${timing}`,
+              animation: `pt-bubble-wobble ${b.wobble.toFixed(1)}s ease-in-out ${b.wobbleDelay.toFixed(1)}s infinite alternate`,
               animationPlayState: playState,
             }}
           >
-            <span
-              style={{
-                ...fill,
-                "--pt-bubble-max": b.opacity.toFixed(2),
-                willChange: "opacity",
-                animation: `pt-bubble-fade ${timing}`,
-                animationPlayState: playState,
-              }}
-            >
-              <span
-                style={{
-                  ...fill,
-                  "--pt-wobble": `${b.amp.toFixed(0)}px`,
-                  willChange: "transform",
-                  animation: `pt-bubble-wobble ${b.wobble.toFixed(1)}s ease-in-out ${b.wobbleDelay.toFixed(1)}s infinite alternate`,
-                  animationPlayState: playState,
-                }}
-              >
-                <BubbleBody spin={b.spin} spinDelay={b.spinDelay} playState={playState} />
-              </span>
-            </span>
+            <BubbleBody spin={b.spin} spinDelay={b.spinDelay} playState={playState} />
           </span>
-        );
-      })}
-      {big && <BigBubble key={big.id} b={big} playState={playState} onDone={clearBig} />}
+        </span>
+      </span>
+    );
+  };
+  return (
+    <div style={ambientLayerStyle} aria-hidden="true">
+      {DEPTHS.map((_, layer) => (
+        <div key={layer} ref={layers[layer]} style={DEPTH_LAYER_STYLE}>
+          {bubbles.map((b, i) => (bubbleDepth(b.size) === layer ? bubble(b, i) : null))}
+          {layer === BIG && big && <BigBubble key={big.id} b={big} playState={playState} onDone={clearBig} />}
+        </div>
+      ))}
     </div>
   );
 }

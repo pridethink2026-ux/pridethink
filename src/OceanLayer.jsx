@@ -7,6 +7,7 @@ import useAmbientMotion, {
   useEndCounter,
   useSurprise,
 } from "./useAmbientMotion";
+import { DEPTH_LAYER_STYLE, useDepthLayers } from "./deviceTilt";
 
 /*
   OceanLayer (punto 112, ronda 2)
@@ -30,6 +31,9 @@ import useAmbientMotion, {
   - Otra sorpresa, cada 10-25 s (useSurprise): un destello de sol sobre el agua,
     una franja de luz alargada (pt-glint-streak) y 3 a 5 chispas blancas y
     turquesas que se encienden una tras otra en fila (pt-glint-flash).
+
+  Parallax (punto 113): con "Movimiento con el teléfono", olas y burbujas
+  en capas a ~3 / 10 / 20 px (DEPTHS), para sentir profundidad bajo el agua.
 
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
@@ -58,6 +62,19 @@ const WAVES = [
   { bottom: 34, height: 90, len: 320, color: "var(--wave-1)", dir: 1, scroll: 12, bob: 18, bobTime: 5.6 },
   { bottom: -12, height: 100, len: 270, color: "var(--wave-1)", dir: -1, scroll: 8, bob: 14, bobTime: 3.8 },
 ];
+
+// Parallax (punto 113, deviceTilt.js): píxeles que se corre cada capa al
+// inclinar el teléfono. Las 2 olas de atrás lejos, la del medio y las
+// burbujitas chicas en el medio, las 2 de adelante, las burbujitas
+// grandes y la ráfaga cerca; el destello de sol, lejos pero dibujado
+// encima del agua. Las olas se desvanecen hacia abajo, así que al
+// correrse no asoma ningún borde.
+const DEPTHS = [3, 10, 20, 3];
+const FAR = 0;
+const MID = 1;
+const NEAR = 2;
+const GLINT = 3;
+const waveDepth = (i) => (i < 2 ? FAR : i === 2 ? MID : NEAR);
 
 const BUBBLE_LOOK =
   "radial-gradient(circle at 35% 30%, rgba(255, 255, 255, 0.85) 0 12%, rgba(255, 255, 255, 0) 30%), " +
@@ -233,104 +250,120 @@ export default function OceanLayer() {
   const [waveDelays] = useState(() => WAVES.map((w) => [-between(0, w.scroll), -between(0, w.bobTime)]));
   const [glint, clearGlint] = useSurprise(makeGlint, 10, 25, !reduced && !paused);
   const [burst, clearBurst] = useSurprise(makeBurst, 12, 25, !reduced && !paused);
+  const layers = useDepthLayers(DEPTHS, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
-  return (
-    <div style={ambientLayerStyle} aria-hidden="true">
-      {WAVES.map((w, i) => {
-        const body = waveMask(w.len, false);
-        const crest = waveMask(w.len, true);
-        return (
-          // Sube y baja...
-          <div
-            key={i}
-            style={{
-              position: "absolute",
-              bottom: `${w.bottom}px`,
-              left: 0,
-              right: 0,
-              height: `${w.height}px`,
-              "--pt-wave-bob": `${-w.bob}px`,
-              willChange: "transform",
-              animation: `pt-wave-bob ${w.bobTime}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite alternate`,
-              animationPlayState: playState,
-            }}
-          >
-            {/* ...y corre de lado: un largo de onda por vuelta, sin saltos. */}
-            <div
-              style={{
-                position: "absolute",
-                top: 0,
-                bottom: 0,
-                left: `${-w.len}px`,
-                width: `calc(100% + ${2 * w.len}px)`,
-                "--pt-wave-len": `${w.dir * w.len}px`,
-                willChange: "transform",
-                animation: `pt-wave-scroll ${w.scroll}s linear ${waveDelays[i][0].toFixed(1)}s infinite`,
-                animationPlayState: playState,
-              }}
-            >
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background: `linear-gradient(180deg, ${w.color}, transparent 90%)`,
-                  WebkitMask: body,
-                  mask: body,
-                }}
-              />
-              {/* Brillo suave de la cresta, que late. */}
-              <div
-                style={{
-                  position: "absolute",
-                  inset: 0,
-                  background: "var(--wave-crest)",
-                  WebkitMask: crest,
-                  mask: crest,
-                  "--pt-star-max": (0.5 + i * 0.1).toFixed(2),
-                  willChange: "opacity",
-                  animation: `pt-star-twinkle ${(w.bobTime * 1.3).toFixed(1)}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite`,
-                  animationPlayState: playState,
-                }}
-              />
-            </div>
-          </div>
-        );
-      })}
-      {bubblets.map((b) => (
-        <span
-          key={b.id}
+  const wave = (w, i) => {
+    const body = waveMask(w.len, false);
+    const crest = waveMask(w.len, true);
+    return (
+      // Sube y baja...
+      <div
+        key={i}
+        style={{
+          position: "absolute",
+          bottom: `${w.bottom}px`,
+          left: 0,
+          right: 0,
+          height: `${w.height}px`,
+          "--pt-wave-bob": `${-w.bob}px`,
+          willChange: "transform",
+          animation: `pt-wave-bob ${w.bobTime}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite alternate`,
+          animationPlayState: playState,
+        }}
+      >
+        {/* ...y corre de lado: un largo de onda por vuelta, sin saltos. */}
+        <div
           style={{
             position: "absolute",
-            left: `${b.left.toFixed(1)}%`,
-            top: "100%",
-            width: `${b.size.toFixed(1)}px`,
-            height: `${b.size.toFixed(1)}px`,
-            opacity: b.opacity,
-            "--pt-drift": `${b.drift.toFixed(0)}px`,
-            "--pt-rise": `calc(-100vh - ${(b.size + 20).toFixed(0)}px)`,
+            top: 0,
+            bottom: 0,
+            left: `${-w.len}px`,
+            width: `calc(100% + ${2 * w.len}px)`,
+            "--pt-wave-len": `${w.dir * w.len}px`,
             willChange: "transform",
-            animation: `pt-bubble-rise ${b.duration.toFixed(1)}s linear ${b.delay.toFixed(1)}s infinite`,
+            animation: `pt-wave-scroll ${w.scroll}s linear ${waveDelays[i][0].toFixed(1)}s infinite`,
             animationPlayState: playState,
           }}
         >
-          <span
+          <div
             style={{
               position: "absolute",
               inset: 0,
-              borderRadius: "50%",
-              background: BUBBLE_LOOK,
-              "--pt-wobble": `${b.amp.toFixed(0)}px`,
-              willChange: "transform",
-              animation: `pt-bubble-wobble ${b.zig.toFixed(1)}s ease-in-out ${b.zigDelay.toFixed(1)}s infinite alternate`,
+              background: `linear-gradient(180deg, ${w.color}, transparent 90%)`,
+              WebkitMask: body,
+              mask: body,
+            }}
+          />
+          {/* Brillo suave de la cresta, que late. */}
+          <div
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: "var(--wave-crest)",
+              WebkitMask: crest,
+              mask: crest,
+              "--pt-star-max": (0.5 + i * 0.1).toFixed(2),
+              willChange: "opacity",
+              animation: `pt-star-twinkle ${(w.bobTime * 1.3).toFixed(1)}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite`,
               animationPlayState: playState,
             }}
           />
-        </span>
-      ))}
-      {burst && <Burst key={burst.id} b={burst} playState={playState} onDone={clearBurst} />}
-      {glint && <SunGlint key={glint.id} g={glint} playState={playState} onDone={clearGlint} />}
+        </div>
+      </div>
+    );
+  };
+  const bubblet = (b) => (
+    <span
+      key={b.id}
+      style={{
+        position: "absolute",
+        left: `${b.left.toFixed(1)}%`,
+        top: "100%",
+        width: `${b.size.toFixed(1)}px`,
+        height: `${b.size.toFixed(1)}px`,
+        opacity: b.opacity,
+        "--pt-drift": `${b.drift.toFixed(0)}px`,
+        "--pt-rise": `calc(-100vh - ${(b.size + 20).toFixed(0)}px)`,
+        willChange: "transform",
+        animation: `pt-bubble-rise ${b.duration.toFixed(1)}s linear ${b.delay.toFixed(1)}s infinite`,
+        animationPlayState: playState,
+      }}
+    >
+      <span
+        style={{
+          position: "absolute",
+          inset: 0,
+          borderRadius: "50%",
+          background: BUBBLE_LOOK,
+          "--pt-wobble": `${b.amp.toFixed(0)}px`,
+          willChange: "transform",
+          animation: `pt-bubble-wobble ${b.zig.toFixed(1)}s ease-in-out ${b.zigDelay.toFixed(1)}s infinite alternate`,
+          animationPlayState: playState,
+        }}
+      />
+    </span>
+  );
+  return (
+    <div style={ambientLayerStyle} aria-hidden="true">
+      <div ref={layers[FAR]} style={DEPTH_LAYER_STYLE}>
+        {WAVES.map((w, i) => (waveDepth(i) === FAR ? wave(w, i) : null))}
+      </div>
+      <div ref={layers[MID]} style={DEPTH_LAYER_STYLE}>
+        {WAVES.map((w, i) => (waveDepth(i) === MID ? wave(w, i) : null))}
+        {bubblets.map((b) => (b.size < 6 ? bubblet(b) : null))}
+      </div>
+      <div ref={layers[NEAR]} style={DEPTH_LAYER_STYLE}>
+        {WAVES.map((w, i) => (waveDepth(i) === NEAR ? wave(w, i) : null))}
+        {bubblets.map((b) => (b.size < 6 ? null : bubblet(b)))}
+        {burst && <Burst key={burst.id} b={burst} playState={playState} onDone={clearBurst} />}
+      </div>
+      {/* El destello de sol: lejos (se mueve poco) pero encima del agua,
+          como siempre. */}
+      <div ref={layers[GLINT]} style={DEPTH_LAYER_STYLE}>
+        {glint && <SunGlint key={glint.id} g={glint} playState={playState} onDone={clearGlint} />}
+      </div>
     </div>
   );
 }

@@ -1473,6 +1473,12 @@ export function themeHasBgFx(def) {
   return !!(def && (def.snow || def.bgFx));
 }
 
+// Parallax con el teléfono (punto 113): todos los temas con efecto de
+// fondo (deviceTilt.js; opción del menú y aviso TiltPrompt.jsx).
+export function themeHasParallax(def) {
+  return themeHasBgFx(def);
+}
+
 export function loadBgFxEnabled() {
   try {
     return localStorage.getItem(BG_FX_STORAGE_KEY) !== "off";
