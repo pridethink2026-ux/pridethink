@@ -140,6 +140,32 @@ const EFFECT_DEFAULTS = {
   "--sparkle-2": "#ffffff",
   "--sparkle-3": "#ffffff",
   "--unicorn": "#ffffff",
+  // Ronda 2 del punto 112: burbujas de Rainbow (BubblesLayer.jsx), ondas y
+  // burbujitas de Ocean (OceanLayer.jsx), polvo de luz de Sunset
+  // (EmbersLayer.jsx), brillo de Classic (GleamLayer.jsx) y plumitas y
+  // cristales de Angel (FeathersLayer.jsx).
+  "--bubble-1": "#ffffff",
+  "--bubble-2": "#ffffff",
+  "--bubble-3": "#ffffff",
+  "--bubble-4": "#ffffff",
+  "--bubble-glow": "rgba(255, 255, 255, 0.3)",
+  "--wave-1": "rgba(255, 255, 255, 0.1)",
+  "--wave-2": "rgba(255, 255, 255, 0.08)",
+  "--wave-3": "rgba(255, 255, 255, 0.06)",
+  "--ocean-bubble": "rgba(255, 255, 255, 0.5)",
+  "--glint-light": "rgba(255, 255, 255, 0.4)",
+  "--ember-1": "#ffffff",
+  "--ember-2": "#ffffff",
+  "--ember-3": "#ffffff",
+  "--gleam": "#ffffff",
+  "--feather": "#ffffff",
+  "--feather-edge": "rgba(0, 0, 0, 0.25)",
+  "--feather-gold": "#ffe3a3",
+  "--feather-gold-edge": "#d9a945",
+  "--feather-gold-glow": "rgba(255, 200, 90, 0.6)",
+  "--crystal-1": "#ffffff",
+  "--crystal-2": "#ffffff",
+  "--crystal-3": "#ffffff",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -355,6 +381,17 @@ const ANGEL_VARS = {
   "--badge-new-text": "#0f5a2b",
   "--badge-used-bg": "rgba(138, 61, 0, 0.14)",
   "--badge-used-text": "#7a3500",
+  // Punto 112, ronda 2 (FeathersLayer.jsx): plumitas blancas con contorno
+  // gris perla (el fondo es claro), pluma dorada y cristales celeste,
+  // dorado y lila.
+  "--feather": "#ffffff",
+  "--feather-edge": "rgba(120, 110, 150, 0.45)",
+  "--feather-gold": "#ffe3a3",
+  "--feather-gold-edge": "#d4a23c",
+  "--feather-gold-glow": "rgba(255, 196, 80, 0.7)",
+  "--crystal-1": "#8fcfff",
+  "--crystal-2": "#f5c45a",
+  "--crystal-3": "#b9a3ff",
 };
 
 // Estrellas del fondo de Noche Violeta: puntos de degradado en dos mosaicos
@@ -484,6 +521,11 @@ const ATARDECER_VARS = {
   "--page-glare":
     "radial-gradient(120% 40% at 50% 105%, rgba(255, 100, 30, 0.24), rgba(255, 100, 30, 0) 70%), radial-gradient(50% 20% at 50% 102%, rgba(255, 170, 80, 0.16), rgba(255, 170, 80, 0) 70%), radial-gradient(60% 30% at 0% 0%, rgba(255, 150, 90, 0.05), rgba(255, 150, 90, 0) 70%), #140b08",
   "--shadow-rgb": "0, 0, 0",
+  // Punto 112, ronda 2 (EmbersLayer.jsx): polvo de luz dorado, naranja y
+  // rosa.
+  "--ember-1": "#ffc95c",
+  "--ember-2": "#ff8a3d",
+  "--ember-3": "#ff7a9a",
 };
 
 // Océano (punto 76), "Marea": azul más vivo con ondas de oleaje suaves en
@@ -540,6 +582,13 @@ const OCEANO_VARS = {
   // verde de "Nuevo" quedaba en 4,4 sobre las tarjetas.
   "--disabled-opacity": "0.8",
   "--badge-new-text": "#2fd46b",
+  // Punto 112, ronda 2 (OceanLayer.jsx): ondas turquesa, celeste y espuma,
+  // muy tenues; burbujitas y destello de sol claros.
+  "--wave-1": "rgba(79, 240, 216, 0.12)",
+  "--wave-2": "rgba(127, 212, 255, 0.1)",
+  "--wave-3": "rgba(234, 248, 255, 0.07)",
+  "--ocean-bubble": "rgba(200, 240, 255, 0.6)",
+  "--glint-light": "rgba(234, 255, 250, 0.45)",
 };
 
 // Arcoíris (punto 77), "Neón": fondo oscuro con resplandores de neón en
@@ -591,6 +640,13 @@ const ARCOIRIS_VARS = {
   "--page-glare":
     "radial-gradient(45% 30% at 0% 10%, rgba(255, 95, 162, 0.16), rgba(255, 95, 162, 0) 70%), radial-gradient(45% 30% at 100% 40%, rgba(95, 212, 255, 0.13), rgba(95, 212, 255, 0) 70%), radial-gradient(50% 30% at 15% 95%, rgba(255, 210, 63, 0.1), rgba(255, 210, 63, 0) 70%), radial-gradient(40% 25% at 95% 100%, rgba(140, 255, 120, 0.08), rgba(140, 255, 120, 0) 70%), #0e0820",
   "--shadow-rgb": "4, 2, 12",
+  // Punto 112, ronda 2 (BubblesLayer.jsx): reflejos arcoíris de las
+  // burbujas (rosa, amarillo, celeste y verde neón) y halo de la grande.
+  "--bubble-1": "#ff5fa2",
+  "--bubble-2": "#ffd23f",
+  "--bubble-3": "#5fd4ff",
+  "--bubble-4": "#8cff78",
+  "--bubble-glow": "rgba(220, 200, 255, 0.28)",
 };
 
 // Clásico (clave "elegante", punto 71): negro laca, como vidrio de piano.
@@ -648,6 +704,9 @@ const CLASICO_VARS = {
   "--page-bg": "transparent",
   "--page-glare":
     "linear-gradient(115deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0) 34%), linear-gradient(115deg, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.07) 66%, rgba(255, 255, 255, 0.02) 72%, rgba(255, 255, 255, 0) 80%), radial-gradient(ellipse at 85% 30%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%), #030303",
+  // Punto 112, ronda 2 (GleamLayer.jsx): brillo blanco; la tenuidad la pone
+  // la animación.
+  "--gleam": "#ffffff",
 };
 
 // Pinky (punto 73), rosa pastel: el primer tema claro. Texto ciruela,
@@ -747,6 +806,9 @@ export const THEMES = {
     vars: ARCOIRIS_VARS,
     // Activa .pt-relief (index.css) en los botones amarillo sol.
     relief: true,
+    // Punto 112, ronda 2: burbujas de jabón con reflejos arcoíris
+    // (BubblesLayer.jsx).
+    bgFx: "bubbles",
   },
   oceano: {
     labelKey: "theme.oceano",
@@ -754,6 +816,9 @@ export const THEMES = {
     vars: OCEANO_VARS,
     // Activa .pt-relief (index.css) en los botones de espuma.
     relief: true,
+    // Punto 112, ronda 2: ondas, burbujitas y destellos de sol
+    // (OceanLayer.jsx).
+    bgFx: "ocean",
   },
   atardecer: {
     labelKey: "theme.atardecer",
@@ -761,6 +826,9 @@ export const THEMES = {
     vars: ATARDECER_VARS,
     // Activa .pt-relief (index.css) en los botones naranja brasa.
     relief: true,
+    // Punto 112, ronda 2: polvo de luz cálida y ráfagas de viento
+    // (EmbersLayer.jsx).
+    bgFx: "embers",
   },
   // Clásico (se muestra "Clásico"/"Classic"; la clave sigue siendo
   // "elegante" en las reglas y en las cuentas). "--bg"/"--surface" son
@@ -775,6 +843,9 @@ export const THEMES = {
     vars: CLASICO_VARS,
     // Activa .pt-relief (index.css) en los botones blancos.
     relief: true,
+    // Punto 112, ronda 2: puntitos de luz tenues y un brillo diagonal de
+    // vez en cuando (GleamLayer.jsx).
+    bgFx: "gleam",
   },
   // Pinky (punto 73): sin emoji, su ícono es PinkyHeartIcon.jsx (App.js,
   // THEME_SVG_ICONS). Clave nueva: tiene que estar en firestore.rules.
@@ -796,6 +867,9 @@ export const THEMES = {
     relief: true,
     lineIcons: true,
     metaColor: "#fbfafc",
+    // Punto 112, ronda 2: plumitas que caen, destellos de cristal y, de vez
+    // en cuando, una pluma dorada (FeathersLayer.jsx).
+    bgFx: "feathers",
   },
 };
 

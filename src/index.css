@@ -990,6 +990,167 @@ code {
   }
 }
 
+/* Ronda 2 del punto 112: Rainbow (BubblesLayer.jsx), Ocean
+   (OceanLayer.jsx), Sunset (EmbersLayer.jsx), Classic (GleamLayer.jsx) y
+   Angel (FeathersLayer.jsx). Solo transform y opacity. Con "reducir
+   movimiento" las capas no se montan. */
+/* Burbuja que sube desde abajo de la pantalla: --pt-rise hacia arriba y
+   --pt-drift de lado. */
+@keyframes pt-bubble-rise {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--pt-drift, 0px), var(--pt-rise, -110vh), 0);
+  }
+}
+/* Vaivén de la burbuja mientras sube, estirándose un poco. */
+@keyframes pt-bubble-wobble {
+  from {
+    transform: translateX(calc(var(--pt-wobble, 8px) * -1)) scale(1.04, 0.96);
+  }
+  to {
+    transform: translateX(var(--pt-wobble, 8px)) scale(0.96, 1.04);
+  }
+}
+/* La burbuja grande revienta... */
+@keyframes pt-bubble-pop {
+  from {
+    opacity: 1;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.35);
+  }
+}
+/* ...en chispitas que salen hacia afuera y se apagan. */
+@keyframes pt-pop-spark {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0) scale(0.5);
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--pt-spark-x, 30px), var(--pt-spark-y, 0px)) scale(0.3);
+  }
+}
+/* Franja de ondas de Ocean: se mece de lado y sube y baja. */
+@keyframes pt-wave-sway {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(var(--pt-wave-shift, 100px), var(--pt-wave-bob, 6px), 0);
+  }
+}
+/* Destello de sol de Ocean: la franja de luz se abre y se apaga... */
+@keyframes pt-glint-streak {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.4);
+  }
+  40% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scaleX(1.15);
+  }
+}
+/* ...y cada chispa se enciende girando y se apaga. */
+@keyframes pt-glint-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.2) rotate(0deg);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1) rotate(30deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(60deg);
+  }
+}
+/* Mota de luz de Sunset: sube desde abajo derivando de un lado al otro. */
+@keyframes pt-ember-rise {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  30% {
+    transform: translate3d(var(--pt-drift, 20px), -32vh, 0);
+  }
+  65% {
+    transform: translate3d(calc(var(--pt-drift, 20px) * -0.7), -70vh, 0);
+  }
+  100% {
+    transform: translate3d(calc(var(--pt-drift, 20px) * 0.4), calc(-100vh - 40px), 0);
+  }
+}
+/* Mota arrastrada por la ráfaga de viento de Sunset. */
+@keyframes pt-ember-gust {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  15%,
+  75% {
+    opacity: var(--pt-star-max, 1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-gust-x, 70vw), var(--pt-gust-y, -5vh), 0);
+  }
+}
+/* Brillo diagonal de Classic: cruza la capa girada y se apaga en los
+   bordes; muy tenue (--pt-gleam-max). */
+@keyframes pt-gleam-pass {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  20%,
+  80% {
+    opacity: var(--pt-gleam-max, 0.08);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-gleam-to, 200vw), 0, 0);
+  }
+}
+/* Plumita de Angel: se mece como un péndulo colgando de arriba... */
+@keyframes pt-feather-swing {
+  from {
+    transform: translateX(calc(var(--pt-swing-x, 10px) * -1)) rotate(calc(var(--pt-swing-amp, 20deg) * -1));
+  }
+  to {
+    transform: translateX(var(--pt-swing-x, 10px)) rotate(var(--pt-swing-amp, 20deg));
+  }
+}
+/* ...y algunas se dan vuelta despacio. */
+@keyframes pt-feather-flip {
+  from {
+    transform: scaleX(1);
+  }
+  to {
+    transform: scaleX(-1);
+  }
+}
+/* La pluma dorada baja de arriba hasta abajo de la pantalla, una vez. */
+@keyframes pt-feather-drop {
+  from {
+    transform: translate3d(0, -70px, 0);
+  }
+  to {
+    transform: translate3d(var(--pt-drift, 30px), calc(100vh + 70px), 0);
+  }
+}
+
 /* Botón "Foto / Video" del Muro (MediaPickButton.jsx, punto 111). Al
    tocarlo, las dos fichas del ícono se abren en abanico y vuelven a su
    lugar (0,32 s, una vez). Solo transform. Se hunde un poco al presionar

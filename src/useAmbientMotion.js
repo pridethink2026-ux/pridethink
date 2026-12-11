@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 /*
   useAmbientMotion (punto 112)
@@ -54,3 +54,44 @@ export const ambientLayerStyle = {
 };
 
 export const between = (min, max) => min + Math.random() * (max - min);
+
+export const pick = (list) => list[Math.floor(Math.random() * list.length)];
+
+// Dibujo SVG (viewBox 0 0 24 24) para usar como máscara (mask-image) sobre
+// un color del tema.
+export const shapeMask = (path) => {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="${path}"/></svg>`;
+  return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat`;
+};
+
+// Estrellita / destello de 4 puntas.
+export const STAR4_MASK = shapeMask("M12 0C12.8 7 17 11.2 24 12 17 12.8 12.8 17 12 24 11.2 17 7 12.8 0 12 7 11.2 11.2 7 12 0Z");
+
+/*
+  Sorpresa de vez en cuando (ronda 2 del punto 112; la misma idea que el
+  unicornio de PetalsLayer.jsx): con `active`, espera entre `min` y `max`
+  segundos al azar y arma una con `make()`. Mientras está en pantalla no
+  se arma otra; al terminar, `clear()` la quita y empieza otra espera. Con
+  la app oculta el reloj se detiene (al volver, otra espera al azar).
+  `make` tiene que ser una función fija (de afuera del componente).
+*/
+export function useSurprise(make, min, max, active) {
+  const [item, setItem] = useState(null);
+  useEffect(() => {
+    if (!active || item) return undefined;
+    const timer = setTimeout(() => setItem(make()), between(min, max) * 1000);
+    return () => clearTimeout(timer);
+  }, [make, min, max, active, item]);
+  const clear = useCallback(() => setItem(null), []);
+  return [item, clear];
+}
+
+// Para el onAnimationEnd del contenedor de una sorpresa: llama a `onDone`
+// cuando terminaron `total` animaciones (las que no son infinitas).
+export function useEndCounter(total, onDone) {
+  const left = useRef(total);
+  return () => {
+    left.current -= 1;
+    if (left.current === 0) onDone();
+  };
+}

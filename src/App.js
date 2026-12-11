@@ -35,6 +35,11 @@ import PrideSnowflakeIcon from "./PrideSnowflakeIcon";
 import SnowLayer from "./SnowLayer";
 import StarsLayer from "./StarsLayer";
 import PetalsLayer from "./PetalsLayer";
+import BubblesLayer from "./BubblesLayer";
+import OceanLayer from "./OceanLayer";
+import EmbersLayer from "./EmbersLayer";
+import GleamLayer from "./GleamLayer";
+import FeathersLayer from "./FeathersLayer";
 import TiltPrompt from "./TiltPrompt";
 import { disableTilt, enableTilt, tiltNeedsPermission, tiltSupported, useTiltPref } from "./deviceTilt";
 import FoilSweep from "./FoilSweep";
@@ -471,7 +476,8 @@ function LogoTitle() {
 // Efectos de fondo animados, con el interruptor "Efectos de fondo"
 // encendido: la nieve de los temas especiales con snow: true (punto 108) y,
 // desde el punto 112, las estrellas de Violet Night y los pétalos de Pinky
-// (bgFx en themes.js). Con "Rotativo", los del tema del día.
+// y, en la ronda 2, los de Rainbow, Ocean, Sunset, Classic y Angel (bgFx en
+// themes.js). Con "Rotativo", los del tema del día.
 function ThemeBackgroundFx() {
   const { themeKey, bgFxEnabled } = useTheme();
   if (!bgFxEnabled) return null;
@@ -479,6 +485,12 @@ function ThemeBackgroundFx() {
   if (def?.snow) return <SnowLayer />;
   if (def?.bgFx === "stars") return <StarsLayer />;
   if (def?.bgFx === "petals") return <PetalsLayer />;
+  // Ronda 2 del punto 112.
+  if (def?.bgFx === "bubbles") return <BubblesLayer />;
+  if (def?.bgFx === "ocean") return <OceanLayer />;
+  if (def?.bgFx === "embers") return <EmbersLayer />;
+  if (def?.bgFx === "gleam") return <GleamLayer />;
+  if (def?.bgFx === "feathers") return <FeathersLayer />;
   return null;
 }
 
