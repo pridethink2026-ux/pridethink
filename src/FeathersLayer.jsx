@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import useAmbientMotion, {
   ambientLayerStyle,
   between,
@@ -7,7 +7,7 @@ import useAmbientMotion, {
   useEndCounter,
   useSurprise,
 } from "./useAmbientMotion";
-import { angelGemImage } from "./themes";
+import { ANGEL_GEM_TILES } from "./themes";
 
 /*
   FeathersLayer (punto 112, ronda 2)
@@ -25,9 +25,11 @@ import { angelGemImage } from "./themes";
     rosa, lila, celeste, dorado Pride y arcoíris suave (degradado con
     --feather-rb-1 a --feather-rb-6). Contorno gris perla (--feather-edge)
     para que se vean sobre el fondo claro.
-  - 7 gemas chicas (7-11 px; las de Angel, angelGemImage en themes.js, que
-    antes eran un mosaico fijo en todo el fondo) tenues, que destellan de
-    vez en cuando (pt-gem-glint).
+  - Las gemas del fondo (el cielo de cristales de --page-glare, ahora la
+    mitad que antes; fijas como siempre, también con los efectos apagados)
+    destellan: cada 0,6-1,6 s se enciende una al azar de las que se ven,
+    con un halo (pt-gem-halo, --gem-glow) y una estrellita de 4 puntas
+    sobre su destello (pt-gem-flash, --gem-edge). Como mucho 3 a la vez.
   - Sorpresa cada 15-30 s (useSurprise): baja una plumita dorada más grande
     (--feather-gold, 52-64 px; pt-feather-drop, 11-15 s) meciéndose y
     dejando chispitas que se encienden al pasar ella y se desvanecen
@@ -39,7 +41,6 @@ import { angelGemImage } from "./themes";
 */
 
 const COUNT = 12;
-const GEMS = 7;
 
 // Plumas en un viewBox de 24 x 48, con la punta arriba: contorno (vane) y
 // cañón con algunas barbas (lines).
@@ -123,26 +124,95 @@ function makeFeathers() {
   });
 }
 
-// Gemas (las de Angel, angelGemImage en themes.js): pocas, chicas y
-// tenues, que destellan de vez en cuando.
-const GEM_KINDS = ["L", "R", "LI", "RI"];
-function makeGems() {
-  return Array.from({ length: GEMS }, (_, i) => {
-    const kind = GEM_KINDS[i % GEM_KINDS.length];
-    const width = between(7, 11);
-    const duration = between(5, 11);
-    return {
-      id: i,
-      image: `${angelGemImage(kind)} center / contain no-repeat`,
-      left: between(4, 94),
-      top: between(6, 90),
-      width,
-      height: width * (kind[0] === "L" ? 40 / 30 : 34 / 36),
-      max: between(0.75, 1),
-      duration,
-      delay: -between(0, duration),
-    };
+// Destello sobre una gema del fondo (las del mosaico de --page-glare,
+// ANGEL_GEM_TILES en themes.js): el fondo está fijo en la pantalla y los
+// mosaicos empiezan arriba a la izquierda, así que se sabe dónde cae cada
+// gema. Se elige una al azar que se vea en la pantalla: un halo en el
+// centro de la gema y una estrellita de 4 puntas en su destello.
+let flashId = 0;
+function makeGemFlash() {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  for (let tries = 0; tries < 8; tries += 1) {
+    const tile = pick(ANGEL_GEM_TILES);
+    const [kind, gx, gy, gw] = pick(tile.gems);
+    const col = Math.floor(Math.random() * Math.ceil(w / tile.size));
+    const row = Math.floor(Math.random() * Math.ceil(h / tile.size));
+    const long = kind[0] === "L";
+    const scale = gw / (long ? 30 : 36);
+    const gh = gw * (long ? 40 / 30 : 34 / 36);
+    const x = col * tile.size + gx;
+    const y = row * tile.size + gy;
+    if (x + gw < w && y + gh < h) {
+      flashId += 1;
+      return {
+        id: flashId,
+        // Centro de la gema y punto del destello (en el viewBox del
+        // símbolo: (22, 7) en la alargada y (27, 6) en la redonda).
+        cx: x + gw / 2,
+        cy: y + gh * 0.45,
+        sx: x + (long ? 22 : 27) * scale,
+        sy: y + (long ? 7 : 6) * scale,
+        star: gw * 1.4 + 8,
+        halo: gw * 2.4 + 10,
+        duration: between(1.1, 1.6),
+      };
+    }
+  }
+  return null;
+}
+
+function GemFlash({ f, playState, onDone }) {
+  const onEnd = useEndCounter(2, onDone);
+  const timing = `${f.duration.toFixed(2)}s ease-in-out both`;
+  const box = (cx, cy, size) => ({
+    position: "absolute",
+    left: `${(cx - size / 2).toFixed(1)}px`,
+    top: `${(cy - size / 2).toFixed(1)}px`,
+    width: `${size.toFixed(1)}px`,
+    height: `${size.toFixed(1)}px`,
+    opacity: 0,
+    willChange: "transform, opacity",
+    animationPlayState: playState,
   });
+  return (
+    <div onAnimationEnd={onEnd}>
+      <span
+        style={{
+          ...box(f.cx, f.cy, f.halo),
+          borderRadius: "50%",
+          background: "radial-gradient(circle closest-side, var(--gem-glow), transparent)",
+          animation: `pt-gem-halo ${timing}`,
+        }}
+      />
+      <span style={{ ...box(f.sx, f.sy, f.star), animation: `pt-gem-flash ${timing}` }}>
+        {/* Estrellita blanca con un filo lila, para que se vea sobre el perla. */}
+        <span style={{ position: "absolute", inset: 0, background: "var(--gem-edge)", WebkitMask: STAR4_MASK, mask: STAR4_MASK }} />
+        <span style={{ position: "absolute", inset: "12%", background: "#ffffff", WebkitMask: STAR4_MASK, mask: STAR4_MASK }} />
+      </span>
+    </div>
+  );
+}
+
+// Destellos de las gemas: cada 0,6-1,6 s se enciende una al azar (como
+// mucho 3 a la vez). Reloj detenido con la app oculta.
+function useGemFlashes(active) {
+  const [flashes, setFlashes] = useState([]);
+  useEffect(() => {
+    if (!active) return undefined;
+    let timer;
+    const next = () => {
+      timer = setTimeout(() => {
+        const f = makeGemFlash();
+        if (f) setFlashes((list) => (list.length < 3 ? [...list, f] : list));
+        next();
+      }, between(0.6, 1.6) * 1000);
+    };
+    next();
+    return () => clearTimeout(timer);
+  }, [active]);
+  const remove = useCallback((id) => setFlashes((list) => list.filter((f) => f.id !== id)), []);
+  return [flashes, remove];
 }
 
 // La pluma dorada: lugar, tamaño, velocidad y vaivén al azar; las chispitas
@@ -275,29 +345,15 @@ function GoldenFeather({ g, playState, onDone }) {
 export default function FeathersLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [feathers] = useState(makeFeathers);
-  const [gems] = useState(makeGems);
+  const [flashes, removeFlash] = useGemFlashes(!reduced && !paused);
   const [golden, clearGolden] = useSurprise(makeGolden, 15, 30, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
-      {gems.map((c) => (
-        <span
-          key={`c${c.id}`}
-          style={{
-            position: "absolute",
-            left: `${c.left.toFixed(1)}%`,
-            top: `${c.top.toFixed(1)}%`,
-            width: `${c.width.toFixed(1)}px`,
-            height: `${c.height.toFixed(1)}px`,
-            background: c.image,
-            "--pt-star-max": c.max.toFixed(2),
-            willChange: "transform, opacity",
-            animation: `pt-gem-glint ${c.duration.toFixed(1)}s ease-in-out ${c.delay.toFixed(1)}s infinite`,
-            animationPlayState: playState,
-          }}
-        />
+      {flashes.map((f) => (
+        <GemFlash key={`g${f.id}`} f={f} playState={playState} onDone={() => removeFlash(f.id)} />
       ))}
       {feathers.map((f) => (
         <span

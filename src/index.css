@@ -1159,63 +1159,77 @@ code {
     transform: translate3d(var(--pt-drift, 0px), var(--pt-rise, -40vh), 0) scale(0.4);
   }
 }
-/* Banco de bruma de Classic: se desliza muy lento y respira. */
-@keyframes pt-mist-drift {
-  0% {
-    opacity: 0.6;
-    transform: translate3d(0, 0, 0);
-  }
-  50% {
-    opacity: 1;
-  }
-  100% {
-    opacity: 0.6;
-    transform: translate3d(var(--pt-mist-shift, 20vw), 0, 0);
-  }
-}
-/* Partícula de ceniza de Classic: aparece, flota y se desvanece... */
-@keyframes pt-ash-float {
+/* Voluta de humo de Classic: entra, avanza (--pt-smoke-dist, con un
+   desvío --pt-smoke-drift) y se desvanece antes del otro lado... */
+@keyframes pt-smoke-travel {
   0% {
     opacity: 0;
     transform: translate3d(0, 0, 0);
   }
-  15%,
-  80% {
-    opacity: var(--pt-star-max, 0.7);
+  22% {
+    opacity: var(--pt-smoke-max, 0.35);
+  }
+  60% {
+    opacity: var(--pt-smoke-max, 0.35);
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--pt-ash-x, 0px), var(--pt-ash-y, 20px), 0);
+    transform: translate3d(var(--pt-smoke-dist, 300px), var(--pt-smoke-drift, 0px), 0);
   }
 }
-/* ...y de vez en cuando destella. */
-@keyframes pt-ash-glint {
-  0%,
-  78%,
-  100% {
-    opacity: 0.4;
-    transform: scale(1);
+/* ...mientras se estira y se tuerce despacio... */
+@keyframes pt-smoke-stretch {
+  from {
+    transform: rotate(var(--pt-smoke-turn0, -6deg)) scale(0.55, 1.15);
   }
-  86% {
+  to {
+    transform: rotate(var(--pt-smoke-turn1, 8deg)) scale(1.35, 0.8);
+  }
+}
+/* ...y cada hebra se enrosca a su ritmo. */
+@keyframes pt-smoke-curl {
+  from {
+    transform: rotate(-5deg) translateY(-5px);
+  }
+  to {
+    transform: rotate(5deg) translateY(6px);
+  }
+}
+/* Rayo de luz de Classic: respira despacio. */
+@keyframes pt-beam-breathe {
+  from {
+    opacity: 0.7;
+  }
+  to {
     opacity: 1;
-    transform: scale(1.9);
-  }
-  93% {
-    opacity: 0.4;
-    transform: scale(1);
   }
 }
-/* Gema de Angel: tenue casi siempre; de vez en cuando destella. */
-@keyframes pt-gem-glint {
-  0%,
-  70%,
-  100% {
-    opacity: 0.3;
-    transform: scale(1);
+/* Destello sobre una gema del fondo de Angel: la estrellita se enciende
+   girando y se apaga... */
+@keyframes pt-gem-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
   }
-  82% {
-    opacity: var(--pt-star-max, 1);
-    transform: scale(1.2);
+  40% {
+    opacity: 1;
+    transform: scale(1) rotate(25deg);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.4) rotate(50deg);
+  }
+}
+/* ...y la gema brilla con un halo suave. */
+@keyframes pt-gem-halo {
+  0%,
+  100% {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  40% {
+    opacity: 1;
+    transform: scale(1);
   }
 }
 /* Destello de sol de Ocean: la franja de luz se abre y se apaga... */

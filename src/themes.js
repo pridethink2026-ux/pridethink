@@ -169,8 +169,6 @@ const EFFECT_DEFAULTS = {
   "--wave-crest": "rgba(255, 255, 255, 0.4)",
   "--fire-1": "rgba(255, 255, 255, 0.2)",
   "--fire-2": "rgba(255, 255, 255, 0.15)",
-  "--mist": "rgba(255, 255, 255, 0.06)",
-  "--ash": "#ffffff",
   "--gleam-soft": "rgba(255, 255, 255, 0.45)",
   "--feather-pink": "#ffffff",
   "--feather-lilac": "#ffffff",
@@ -182,6 +180,11 @@ const EFFECT_DEFAULTS = {
   "--feather-rb-4": "#ffffff",
   "--feather-rb-5": "#ffffff",
   "--feather-rb-6": "#ffffff",
+  "--gem-glow": "rgba(255, 255, 255, 0.8)",
+  "--gem-edge": "#ffffff",
+  "--smoke": "#ffffff",
+  "--smoke-lit": "#ffffff",
+  "--smoke-beam": "rgba(255, 255, 255, 0.06)",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -219,10 +222,12 @@ const ANGEL_SHADOW = "50, 40, 90";
 const ANGEL_INK = "#140a36";
 const ANGEL_INK_MUTED = "#3d3364";
 
-// Gemas de Ángel (hasta el 2026-12-10 eran un cielo de cristales en dos
-// mosaicos que se repetían por todo el fondo; ver angelGemImage más abajo).
-// Cada gema se dibuja como <symbol> (talla alargada y brillante redondo,
-// con su destello) y se usa con <use>, en un SVG en línea (data:).
+// Cielo de cristales, con la misma técnica que las estrellas de Noche
+// Violeta: dos mosaicos de tamaños distintos (173 y 251 px) que se repiten,
+// así no se nota el patrón. Cada mosaico es UN SVG en línea (data:,
+// estático) con unas pocas gemas; cada gema se dibuja una sola vez como
+// <symbol> (talla alargada y brillante redondo, con su destello) y se
+// reusa con <use>, para que el SVG pese poco.
 const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 // Destello: núcleo blanco brillante con cuatro rayos largos (con un filo
 // lila fino, si no el blanco se pierde sobre el perla) y dos cortos en
@@ -269,19 +274,50 @@ const ANGEL_GEM_DEFS =
   `<symbol id="R" viewBox="0 0 36 34">${gemRound("g")}</symbol>` +
   `<symbol id="LI" viewBox="0 0 30 40">${gemLong("h")}</symbol>` +
   `<symbol id="RI" viewBox="0 0 36 34">${gemRound("h")}</symbol>`;
-// Una gema sola ("L"/"R" con destello blanco, "LI"/"RI" con destello
-// tornasol) como imagen. Punto 112 (2026-12-10, Rorby: el cielo de
-// cristales en mosaico eran demasiados y tapaban textos): ya no hay
-// mosaico en el fondo; FeathersLayer.jsx pone 7 gemas chicas que destellan
-// de vez en cuando, solo con "Efectos de fondo" encendido.
-export const angelGemImage = (k) => {
-  const w = k[0] === "L" ? 30 : 36;
-  const h = k[0] === "L" ? 40 : 34;
-  return svgUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
-      `<defs>${ANGEL_GEM_DEFS}</defs><use href="#${k}" width="${w}" height="${h}"/></svg>`
-  );
-};
+// [forma, x, y, ancho] dentro del mosaico (nunca cortadas por el borde).
+// Forma "L"/"R" con destello blanco, "LI"/"RI" con destello tornasol.
+// Las medianas (15 px o más) llevan su sombra de apoyo debajo.
+const gemTile = (size, gems) =>
+  `${svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
+      `<defs>${ANGEL_GEM_DEFS}</defs>` +
+      gems
+        .map(([k, x, y, w]) => {
+          const h = Math.round(w * (k[0] === "L" ? 40 / 30 : 34 / 36));
+          // Punta de abajo de la gema: ~95% del alto de su viewBox.
+          const shadow =
+            w >= 15
+              ? `<ellipse cx="${x + w * (k[0] === "L" ? 0.4 : 0.5)}" cy="${y + h * 0.95}" rx="${w * 0.42}" ry="${w * 0.13}" fill="url(#s)"/>`
+              : "";
+          return `${shadow}<use href="#${k}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
+        })
+        .join("") +
+      "</svg>"
+  )} 0 0 / ${size}px ${size}px`;
+// Punto 112 (2026-12-10, Rorby): eran 11 gemas por par de mosaicos (5 y 6)
+// y tapaban textos; ahora la mitad (3 y 3), con variedad de tamaños (7 a
+// 16 px). Fijas en el fondo, como siempre; con "Efectos de fondo"
+// encendido, FeathersLayer.jsx las hace destellar de a una o dos, al azar,
+// dibujando el destello justo encima (por eso se exportan los mosaicos).
+export const ANGEL_GEM_TILES = [
+  {
+    size: 173,
+    gems: [
+      ["L", 14, 18, 9],
+      ["L", 136, 70, 14],
+      ["LI", 92, 140, 8],
+    ],
+  },
+  {
+    size: 251,
+    gems: [
+      ["RI", 22, 176, 16],
+      ["R", 118, 58, 7],
+      ["L", 188, 24, 10],
+    ],
+  },
+];
+const ANGEL_GEM_SKY = ANGEL_GEM_TILES.map((t) => gemTile(t.size, t.gems)).join(", ");
 
 const ANGEL_VARS = {
   "--bg": ANGEL_BG,
@@ -345,10 +381,11 @@ const ANGEL_VARS = {
   "--nav-active-color": ANGEL_INK,
   "--nav-active-mark": `linear-gradient(90deg, ${ANGEL_RAINBOW})`,
   "--unread-edge": "#6a22b8",
-  // Fondo perla: un brillo nacarado suave. Las gemas, ahora pocas y con
-  // destello, las pone FeathersLayer.jsx (punto 112).
+  // Fondo perla: el cielo de cristales (la mitad desde el punto 112) sobre
+  // un brillo nacarado suave.
   "--page-bg": "transparent",
   "--page-glare": [
+    ANGEL_GEM_SKY,
     "radial-gradient(70% 40% at 10% 0%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 70%)",
     "radial-gradient(50% 30% at 100% 30%, rgba(214, 196, 255, 0.3), rgba(214, 196, 255, 0) 70%)",
     "radial-gradient(50% 30% at 0% 80%, rgba(255, 214, 230, 0.32), rgba(255, 214, 230, 0) 70%)",
@@ -392,6 +429,10 @@ const ANGEL_VARS = {
   "--feather-rb-4": "#8fe0a8",
   "--feather-rb-5": "#8fb8ff",
   "--feather-rb-6": "#b99aff",
+  // Destellos sobre las gemas del fondo: halo blanco lila y filo lila de la
+  // estrellita (blanco sobre perla no se vería).
+  "--gem-glow": "rgba(240, 232, 255, 0.95)",
+  "--gem-edge": "#9a88d8",
 };
 
 // Estrellas del fondo de Noche Violeta: puntos de degradado en dos mosaicos
@@ -709,12 +750,13 @@ const CLASICO_VARS = {
   "--page-glare":
     "linear-gradient(115deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0) 34%), linear-gradient(115deg, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.07) 66%, rgba(255, 255, 255, 0.02) 72%, rgba(255, 255, 255, 0) 80%), radial-gradient(ellipse at 85% 30%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%), #030303",
   // Punto 112, ronda 2 (GleamLayer.jsx): reflejo de satén blanco (la
-  // tenuidad la pone la animación), bruma de humo gris oscuro y ceniza
-  // plateada.
+  // tenuidad la pone la animación), volutas de humo gris claro, su versión
+  // iluminada dentro del rayo de luz, y el rayo.
   "--gleam": "#ffffff",
   "--gleam-soft": "rgba(255, 255, 255, 0.45)",
-  "--mist": "rgba(120, 122, 132, 0.12)",
-  "--ash": "#c9ced8",
+  "--smoke": "#c4c8d2",
+  "--smoke-lit": "#f4f5ff",
+  "--smoke-beam": "rgba(225, 230, 248, 0.075)",
 };
 
 // Pinky (punto 73), rosa pastel: el primer tema claro. Texto ciruela,
