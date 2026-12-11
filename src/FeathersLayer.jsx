@@ -8,6 +8,7 @@ import useAmbientMotion, {
   useSurprise,
 } from "./useAmbientMotion";
 import { ANGEL_GEM_TILES } from "./themes";
+import PrideWings from "./PrideWings";
 
 /*
   FeathersLayer (punto 112, ronda 2)
@@ -34,6 +35,9 @@ import { ANGEL_GEM_TILES } from "./themes";
     (--feather-gold, 52-64 px; pt-feather-drop, 11-15 s) meciéndose y
     dejando chispitas que se encienden al pasar ella y se desvanecen
     (pt-unicorn-dust, el de la estela del unicornio de Pinky).
+  - Cada 15-20 s pasa volando un par de alas Pride, aleteando, que suelta
+    plumitas y destellos (PrideWings.jsx; con parallax si está encendido
+    "Movimiento con el teléfono").
 
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
@@ -383,6 +387,7 @@ export default function FeathersLayer() {
         </span>
       ))}
       {golden && <GoldenFeather key={golden.id} g={golden} playState={playState} onDone={clearGolden} />}
+      <PrideWings paused={paused} playState={playState} />
     </div>
   );
 }

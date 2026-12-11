@@ -182,6 +182,14 @@ const EFFECT_DEFAULTS = {
   "--feather-rb-6": "#ffffff",
   "--gem-glow": "rgba(255, 255, 255, 0.8)",
   "--gem-edge": "#ffffff",
+  "--wing-1": "#ffffff",
+  "--wing-2": "#ffffff",
+  "--wing-3": "#ffffff",
+  "--wing-4": "#ffffff",
+  "--wing-5": "#ffffff",
+  "--wing-6": "#ffffff",
+  "--wing-edge": "rgba(0, 0, 0, 0.25)",
+  "--wing-glow": "rgba(255, 255, 255, 0.8)",
   "--smoke": "#ffffff",
   "--smoke-lit": "#ffffff",
   "--smoke-beam": "rgba(255, 255, 255, 0.06)",
@@ -433,6 +441,17 @@ const ANGEL_VARS = {
   // estrellita (blanco sobre perla no se vería).
   "--gem-glow": "rgba(240, 232, 255, 0.95)",
   "--gem-edge": "#9a88d8",
+  // Alas Pride que pasan volando (PrideWings.jsx): arcoíris Pride de la
+  // base a la punta, filo gris perla como las plumitas y un halo blanco
+  // para que se lean sobre el fondo claro.
+  "--wing-1": "#e8202e",
+  "--wing-2": "#ff8c00",
+  "--wing-3": "#ffd800",
+  "--wing-4": "#1e9e48",
+  "--wing-5": "#2563ff",
+  "--wing-6": "#8a2be2",
+  "--wing-edge": "rgba(110, 100, 140, 0.55)",
+  "--wing-glow": "rgba(255, 255, 255, 0.9)",
 };
 
 // Estrellas del fondo de Noche Violeta: puntos de degradado en dos mosaicos

@@ -892,10 +892,11 @@ function ThemeMenu() {
   const specialKeys = getActiveSpecialThemeKeys();
   const selectedDef = getThemeDef(resolveThemeKey(selected));
   const selectedHasBgFx = themeHasBgFx(selectedDef);
-  // Parallax de las estrellas (punto 112): solo Violet Night, con los
-  // efectos encendidos y en un teléfono (deviceTilt.js).
+  // Parallax (punto 112): las estrellas de Violet Night y las alas Pride de
+  // Angel, con los efectos encendidos y en un teléfono (deviceTilt.js).
   const tilt = useTiltPref();
-  const showTiltRow = selectedDef?.bgFx === "stars" && bgFxEnabled && tiltSupported();
+  const showTiltRow =
+    (selectedDef?.bgFx === "stars" || selectedDef?.bgFx === "feathers") && bgFxEnabled && tiltSupported();
   // { id, x, y } de la explosión en curso (centro del botón en la
   // ventana), o null. El id cambia en cada apertura para reiniciar las
   // animaciones aunque se toque de nuevo antes de que terminen.

@@ -1335,6 +1335,76 @@ code {
     transform: translate3d(var(--pt-drift, 30px), calc(100vh + 70px), 0);
   }
 }
+/* Alas Pride de Angel (PrideWings.jsx): cruzan de un borde al otro
+   (--pt-wings-m: lo que miden, para entrar y salir fuera de la pantalla)... */
+@keyframes pt-wings-cross {
+  from {
+    transform: translate3d(calc(var(--pt-wings-m, 120px) * -1), 0, 0);
+  }
+  to {
+    transform: translate3d(calc(100vw + var(--pt-wings-m, 120px)), 0, 0);
+  }
+}
+/* ...en curva: suben o bajan hasta --pt-wings-arc a mitad de camino y
+   terminan en --pt-wings-rise, inclinándose hacia donde van... */
+@keyframes pt-wings-arc {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(var(--pt-wings-tilt0, 0deg));
+  }
+  50% {
+    transform: translate3d(0, var(--pt-wings-arc, -60px), 0) rotate(0deg);
+  }
+  100% {
+    transform: translate3d(0, var(--pt-wings-rise, 0px), 0) rotate(var(--pt-wings-tilt1, 0deg));
+  }
+}
+/* ...aleteando: cada ala gira desde su base; la bajada (40 %) es más rápida
+   que la subida y abajo el ala se achata un poco (perspectiva)... */
+@keyframes pt-wings-flap {
+  0% {
+    transform: rotate(var(--pt-flap-up, -36deg)) scale(0.92, 1);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.6, 1);
+  }
+  40% {
+    transform: rotate(var(--pt-flap-down, 22deg)) scale(0.8, 0.9);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  100% {
+    transform: rotate(var(--pt-flap-up, -36deg)) scale(0.92, 1);
+  }
+}
+/* ...y con cada bajada el par sube un poquito, como impulsado. */
+@keyframes pt-wings-bob {
+  0% {
+    transform: translate3d(0, 0, 0);
+    animation-timing-function: cubic-bezier(0.5, 0, 0.6, 1);
+  }
+  40% {
+    transform: translate3d(0, calc(var(--pt-wings-bob, 4px) * -1), 0);
+    animation-timing-function: cubic-bezier(0.4, 0, 0.5, 1);
+  }
+  100% {
+    transform: translate3d(0, 0, 0);
+  }
+}
+/* Plumita que sueltan las alas: aparece, cae un poco y se desvanece (el
+   vaivén lo pone pt-feather-swing en un hijo). */
+@keyframes pt-wings-plume {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) rotate(var(--pt-plume-r0, 0deg));
+  }
+  12% {
+    opacity: 1;
+  }
+  70% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-plume-dx, 10px), var(--pt-plume-fall, 160px), 0) rotate(var(--pt-plume-r1, 30deg));
+  }
+}
 
 /* Botón "Foto / Video" del Muro (MediaPickButton.jsx, punto 111). Al
    tocarlo, las dos fichas del ícono se abren en abanico y vuelven a su
