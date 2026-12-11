@@ -11,20 +11,24 @@ import useAmbientMotion, { ambientLayerStyle, between } from "./useAmbientMotion
   Sin corazones (2026-12-10, Rorby: se repetirían con el futuro tema de San
   Valentín). Tres cosas:
 
-  - 15 pétalos de flor de cerezo que caen despacio (17 a 30 s): 4 formas
-    (PETALS), 7 a 18 px, 4 tonos de rosa (--petal-1 a --petal-4), cada uno
-    inclinado distinto. Por dentro, cada uno se mueve a su manera: unos se
-    balancean (pt-petal-sway, con su propio ángulo --pt-petal-amp) y otros
-    dan vueltas dándose la vuelta como una hoja (pt-petal-tumble), a
-    distintas velocidades y en los dos sentidos. Caen con el mismo
-    pt-snow-fall de la nieve (vaivén lateral --pt-snow-drift).
-  - 10 brillitos quietos entre los pétalos: estrellitas de 4 puntas y
-    puntitos en rosa, lila y celeste pastel (--sparkle-1 a --sparkle-3) que
-    destellan suave, cada uno a su ritmo (pt-sparkle).
-  - Cada 25 a 40 s (al azar) cruza galopando una silueta chica de unicornio
-    (UNICORN, dibujo propio, --unicorn) a una altura y en un sentido al azar
-    (pt-unicorn-run, con el galope pt-unicorn-gallop), y va dejando una
-    estela de polvo pastel brillante que se desvanece (pt-unicorn-dust).
+  - 22 piezas que caen despacio (17 a 30 s) con el mismo pt-snow-fall de
+    la nieve (vaivén lateral --pt-snow-drift), cada una inclinada distinto:
+    - 12 pétalos ovalados o en gota, sin muesca (con la muesca del cerezo
+      se veían como corazones): 4 formas (PETALS), 8 a 17 px, 4 tonos de
+      rosa (--petal-1 a --petal-4). Unos se balancean (pt-petal-sway, con
+      su propio ángulo --pt-petal-amp) y otros dan vueltas dándose la vuelta
+      como una hoja (pt-petal-tumble), en los dos sentidos.
+    - 7 estrellitas pastel de 4 o 5 puntas que giran despacio
+      (pt-snow-spin) y 3 destellos de rayos finos que se encienden y se
+      apagan mientras caen (pt-sparkle).
+  - 8 brillitos quietos: estrellitas de 4 puntas y puntitos en rosa, lila y
+    celeste pastel (--sparkle-1 a --sparkle-3) que destellan suave, cada
+    uno a su ritmo (pt-sparkle).
+  - Cada 12 a 20 s (al azar) cruza galopando una silueta de unicornio
+    (UnicornShape, dibujo propio, 64-80 px, --unicorn, con halo blanco, lila
+    y rosa) en 3-4 s, a una altura y en un sentido al azar (pt-unicorn-run,
+    con el galope pt-unicorn-gallop), y deja una estela de 36 motas de
+    polvo pastel que brillan y se desvanecen en 3-4 s (pt-unicorn-dust).
     Cada mota de la estela está fija en su lugar y se enciende justo cuando
     pasa el unicornio (su animation-delay sale de su posición); así no hay
     JavaScript por cuadro. Al apagarse la última mota se desmonta todo.
@@ -35,56 +39,97 @@ import useAmbientMotion, { ambientLayerStyle, between } from "./useAmbientMotion
   SVG usados como máscara (mask-image) sobre el color, como los copos.
 */
 
-const PETAL_COUNT = 15;
-const SPARKLE_COUNT = 10;
-const DUST_COUNT = 22;
+const PETAL_COUNT = 12;
+const STAR_COUNT = 7;
+const GLINT_COUNT = 3;
+const SPARKLE_COUNT = 8;
+const DUST_COUNT = 36;
 
 const shapeMask = (path) => {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><path fill="#fff" d="${path}"/></svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") center / contain no-repeat`;
 };
 
-// Pétalos de cerezo: todos con la muesca arriba y la punta abajo.
+// Pétalos sin muesca (2026-12-10, Rorby: con la muesca del cerezo se veían
+// como corazones): óvalos y gotas alargadas, nada que parezca corazón.
 const PETALS = [
-  // Ancho y redondo.
-  shapeMask("M12 23C5.5 17 3.5 11.5 5 6.5 6.3 2.3 9.6 1.2 12 4.3 14.4 1.2 17.7 2.3 19 6.5 20.5 11.5 18.5 17 12 23Z"),
-  // Angosto y largo.
-  shapeMask("M12 23C8 18 6.5 12 7.5 7 8.3 3.5 10.2 2.2 12 4.6 13.8 2.2 15.7 3.5 16.5 7 17.5 12 16 18 12 23Z"),
-  // Torcido, como doblado por el viento.
-  shapeMask("M13 23C7 20 3.5 14 5 8.5 6.2 4 9.8 2 12.2 4.8 15.5 3 19.5 5.5 19.8 10 20.2 16 17 20.5 13 23Z"),
-  // Corto y gordito, con la muesca honda.
-  shapeMask("M12 21C5 17.5 2.5 12.5 4 8 5.3 4 9 3.2 12 7 15 3.2 18.7 4 20 8 21.5 12.5 19 17.5 12 21Z"),
+  // Óvalo alargado.
+  shapeMask("M12 2C15.3 2 17.2 6.5 17.2 12 17.2 17.5 15.3 22 12 22 8.7 22 6.8 17.5 6.8 12 6.8 6.5 8.7 2 12 2Z"),
+  // Gota con la punta abajo.
+  shapeMask("M12 2C15.5 2 18 5.5 18 10 18 15 14.5 19.5 12 23 9.5 19.5 6 15 6 10 6 5.5 8.5 2 12 2Z"),
+  // Gota angosta y larga.
+  shapeMask("M12 1C14.5 1 16 5 16 10 16 15.5 13.5 20 12 23 10.5 20 8 15.5 8 10 8 5 9.5 1 12 1Z"),
+  // Gota un poco curvada, como llevada por el viento.
+  shapeMask("M11 1C15 2 17.5 7 17 12.5 16.5 17.5 14 21 12 23 9.5 20 6.5 15.5 7 10 7.4 5 8.5 1.5 11 1Z"),
 ];
 const PETAL_TONES = ["var(--petal-1)", "var(--petal-2)", "var(--petal-3)", "var(--petal-4)"];
 
-// Estrellita de 4 puntas.
+// Estrellitas de 4 y de 5 puntas, y destello (4 rayos finos y largos).
 const STAR4 = shapeMask("M12 0C12.8 7 17 11.2 24 12 17 12.8 12.8 17 12 24 11.2 17 7 12.8 0 12 7 11.2 11.2 7 12 0Z");
+const STAR5 = shapeMask("M12 1.5L14.7 8.8 22.5 9.1 16.4 13.9 18.5 21.4 12 17.1 5.5 21.4 7.6 13.9 1.5 9.1 9.3 8.8Z");
+const GLINT = shapeMask("M12 0C12.4 8 13 11.4 24 12 13 12.6 12.4 16 12 24 11.6 16 11 12.6 0 12 11 11.4 11.6 8 12 0Z");
 const SPARKLE_TONES = ["var(--sparkle-1)", "var(--sparkle-2)", "var(--sparkle-3)"];
 
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 
-function makePetals() {
-  return Array.from({ length: PETAL_COUNT }, (_, i) => {
-    const duration = between(17, 30);
-    const tumble = Math.random() < 0.4;
-    const spin = tumble ? between(4, 9) : between(2.6, 5.5);
+// Lo que cae: pétalos, estrellitas (4 o 5 puntas) y destellos.
+function makeFaller(i, kind) {
+  const duration = between(17, 30);
+  const base = {
+    id: i,
+    left: between(0, 100),
+    tilt: between(-60, 60),
+    duration,
+    delay: -between(0, duration),
+    drift: between(10, 42) * (Math.random() < 0.5 ? 1 : -1),
+    amp: between(15, 40),
+  };
+  if (kind === "star") {
+    const spin = between(6, 12);
     return {
-      id: i,
-      left: between(0, 100),
-      size: between(7, 18),
-      mask: PETALS[i % PETALS.length],
-      color: pick(PETAL_TONES),
-      opacity: between(0.45, 0.8),
-      tilt: between(-60, 60),
-      duration,
-      delay: -between(0, duration),
-      drift: between(10, 42) * (Math.random() < 0.5 ? 1 : -1),
-      motion: tumble
-        ? `pt-petal-tumble ${spin.toFixed(1)}s linear ${(-between(0, spin)).toFixed(1)}s infinite ${Math.random() < 0.5 ? "normal" : "reverse"}`
-        : `pt-petal-sway ${spin.toFixed(1)}s ease-in-out ${(-between(0, spin)).toFixed(1)}s infinite alternate`,
-      amp: between(15, 40),
+      ...base,
+      size: between(7, 13),
+      mask: Math.random() < 0.5 ? STAR5 : STAR4,
+      color: pick(SPARKLE_TONES),
+      opacity: between(0.65, 0.95),
+      // Giro lento (el mismo de los copos), en los dos sentidos.
+      motion: `pt-snow-spin ${spin.toFixed(1)}s linear ${(-between(0, spin)).toFixed(1)}s infinite ${Math.random() < 0.5 ? "normal" : "reverse"}`,
     };
-  });
+  }
+  if (kind === "glint") {
+    const blink = between(2.5, 4.5);
+    return {
+      ...base,
+      size: between(12, 18),
+      mask: GLINT,
+      color: pick([...SPARKLE_TONES, "#ffffff"]),
+      opacity: 1,
+      // Se enciende y se apaga mientras cae.
+      max: between(0.75, 1),
+      motion: `pt-sparkle ${blink.toFixed(1)}s ease-in-out ${(-between(0, blink)).toFixed(1)}s infinite`,
+    };
+  }
+  const tumble = Math.random() < 0.4;
+  const spin = tumble ? between(4, 9) : between(2.6, 5.5);
+  return {
+    ...base,
+    size: between(8, 17),
+    mask: PETALS[i % PETALS.length],
+    color: pick(PETAL_TONES),
+    opacity: between(0.45, 0.8),
+    motion: tumble
+      ? `pt-petal-tumble ${spin.toFixed(1)}s linear ${(-between(0, spin)).toFixed(1)}s infinite ${Math.random() < 0.5 ? "normal" : "reverse"}`
+      : `pt-petal-sway ${spin.toFixed(1)}s ease-in-out ${(-between(0, spin)).toFixed(1)}s infinite alternate`,
+  };
+}
+
+function makePetals() {
+  const kinds = [
+    ...Array(PETAL_COUNT).fill("petal"),
+    ...Array(STAR_COUNT).fill("star"),
+    ...Array(GLINT_COUNT).fill("glint"),
+  ];
+  return kinds.map((kind, i) => makeFaller(i, kind));
 }
 
 function makeSparkles() {
@@ -108,8 +153,8 @@ function makeSparkles() {
 // Una pasada del unicornio: altura, sentido, velocidad y tamaño al azar.
 // Cada mota de la estela se enciende cuando el unicornio pasa por su lugar.
 function makeRun() {
-  const duration = between(6.5, 9);
-  const width = between(46, 60);
+  const duration = between(3, 4);
+  const width = between(64, 80);
   const screen = typeof window !== "undefined" ? window.innerWidth : 400;
   // pt-unicorn-run lleva el borde izquierdo del dibujo de -width a 100vw.
   const travel = screen + width;
@@ -121,13 +166,14 @@ function makeRun() {
     return {
       id: i,
       x,
-      y: between(-11, 7),
-      size: between(3, 7),
-      star: i % 4 === 0,
+      y: between(-18, 10),
+      size: between(4, 10),
+      star: i % 3 === 0,
       color: i % 5 === 4 ? "#ffffff" : SPARKLE_TONES[i % SPARKLE_TONES.length],
       delay: reached * duration,
-      fade: between(1.6, 2.6),
-      fall: between(6, 18),
+      // La estela dura varios segundos detrás del unicornio.
+      fade: between(2.8, 4.2),
+      fall: between(8, 26),
     };
   });
   return {
@@ -149,7 +195,8 @@ function UnicornShape({ width }) {
       width={width}
       height={(width * 46) / 64}
       // Un halo lila suave, para que el blanco se lea sobre el rosa claro.
-      style={{ display: "block", overflow: "visible", filter: "drop-shadow(0 0 3px var(--sparkle-2))" }}
+      style={{ display: "block", overflow: "visible", filter: "drop-shadow(0 0 3px #ffffff) drop-shadow(0 0 7px var(--sparkle-2)) drop-shadow(0 0 14px var(--sparkle-1))",
+      }}
     >
       <g fill="var(--unicorn)" stroke="var(--unicorn)" strokeLinecap="round" strokeLinejoin="round">
         <ellipse cx="28" cy="25" rx="14.5" ry="7.5" stroke="none" />
@@ -223,9 +270,9 @@ function UnicornRun({ run, playState, onDone }) {
         <span
           style={{
             display: "block",
-            opacity: 0.88,
+            opacity: 0.95,
             willChange: "transform",
-            animation: "pt-unicorn-gallop 0.42s ease-in-out infinite alternate",
+            animation: "pt-unicorn-gallop 0.3s ease-in-out infinite alternate",
             animationPlayState: playState,
           }}
         >
@@ -247,7 +294,7 @@ export default function PetalsLayer() {
   // en curso; al volver a la vista empieza otra espera al azar.
   useEffect(() => {
     if (reduced || paused || run) return undefined;
-    const timer = setTimeout(() => setRun(makeRun()), between(25, 40) * 1000);
+    const timer = setTimeout(() => setRun(makeRun()), between(12, 20) * 1000);
     return () => clearTimeout(timer);
   }, [reduced, paused, run]);
 
@@ -300,6 +347,7 @@ export default function PetalsLayer() {
                 WebkitMask: p.mask,
                 mask: p.mask,
                 "--pt-petal-amp": `${p.amp.toFixed(0)}deg`,
+                "--pt-star-max": p.max ? p.max.toFixed(2) : undefined,
                 willChange: "transform",
                 animation: p.motion,
                 animationPlayState: playState,
