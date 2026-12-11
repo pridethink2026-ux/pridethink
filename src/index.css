@@ -1038,13 +1038,184 @@ code {
     transform: translate(var(--pt-spark-x, 30px), var(--pt-spark-y, 0px)) scale(0.3);
   }
 }
-/* Franja de ondas de Ocean: se mece de lado y sube y baja. */
-@keyframes pt-wave-sway {
+/* Burbuja de Rainbow llevada por el aire: recorre 3 tramos (los puntos
+   --pt-p0 a --pt-p3, al azar) frenando y arrancando en cada uno... */
+@keyframes pt-bubble-roam {
+  0% {
+    transform: translate3d(var(--pt-p0x, 0px), var(--pt-p0y, 0px), 0);
+  }
+  33% {
+    transform: translate3d(var(--pt-p1x, 0px), var(--pt-p1y, 0px), 0);
+  }
+  66% {
+    transform: translate3d(var(--pt-p2x, 0px), var(--pt-p2y, 0px), 0);
+  }
+  100% {
+    transform: translate3d(var(--pt-p3x, 0px), var(--pt-p3y, 0px), 0);
+  }
+}
+/* ...apareciendo y desapareciendo suave (hasta --pt-bubble-max). */
+@keyframes pt-bubble-fade {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  85% {
+    opacity: var(--pt-bubble-max, 0.7);
+  }
+}
+/* Burbuja de la ráfaga de Ocean: sube rápido y se apaga arriba. */
+@keyframes pt-burst-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  8% {
+    opacity: 0.9;
+  }
+  75% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-drift, 0px), var(--pt-rise, -60vh), 0);
+  }
+}
+/* Capa de olas de Ocean: corre de lado un largo de onda por vuelta (el
+   dibujo se repite, así no se nota el salto)... */
+@keyframes pt-wave-scroll {
   from {
     transform: translate3d(0, 0, 0);
   }
   to {
-    transform: translate3d(var(--pt-wave-shift, 100px), var(--pt-wave-bob, 6px), 0);
+    transform: translate3d(var(--pt-wave-len, 200px), 0, 0);
+  }
+}
+/* ...y sube y baja. */
+@keyframes pt-wave-bob {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, var(--pt-wave-bob, -12px), 0);
+  }
+}
+/* Luciérnaga de Sunset: se enciende y se apaga lento, creciendo un poco. */
+@keyframes pt-firefly {
+  0%,
+  100% {
+    opacity: 0.08;
+    transform: scale(0.7);
+  }
+  40%,
+  60% {
+    opacity: var(--pt-star-max, 1);
+    transform: scale(1.1);
+  }
+}
+/* Resplandor de la fogata de Sunset: titila suave, a saltos irregulares. */
+@keyframes pt-fire-flicker {
+  0% {
+    opacity: 0.75;
+    transform: scaleY(1);
+  }
+  18% {
+    opacity: 0.95;
+    transform: scaleY(1.04);
+  }
+  33% {
+    opacity: 0.7;
+    transform: scaleY(0.98);
+  }
+  52% {
+    opacity: 1;
+    transform: scaleY(1.06);
+  }
+  70% {
+    opacity: 0.8;
+    transform: scaleY(1.01);
+  }
+  86% {
+    opacity: 0.92;
+    transform: scaleY(1.05);
+  }
+  100% {
+    opacity: 0.78;
+    transform: scaleY(1);
+  }
+}
+/* Chispita de fogata de Sunset: sube rápido, brilla y se apaga al subir. */
+@keyframes pt-spark-rise {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  10% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-drift, 0px), var(--pt-rise, -40vh), 0) scale(0.4);
+  }
+}
+/* Banco de bruma de Classic: se desliza muy lento y respira. */
+@keyframes pt-mist-drift {
+  0% {
+    opacity: 0.6;
+    transform: translate3d(0, 0, 0);
+  }
+  50% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0.6;
+    transform: translate3d(var(--pt-mist-shift, 20vw), 0, 0);
+  }
+}
+/* Partícula de ceniza de Classic: aparece, flota y se desvanece... */
+@keyframes pt-ash-float {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0);
+  }
+  15%,
+  80% {
+    opacity: var(--pt-star-max, 0.7);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(var(--pt-ash-x, 0px), var(--pt-ash-y, 20px), 0);
+  }
+}
+/* ...y de vez en cuando destella. */
+@keyframes pt-ash-glint {
+  0%,
+  78%,
+  100% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+  86% {
+    opacity: 1;
+    transform: scale(1.9);
+  }
+  93% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+}
+/* Gema de Angel: tenue casi siempre; de vez en cuando destella. */
+@keyframes pt-gem-glint {
+  0%,
+  70%,
+  100% {
+    opacity: 0.3;
+    transform: scale(1);
+  }
+  82% {
+    opacity: var(--pt-star-max, 1);
+    transform: scale(1.2);
   }
 }
 /* Destello de sol de Ocean: la franja de luz se abre y se apaga... */

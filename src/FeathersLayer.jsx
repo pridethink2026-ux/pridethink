@@ -7,6 +7,7 @@ import useAmbientMotion, {
   useEndCounter,
   useSurprise,
 } from "./useAmbientMotion";
+import { angelGemImage } from "./themes";
 
 /*
   FeathersLayer (punto 112, ronda 2)
@@ -14,15 +15,19 @@ import useAmbientMotion, {
   Fondo animado de Angel (clave "angel", bgFx: "feathers" en themes.js).
   La monta App.js (ThemeBackgroundFx).
 
-  - 10 plumitas blancas de 3 formas (FEATHERS) y 22-44 px que caen muy
-    lento (pt-snow-fall, el de la nieve, 26-42 s). Cada una se mece como
-    un péndulo colgando de arriba (pt-feather-swing, con su ángulo y su
-    vaivén) y la mitad, además, se da vuelta despacio (pt-feather-flip).
-    Angel tiene fondo claro: el blanco (--feather) lleva un contorno gris
-    perla (--feather-edge) para que se vea.
-  - 6 destellos de cristal quietos (estrellitas de 4 puntas en celeste,
-    dorado y lila: --crystal-1 a --crystal-3) que se encienden al azar
-    (pt-sparkle).
+  Ajuste del 2026-12-10 (Rorby: caían muy lento, casi no se veían, y los
+  cristales del fondo eran demasiados y tapaban textos):
+  - 12 plumas de 3 formas (FEATHERS) y 24-46 px que caen (pt-snow-fall, el
+    de la nieve, 15-24 s). Se mecen amplio como un péndulo colgando de
+    arriba (pt-feather-swing, 25-50°) y además unas se dan vuelta como una
+    hoja (pt-feather-flip) y otras giran enteras (pt-snow-spin). Colores
+    como las alas del logo de Angel (FEATHER_FILLS): blancas (--feather),
+    rosa, lila, celeste, dorado Pride y arcoíris suave (degradado con
+    --feather-rb-1 a --feather-rb-6). Contorno gris perla (--feather-edge)
+    para que se vean sobre el fondo claro.
+  - 7 gemas chicas (7-11 px; las de Angel, angelGemImage en themes.js, que
+    antes eran un mosaico fijo en todo el fondo) tenues, que destellan de
+    vez en cuando (pt-gem-glint).
   - Sorpresa cada 15-30 s (useSurprise): baja una plumita dorada más grande
     (--feather-gold, 52-64 px; pt-feather-drop, 11-15 s) meciéndose y
     dejando chispitas que se encienden al pasar ella y se desvanecen
@@ -33,9 +38,8 @@ import useAmbientMotion, {
   sorpresa) y sin montar con "reducir movimiento". Solo transform y opacity.
 */
 
-const COUNT = 10;
-const CRYSTALS = 6;
-const CRYSTAL_TONES = ["var(--crystal-1)", "var(--crystal-2)", "var(--crystal-3)"];
+const COUNT = 12;
+const GEMS = 7;
 
 // Plumas en un viewBox de 24 x 48, con la punta arriba: contorno (vane) y
 // cañón con algunas barbas (lines).
@@ -54,49 +58,87 @@ const FEATHERS = [
   },
 ];
 
-function Feather({ shape, height, fill, edge }) {
+// Degradado arcoíris suave de algunas plumas (de la punta a la base).
+const RAINBOW_STOPS = [1, 2, 3, 4, 5, 6].map((n) => `var(--feather-rb-${n})`);
+
+// fill "rainbow" usa el degradado (con un id propio de cada pluma).
+function Feather({ shape, height, fill, edge, gradientId }) {
+  const rainbow = fill === "rainbow";
   return (
     <svg viewBox="0 0 24 48" width={height / 2} height={height} style={{ display: "block", overflow: "visible" }}>
-      <path d={shape.vane} fill={fill} stroke={edge} strokeWidth="0.9" />
+      {rainbow && (
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            {RAINBOW_STOPS.map((c, k) => (
+              <stop key={k} offset={(k / (RAINBOW_STOPS.length - 1)).toFixed(2)} style={{ stopColor: c }} />
+            ))}
+          </linearGradient>
+        </defs>
+      )}
+      <path d={shape.vane} fill={rainbow ? `url(#${gradientId})` : fill} stroke={edge} strokeWidth="0.9" />
       <path d={shape.lines} fill="none" stroke={edge} strokeWidth="0.8" strokeLinecap="round" />
     </svg>
   );
 }
 
+// Colores de las plumas, como las alas del logo de Angel: más blancas, y
+// rosa, lila, celeste, dorado y arcoíris suave.
+const FEATHER_FILLS = [
+  "var(--feather)",
+  "var(--feather)",
+  "var(--feather)",
+  "var(--feather-pink)",
+  "var(--feather-lilac)",
+  "var(--feather-sky)",
+  "var(--feather-pride-gold)",
+  "rainbow",
+];
+
 function makeFeathers() {
   return Array.from({ length: COUNT }, (_, i) => {
-    const duration = between(26, 42);
-    const swing = between(3, 5.5);
-    const flip = between(6, 11);
+    const duration = between(15, 24);
+    const swing = between(2.6, 4.5);
+    const turn = between(4, 9);
+    const r = Math.random();
+    // Unas se dan vuelta (como hoja), otras giran enteras y otras solo se
+    // mecen.
+    const roll = r < 0.35 ? "flip" : r < 0.65 ? "spin" : null;
     return {
       id: i,
       left: between(2, 96),
-      height: between(22, 44),
+      height: between(24, 46),
       shape: FEATHERS[i % FEATHERS.length],
-      opacity: between(0.75, 0.95),
+      fill: i < FEATHER_FILLS.length ? FEATHER_FILLS[i] : pick(FEATHER_FILLS),
+      opacity: between(0.85, 1),
       tilt: between(-30, 30),
       duration,
       delay: -between(0, duration),
-      drift: between(15, 40) * (Math.random() < 0.5 ? 1 : -1),
-      amp: between(12, 28),
-      swingX: between(6, 16),
+      drift: between(25, 60) * (Math.random() < 0.5 ? 1 : -1),
+      amp: between(25, 50),
+      swingX: between(14, 32),
       swing,
       swingDelay: -between(0, swing),
-      flip: Math.random() < 0.5 ? { duration: flip, delay: -between(0, flip) } : null,
+      roll: roll && { kind: roll, duration: turn, delay: -between(0, turn), reverse: Math.random() < 0.5 },
     };
   });
 }
 
-function makeCrystals() {
-  return Array.from({ length: CRYSTALS }, (_, i) => {
-    const duration = between(4, 9);
+// Gemas (las de Angel, angelGemImage en themes.js): pocas, chicas y
+// tenues, que destellan de vez en cuando.
+const GEM_KINDS = ["L", "R", "LI", "RI"];
+function makeGems() {
+  return Array.from({ length: GEMS }, (_, i) => {
+    const kind = GEM_KINDS[i % GEM_KINDS.length];
+    const width = between(7, 11);
+    const duration = between(5, 11);
     return {
       id: i,
-      left: between(5, 95),
-      top: between(5, 92),
-      size: between(8, 14),
-      color: CRYSTAL_TONES[i % CRYSTAL_TONES.length],
-      max: between(0.7, 1),
+      image: `${angelGemImage(kind)} center / contain no-repeat`,
+      left: between(4, 94),
+      top: between(6, 90),
+      width,
+      height: width * (kind[0] === "L" ? 40 / 30 : 34 / 36),
+      max: between(0.75, 1),
       duration,
       delay: -between(0, duration),
     };
@@ -137,7 +179,18 @@ function makeGolden() {
   };
 }
 
-// Mecerse como péndulo y, si toca, darse vuelta.
+// Cómo da vueltas una pluma (si le toca): se da vuelta como una hoja o gira
+// entera, a su ritmo.
+function rollAnimation(roll) {
+  if (!roll) return undefined;
+  const timing = `${roll.duration.toFixed(1)}s`;
+  const delay = `${roll.delay.toFixed(1)}s`;
+  return roll.kind === "spin"
+    ? `pt-snow-spin ${timing} linear ${delay} infinite ${roll.reverse ? "reverse" : "normal"}`
+    : `pt-feather-flip ${timing} ease-in-out ${delay} infinite alternate`;
+}
+
+// Mecerse como péndulo y, si toca, dar vueltas.
 function Swinging({ f, playState, children }) {
   return (
     <span
@@ -154,10 +207,9 @@ function Swinging({ f, playState, children }) {
       <span
         style={{
           display: "block",
-          willChange: f.flip ? "transform" : undefined,
-          animation: f.flip
-            ? `pt-feather-flip ${f.flip.duration.toFixed(1)}s ease-in-out ${f.flip.delay.toFixed(1)}s infinite alternate`
-            : undefined,
+          transformOrigin: "50% 50%",
+          willChange: f.roll ? "transform" : undefined,
+          animation: rollAnimation(f.roll),
           animationPlayState: playState,
         }}
       >
@@ -205,7 +257,7 @@ function GoldenFeather({ g, playState, onDone }) {
           animationPlayState: playState,
         }}
       >
-        <Swinging f={{ amp: 22, swingX: 14, swing: 3.6, swingDelay: 0, flip: null }} playState={playState}>
+        <Swinging f={{ amp: 30, swingX: 20, swing: 3.4, swingDelay: 0, roll: null }} playState={playState}>
           <span style={{ display: "block", filter: "drop-shadow(0 0 5px var(--feather-gold-glow))" }}>
             <Feather
               shape={g.shape}
@@ -223,29 +275,26 @@ function GoldenFeather({ g, playState, onDone }) {
 export default function FeathersLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [feathers] = useState(makeFeathers);
-  const [crystals] = useState(makeCrystals);
+  const [gems] = useState(makeGems);
   const [golden, clearGolden] = useSurprise(makeGolden, 15, 30, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
-      {crystals.map((c) => (
+      {gems.map((c) => (
         <span
           key={`c${c.id}`}
           style={{
             position: "absolute",
             left: `${c.left.toFixed(1)}%`,
             top: `${c.top.toFixed(1)}%`,
-            width: `${c.size.toFixed(1)}px`,
-            height: `${c.size.toFixed(1)}px`,
-            background: c.color,
-            WebkitMask: STAR4_MASK,
-            mask: STAR4_MASK,
-            opacity: 0,
+            width: `${c.width.toFixed(1)}px`,
+            height: `${c.height.toFixed(1)}px`,
+            background: c.image,
             "--pt-star-max": c.max.toFixed(2),
             willChange: "transform, opacity",
-            animation: `pt-sparkle ${c.duration.toFixed(1)}s ease-in-out ${c.delay.toFixed(1)}s infinite`,
+            animation: `pt-gem-glint ${c.duration.toFixed(1)}s ease-in-out ${c.delay.toFixed(1)}s infinite`,
             animationPlayState: playState,
           }}
         />
@@ -266,7 +315,13 @@ export default function FeathersLayer() {
         >
           <span style={{ display: "block", transform: `rotate(${f.tilt.toFixed(0)}deg)` }}>
             <Swinging f={f} playState={playState}>
-              <Feather shape={f.shape} height={f.height} fill="var(--feather)" edge="var(--feather-edge)" />
+              <Feather
+                shape={f.shape}
+                height={f.height}
+                fill={f.fill}
+                edge="var(--feather-edge)"
+                gradientId={`pt-feather-rb-${f.id}`}
+              />
             </Swinging>
           </span>
         </span>

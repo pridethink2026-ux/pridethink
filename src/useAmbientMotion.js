@@ -86,6 +86,27 @@ export function useSurprise(make, min, max, active) {
   return [item, clear];
 }
 
+/*
+  Piezas que se renuevan: `count` piezas armadas con `make(first)`; cuando
+  una termina su recorrido (animación de una sola vez), `respawn(i)` la
+  cambia por otra nueva, con otro camino al azar. Así no repiten siempre el
+  mismo camino. Con `first` (al montar) la pieza puede empezar a mitad de
+  camino (animation-delay negativo). `make` tiene que ser una función fija.
+*/
+let respawnId = 0;
+export function useRespawn(make, count) {
+  const build = useCallback(
+    (first) => {
+      respawnId += 1;
+      return { ...make(first), key: respawnId };
+    },
+    [make]
+  );
+  const [items, setItems] = useState(() => Array.from({ length: count }, () => build(true)));
+  const respawn = useCallback((i) => setItems((list) => list.map((it, k) => (k === i ? build(false) : it))), [build]);
+  return [items, respawn];
+}
+
 // Para el onAnimationEnd del contenedor de una sorpresa: llama a `onDone`
 // cuando terminaron `total` animaciones (las que no son infinitas).
 export function useEndCounter(total, onDone) {

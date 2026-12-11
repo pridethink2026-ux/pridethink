@@ -1,5 +1,12 @@
-import React, { useState } from "react";
-import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useSurprise } from "./useAmbientMotion";
+import React from "react";
+import useAmbientMotion, {
+  ambientLayerStyle,
+  between,
+  pick,
+  useEndCounter,
+  useRespawn,
+  useSurprise,
+} from "./useAmbientMotion";
 
 /*
   BubblesLayer (punto 112, ronda 2)
@@ -7,9 +14,14 @@ import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useS
   Fondo animado de Rainbow (clave "arcoiris", bgFx: "bubbles" en
   themes.js). La monta App.js (ThemeBackgroundFx).
 
-  - 14 burbujas de jabón de 8 a 40 px (más chicas que grandes) que suben
-    despacio desde abajo (pt-bubble-rise, 16-28 s, con su deriva
-    --pt-drift) meciéndose y estirándose un poco (pt-bubble-wobble). Casi
+  - 14 burbujas de jabón de 8 a 40 px (más chicas que grandes) que se
+    mueven como si las llevara el aire (2026-12-10, Rorby: antes solo
+    subían, como en Ocean): cada una aparece en un punto al azar y recorre
+    3 tramos (pt-bubble-roam, 14-22 s, con --pt-p0x..--pt-p3y): unas suben,
+    otras flotan de lado, otras bajan un poco y otras cambian de rumbo
+    (KINDS). Aparecen y se desvanecen suave (pt-bubble-fade) y al terminar
+    useRespawn las cambia por otras con otro camino. Mientras, se mecen y
+    se estiran un poco (pt-bubble-wobble). Casi
     transparentes: un aro con los colores del arcoíris (--bubble-1 a
     --bubble-4, conic-gradient recortado en aro con una máscara) que gira
     lento (pt-snow-spin), así el reflejo va cambiando de color, y un
@@ -36,27 +48,61 @@ const SHINE =
 
 const fill = { position: "absolute", inset: 0, borderRadius: "50%" };
 
-function makeBubbles() {
-  return Array.from({ length: COUNT }, (_, i) => {
-    const size = 8 + 32 * Math.random() ** 1.7;
-    const duration = between(16, 28);
-    const wobble = between(2.5, 4.5);
-    const spin = between(8, 16);
-    return {
-      id: i,
-      left: between(2, 95),
-      size,
-      opacity: between(0.55, 0.85),
-      duration,
-      delay: -between(0, duration),
-      drift: between(10, 40) * (Math.random() < 0.5 ? 1 : -1),
-      amp: between(4, 12),
-      wobble,
-      wobbleDelay: -between(0, wobble),
-      spin,
-      spinDelay: -between(0, spin),
-    };
-  });
+// Cómo se mueve cada burbuja, como si la llevara el aire: rumbo inicial
+// (grados; 0 a la derecha, -90 hacia arriba), cuánto puede doblar en cada
+// tramo y el largo de cada tramo (en partes del alto de la pantalla).
+const KINDS = [
+  { weight: 0.35, heading: () => -90 + between(-25, 25), turn: 30, step: [0.14, 0.24] }, // sube
+  { weight: 0.25, heading: () => (Math.random() < 0.5 ? 0 : 180) + between(-15, 15), turn: 25, step: [0.12, 0.2] }, // de lado
+  { weight: 0.15, heading: () => 90 + between(-35, 35), turn: 35, step: [0.04, 0.08] }, // baja un poco
+  { weight: 0.25, heading: () => between(-180, 180), turn: 85, step: [0.1, 0.16] }, // cambia de rumbo
+];
+
+function pickKind() {
+  let r = Math.random();
+  for (const kind of KINDS) {
+    r -= kind.weight;
+    if (r <= 0) return kind;
+  }
+  return KINDS[0];
+}
+
+// Una burbuja con su camino: sale de un punto al azar de la pantalla y
+// recorre 3 tramos (pt-bubble-roam), apareciendo y desapareciendo suave
+// (pt-bubble-fade). Al terminar, useRespawn la cambia por otra.
+function makeBubble(first) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  const kind = pickKind();
+  const size = 8 + 32 * Math.random() ** 1.7;
+  const duration = between(14, 22);
+  const wobble = between(2.5, 4.5);
+  const spin = between(8, 16);
+  let angle = kind.heading();
+  let x = 0;
+  let y = 0;
+  const points = [[0, 0]];
+  for (let k = 0; k < 3; k += 1) {
+    const len = between(...kind.step) * h;
+    x += Math.cos((angle * Math.PI) / 180) * len;
+    y += Math.sin((angle * Math.PI) / 180) * len;
+    points.push([x, y]);
+    angle += between(-kind.turn, kind.turn);
+  }
+  return {
+    left: between(0.04, 0.92) * w,
+    top: between(0.12, 0.95) * h,
+    size,
+    opacity: between(0.55, 0.85),
+    duration,
+    delay: first ? -between(0, duration * 0.85) : between(0, 2),
+    points,
+    amp: between(4, 12),
+    wobble,
+    wobbleDelay: -between(0, wobble),
+    spin,
+    spinDelay: -between(0, spin),
+  };
 }
 
 // La burbuja grande: tamaño, lugar, velocidad y si revienta, al azar.
@@ -184,43 +230,60 @@ function BigBubble({ b, playState, onDone }) {
 
 export default function BubblesLayer() {
   const { reduced, paused } = useAmbientMotion();
-  const [bubbles] = useState(makeBubbles);
+  const [bubbles, respawn] = useRespawn(makeBubble, COUNT);
   const [big, clearBig] = useSurprise(makeBigBubble, 15, 30, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
-      {bubbles.map((b) => (
-        <span
-          key={b.id}
-          style={{
-            position: "absolute",
-            left: `${b.left.toFixed(1)}%`,
-            top: "100%",
-            width: `${b.size.toFixed(1)}px`,
-            height: `${b.size.toFixed(1)}px`,
-            opacity: b.opacity,
-            "--pt-drift": `${b.drift.toFixed(0)}px`,
-            "--pt-rise": `calc(-100vh - ${(b.size + 20).toFixed(0)}px)`,
-            willChange: "transform",
-            animation: `pt-bubble-rise ${b.duration.toFixed(1)}s linear ${b.delay.toFixed(1)}s infinite`,
-            animationPlayState: playState,
-          }}
-        >
+      {bubbles.map((b, i) => {
+        const timing = `${b.duration.toFixed(1)}s ease-in-out ${b.delay.toFixed(1)}s both`;
+        const pathVars = {};
+        b.points.forEach(([x, y], k) => {
+          pathVars[`--pt-p${k}x`] = `${x.toFixed(0)}px`;
+          pathVars[`--pt-p${k}y`] = `${y.toFixed(0)}px`;
+        });
+        return (
           <span
+            key={b.key}
+            onAnimationEnd={(e) => e.animationName === "pt-bubble-roam" && respawn(i)}
             style={{
-              ...fill,
-              "--pt-wobble": `${b.amp.toFixed(0)}px`,
+              position: "absolute",
+              left: `${b.left.toFixed(0)}px`,
+              top: `${b.top.toFixed(0)}px`,
+              width: `${b.size.toFixed(1)}px`,
+              height: `${b.size.toFixed(1)}px`,
+              ...pathVars,
               willChange: "transform",
-              animation: `pt-bubble-wobble ${b.wobble.toFixed(1)}s ease-in-out ${b.wobbleDelay.toFixed(1)}s infinite alternate`,
+              animation: `pt-bubble-roam ${timing}`,
               animationPlayState: playState,
             }}
           >
-            <BubbleBody spin={b.spin} spinDelay={b.spinDelay} playState={playState} />
+            <span
+              style={{
+                ...fill,
+                "--pt-bubble-max": b.opacity.toFixed(2),
+                willChange: "opacity",
+                animation: `pt-bubble-fade ${timing}`,
+                animationPlayState: playState,
+              }}
+            >
+              <span
+                style={{
+                  ...fill,
+                  "--pt-wobble": `${b.amp.toFixed(0)}px`,
+                  willChange: "transform",
+                  animation: `pt-bubble-wobble ${b.wobble.toFixed(1)}s ease-in-out ${b.wobbleDelay.toFixed(1)}s infinite alternate`,
+                  animationPlayState: playState,
+                }}
+              >
+                <BubbleBody spin={b.spin} spinDelay={b.spinDelay} playState={playState} />
+              </span>
+            </span>
           </span>
-        </span>
-      ))}
+        );
+      })}
       {big && <BigBubble key={big.id} b={big} playState={playState} onDone={clearBig} />}
     </div>
   );

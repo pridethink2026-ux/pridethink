@@ -14,14 +14,20 @@ import useAmbientMotion, {
   Fondo animado de Ocean (clave "oceano", bgFx: "ocean" en themes.js). La
   monta App.js (ThemeBackgroundFx).
 
-  - 4 franjas de ondas de agua en la parte de abajo (WAVES): un dibujo de
-    onda repetido (máscara SVG) sobre un color del tema que se desvanece
-    hacia abajo (--wave-1 a --wave-3). Cada franja se mece de lado a lado y
-    sube y baja un poco (pt-wave-sway) a su ritmo y con su largo de onda.
+  - 5 capas de olas en la parte de abajo (WAVES; 2026-12-10, Rorby: antes
+    casi no se movían): un dibujo de onda repetido (máscara SVG) sobre un
+    color del tema que se desvanece hacia abajo (--wave-1 a --wave-3). Cada
+    capa corre de lado sin parar (pt-wave-scroll, un largo de onda por
+    vuelta) a su velocidad y las vecinas en sentidos contrarios, así se
+    cruzan, y sube y baja 12-18 px (pt-wave-bob). La cresta lleva un brillo
+    suave que late (--wave-crest).
+  - Sorpresa cada 12-25 s: desde un punto al azar de abajo, una ráfaga de
+    22 a 30 burbujas de distintos tamaños que suben rápido en zigzag
+    (pt-burst-rise), como aire soltado bajo el agua.
   - 12 burbujitas de 3 a 10 px, algunas en grupitos de 2-3 que salen casi
     juntas, que suben (pt-bubble-rise, el mismo de Rainbow) en zigzag
     (pt-bubble-wobble rápido). Color --ocean-bubble.
-  - Sorpresa cada 10-25 s (useSurprise): un destello de sol sobre el agua,
+  - Otra sorpresa, cada 10-25 s (useSurprise): un destello de sol sobre el agua,
     una franja de luz alargada (pt-glint-streak) y 3 a 5 chispas blancas y
     turquesas que se encienden una tras otra en fila (pt-glint-flash).
 
@@ -30,19 +36,27 @@ import useAmbientMotion, {
   sorpresa) y sin montar con "reducir movimiento". Solo transform y opacity.
 */
 
-const waveMask = (len) => {
-  const svg =
-    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" preserveAspectRatio="none">' +
-    '<path fill="#fff" d="M0 12Q25 0 50 12T100 12V40H0Z"/></svg>';
+// Onda repetida: el cuerpo del agua (relleno) o solo la cresta (una línea
+// sobre el borde de arriba, para el brillo).
+const waveMask = (len, crest) => {
+  const wave = "M0 12Q25 0 50 12T100 12";
+  const path = crest
+    ? `<path fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" d="${wave}"/>`
+    : `<path fill="#fff" d="${wave}V40H0Z"/>`;
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 40" preserveAspectRatio="none">${path}</svg>`;
   return `url("data:image/svg+xml,${encodeURIComponent(svg)}") 0 0 / ${len}px 100% repeat-x`;
 };
 
-// De atrás (más arriba, más tenue) hacia adelante.
+// De atrás (más arriba, más tenue) hacia adelante. Cada capa corre hacia
+// un lado (dir) a su velocidad (scroll, s por largo de onda) y sube y baja
+// (bob px, cada bobTime s); las vecinas van en sentidos contrarios, así se
+// cruzan.
 const WAVES = [
-  { bottom: 120, height: 60, len: 340, color: "var(--wave-3)", duration: 19, bob: 4 },
-  { bottom: 78, height: 70, len: 280, color: "var(--wave-2)", duration: 15, bob: 5 },
-  { bottom: 36, height: 80, len: 230, color: "var(--wave-1)", duration: 12, bob: 6 },
-  { bottom: -6, height: 90, len: 300, color: "var(--wave-1)", duration: 10, bob: 7 },
+  { bottom: 160, height: 60, len: 360, color: "var(--wave-3)", dir: -1, scroll: 20, bob: 14, bobTime: 6.2 },
+  { bottom: 118, height: 70, len: 300, color: "var(--wave-2)", dir: 1, scroll: 14, bob: 12, bobTime: 5 },
+  { bottom: 76, height: 80, len: 250, color: "var(--wave-2)", dir: -1, scroll: 10, bob: 16, bobTime: 4.2 },
+  { bottom: 34, height: 90, len: 320, color: "var(--wave-1)", dir: 1, scroll: 12, bob: 18, bobTime: 5.6 },
+  { bottom: -12, height: 100, len: 270, color: "var(--wave-1)", dir: -1, scroll: 8, bob: 14, bobTime: 3.8 },
 ];
 
 const BUBBLE_LOOK =
@@ -74,6 +88,74 @@ function makeBubblets() {
     }
   }
   return list;
+}
+
+// La ráfaga de burbujas: desde un punto al azar de abajo, muchas burbujas
+// de distintos tamaños que suben rápido en zigzag, como cuando alguien
+// suelta mucho aire bajo el agua.
+function makeBurst() {
+  const count = Math.round(between(22, 30));
+  return {
+    id: Date.now(),
+    left: between(10, 85),
+    bubbles: Array.from({ length: count }, (_, i) => {
+      const size = 3 + 12 * Math.random() ** 1.6;
+      return {
+        id: i,
+        x: between(-14, 14),
+        size,
+        // Las grandes suben un poco más rápido.
+        duration: between(2.4, 4.2) - size * 0.05,
+        delay: between(0, 1.4),
+        rise: between(45, 85),
+        drift: between(-40, 40),
+        amp: between(3, 9),
+        zig: between(0.35, 0.7),
+      };
+    }),
+  };
+}
+
+function Burst({ b, playState, onDone }) {
+  const onEnd = useEndCounter(b.bubbles.length, onDone);
+  return (
+    <div
+      onAnimationEnd={(e) => e.animationName === "pt-burst-rise" && onEnd()}
+      style={{ position: "absolute", left: `${b.left.toFixed(1)}%`, top: "100%", width: 0, height: 0 }}
+    >
+      {b.bubbles.map((u) => (
+        <span
+          key={u.id}
+          style={{
+            position: "absolute",
+            left: `${u.x.toFixed(0)}px`,
+            top: "6px",
+            width: `${u.size.toFixed(1)}px`,
+            height: `${u.size.toFixed(1)}px`,
+            opacity: 0,
+            "--pt-drift": `${u.drift.toFixed(0)}px`,
+            "--pt-rise": `${(-u.rise).toFixed(0)}vh`,
+            willChange: "transform, opacity",
+            animation: `pt-burst-rise ${u.duration.toFixed(2)}s cubic-bezier(0.3, 0.5, 0.6, 1) ${u.delay.toFixed(2)}s both`,
+            animationPlayState: playState,
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              inset: 0,
+              borderRadius: "50%",
+              background: BUBBLE_LOOK,
+              "--pt-wobble": `${u.amp.toFixed(0)}px`,
+              willChange: "transform",
+              animation: `pt-bubble-wobble ${u.zig.toFixed(2)}s ease-in-out infinite alternate`,
+              animationPlayState: playState,
+            }}
+          />
+        </span>
+      ))}
+    </div>
+  );
 }
 
 // El destello: altura, lugar, largo y cantidad de chispas al azar.
@@ -148,34 +230,72 @@ function SunGlint({ g, playState, onDone }) {
 export default function OceanLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [bubblets] = useState(makeBubblets);
-  const [waveDelays] = useState(() => WAVES.map((w) => -between(0, w.duration)));
+  const [waveDelays] = useState(() => WAVES.map((w) => [-between(0, w.scroll), -between(0, w.bobTime)]));
   const [glint, clearGlint] = useSurprise(makeGlint, 10, 25, !reduced && !paused);
+  const [burst, clearBurst] = useSurprise(makeBurst, 12, 25, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
       {WAVES.map((w, i) => {
-        const mask = waveMask(w.len);
+        const body = waveMask(w.len, false);
+        const crest = waveMask(w.len, true);
         return (
+          // Sube y baja...
           <div
             key={i}
             style={{
               position: "absolute",
               bottom: `${w.bottom}px`,
-              left: `${-w.len}px`,
-              width: `calc(100% + ${2 * w.len}px)`,
+              left: 0,
+              right: 0,
               height: `${w.height}px`,
-              background: `linear-gradient(180deg, ${w.color}, transparent 90%)`,
-              WebkitMask: mask,
-              mask,
-              "--pt-wave-shift": `${(i % 2 ? w.len : -w.len) / 2}px`,
-              "--pt-wave-bob": `${w.bob}px`,
+              "--pt-wave-bob": `${-w.bob}px`,
               willChange: "transform",
-              animation: `pt-wave-sway ${w.duration}s ease-in-out ${waveDelays[i].toFixed(1)}s infinite alternate`,
+              animation: `pt-wave-bob ${w.bobTime}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite alternate`,
               animationPlayState: playState,
             }}
-          />
+          >
+            {/* ...y corre de lado: un largo de onda por vuelta, sin saltos. */}
+            <div
+              style={{
+                position: "absolute",
+                top: 0,
+                bottom: 0,
+                left: `${-w.len}px`,
+                width: `calc(100% + ${2 * w.len}px)`,
+                "--pt-wave-len": `${w.dir * w.len}px`,
+                willChange: "transform",
+                animation: `pt-wave-scroll ${w.scroll}s linear ${waveDelays[i][0].toFixed(1)}s infinite`,
+                animationPlayState: playState,
+              }}
+            >
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: `linear-gradient(180deg, ${w.color}, transparent 90%)`,
+                  WebkitMask: body,
+                  mask: body,
+                }}
+              />
+              {/* Brillo suave de la cresta, que late. */}
+              <div
+                style={{
+                  position: "absolute",
+                  inset: 0,
+                  background: "var(--wave-crest)",
+                  WebkitMask: crest,
+                  mask: crest,
+                  "--pt-star-max": (0.5 + i * 0.1).toFixed(2),
+                  willChange: "opacity",
+                  animation: `pt-star-twinkle ${(w.bobTime * 1.3).toFixed(1)}s ease-in-out ${waveDelays[i][1].toFixed(1)}s infinite`,
+                  animationPlayState: playState,
+                }}
+              />
+            </div>
+          </div>
         );
       })}
       {bubblets.map((b) => (
@@ -209,6 +329,7 @@ export default function OceanLayer() {
           />
         </span>
       ))}
+      {burst && <Burst key={burst.id} b={burst} playState={playState} onDone={clearBurst} />}
       {glint && <SunGlint key={glint.id} g={glint} playState={playState} onDone={clearGlint} />}
     </div>
   );

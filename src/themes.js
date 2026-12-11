@@ -166,6 +166,22 @@ const EFFECT_DEFAULTS = {
   "--crystal-1": "#ffffff",
   "--crystal-2": "#ffffff",
   "--crystal-3": "#ffffff",
+  "--wave-crest": "rgba(255, 255, 255, 0.4)",
+  "--fire-1": "rgba(255, 255, 255, 0.2)",
+  "--fire-2": "rgba(255, 255, 255, 0.15)",
+  "--mist": "rgba(255, 255, 255, 0.06)",
+  "--ash": "#ffffff",
+  "--gleam-soft": "rgba(255, 255, 255, 0.45)",
+  "--feather-pink": "#ffffff",
+  "--feather-lilac": "#ffffff",
+  "--feather-sky": "#ffffff",
+  "--feather-pride-gold": "#ffffff",
+  "--feather-rb-1": "#ffffff",
+  "--feather-rb-2": "#ffffff",
+  "--feather-rb-3": "#ffffff",
+  "--feather-rb-4": "#ffffff",
+  "--feather-rb-5": "#ffffff",
+  "--feather-rb-6": "#ffffff",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -203,12 +219,10 @@ const ANGEL_SHADOW = "50, 40, 90";
 const ANGEL_INK = "#140a36";
 const ANGEL_INK_MUTED = "#3d3364";
 
-// Cielo de cristales, con la misma técnica que las estrellas de Noche
-// Violeta: dos mosaicos de tamaños distintos (173 y 251 px) que se repiten,
-// así no se nota el patrón. Cada mosaico es UN SVG en línea (data:,
-// estático) con unas pocas gemas; cada gema se dibuja una sola vez como
-// <symbol> (talla alargada y brillante redondo, con su destello) y se
-// reusa con <use>, para que el SVG pese poco.
+// Gemas de Ángel (hasta el 2026-12-10 eran un cielo de cristales en dos
+// mosaicos que se repetían por todo el fondo; ver angelGemImage más abajo).
+// Cada gema se dibuja como <symbol> (talla alargada y brillante redondo,
+// con su destello) y se usa con <use>, en un SVG en línea (data:).
 const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 // Destello: núcleo blanco brillante con cuatro rayos largos (con un filo
 // lila fino, si no el blanco se pierde sobre el perla) y dos cortos en
@@ -255,45 +269,19 @@ const ANGEL_GEM_DEFS =
   `<symbol id="R" viewBox="0 0 36 34">${gemRound("g")}</symbol>` +
   `<symbol id="LI" viewBox="0 0 30 40">${gemLong("h")}</symbol>` +
   `<symbol id="RI" viewBox="0 0 36 34">${gemRound("h")}</symbol>`;
-// [forma, x, y, ancho] dentro del mosaico (nunca cortadas por el borde).
-// Forma "L"/"R" con destello blanco, "LI"/"RI" con destello tornasol.
-// Las medianas (15 px o más) llevan su sombra de apoyo debajo.
-const gemTile = (size, gems) =>
-  `${svgUrl(
-    `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">` +
-      `<defs>${ANGEL_GEM_DEFS}</defs>` +
-      gems
-        .map(([k, x, y, w]) => {
-          const h = Math.round(w * (k[0] === "L" ? 40 / 30 : 34 / 36));
-          // Punta de abajo de la gema: ~95% del alto de su viewBox.
-          const shadow =
-            w >= 15
-              ? `<ellipse cx="${x + w * (k[0] === "L" ? 0.4 : 0.5)}" cy="${y + h * 0.95}" rx="${w * 0.42}" ry="${w * 0.13}" fill="url(#s)"/>`
-              : "";
-          return `${shadow}<use href="#${k}" x="${x}" y="${y}" width="${w}" height="${h}"/>`;
-        })
-        .join("") +
-      "</svg>"
-  )} 0 0 / ${size}px ${size}px`;
-// La mayoría chicas (7 a 10 px) y algunas medianas (15 a 18 px); misma
-// cantidad y posiciones que antes, 4 con destello tornasol.
-const ANGEL_GEM_SKY = [
-  gemTile(173, [
-    ["L", 14, 18, 9],
-    ["RI", 98, 6, 8],
-    ["L", 136, 70, 15],
-    ["R", 46, 94, 7],
-    ["LI", 92, 140, 8],
-  ]),
-  gemTile(251, [
-    ["RI", 22, 176, 17],
-    ["L", 188, 24, 10],
-    ["R", 118, 58, 7],
-    ["L", 64, 104, 18],
-    ["R", 200, 196, 9],
-    ["LI", 166, 126, 7],
-  ]),
-].join(", ");
+// Una gema sola ("L"/"R" con destello blanco, "LI"/"RI" con destello
+// tornasol) como imagen. Punto 112 (2026-12-10, Rorby: el cielo de
+// cristales en mosaico eran demasiados y tapaban textos): ya no hay
+// mosaico en el fondo; FeathersLayer.jsx pone 7 gemas chicas que destellan
+// de vez en cuando, solo con "Efectos de fondo" encendido.
+export const angelGemImage = (k) => {
+  const w = k[0] === "L" ? 30 : 36;
+  const h = k[0] === "L" ? 40 : 34;
+  return svgUrl(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}" viewBox="0 0 ${w} ${h}">` +
+      `<defs>${ANGEL_GEM_DEFS}</defs><use href="#${k}" width="${w}" height="${h}"/></svg>`
+  );
+};
 
 const ANGEL_VARS = {
   "--bg": ANGEL_BG,
@@ -357,10 +345,10 @@ const ANGEL_VARS = {
   "--nav-active-color": ANGEL_INK,
   "--nav-active-mark": `linear-gradient(90deg, ${ANGEL_RAINBOW})`,
   "--unread-edge": "#6a22b8",
-  // Fondo perla: el cielo de cristales sobre un brillo nacarado suave.
+  // Fondo perla: un brillo nacarado suave. Las gemas, ahora pocas y con
+  // destello, las pone FeathersLayer.jsx (punto 112).
   "--page-bg": "transparent",
   "--page-glare": [
-    ANGEL_GEM_SKY,
     "radial-gradient(70% 40% at 10% 0%, rgba(255, 255, 255, 0.6), rgba(255, 255, 255, 0) 70%)",
     "radial-gradient(50% 30% at 100% 30%, rgba(214, 196, 255, 0.3), rgba(214, 196, 255, 0) 70%)",
     "radial-gradient(50% 30% at 0% 80%, rgba(255, 214, 230, 0.32), rgba(255, 214, 230, 0) 70%)",
@@ -392,6 +380,18 @@ const ANGEL_VARS = {
   "--crystal-1": "#8fcfff",
   "--crystal-2": "#f5c45a",
   "--crystal-3": "#b9a3ff",
+  // Plumas de colores Pride, como las alas del logo (AngelWingsIcon.jsx),
+  // un poco más suaves; y el arcoíris suave de algunas plumas.
+  "--feather-pink": "#ff9cc2",
+  "--feather-lilac": "#c4a4ff",
+  "--feather-sky": "#8cc8ff",
+  "--feather-pride-gold": "#ffd36b",
+  "--feather-rb-1": "#ff8fa0",
+  "--feather-rb-2": "#ffb27a",
+  "--feather-rb-3": "#ffe07a",
+  "--feather-rb-4": "#8fe0a8",
+  "--feather-rb-5": "#8fb8ff",
+  "--feather-rb-6": "#b99aff",
 };
 
 // Estrellas del fondo de Noche Violeta: puntos de degradado en dos mosaicos
@@ -526,6 +526,9 @@ const ATARDECER_VARS = {
   "--ember-1": "#ffc95c",
   "--ember-2": "#ff8a3d",
   "--ember-3": "#ff7a9a",
+  // Resplandor de la fogata que no se ve, abajo: naranja y rojizo.
+  "--fire-1": "rgba(255, 120, 30, 0.38)",
+  "--fire-2": "rgba(225, 55, 30, 0.32)",
 };
 
 // Océano (punto 76), "Marea": azul más vivo con ondas de oleaje suaves en
@@ -584,9 +587,10 @@ const OCEANO_VARS = {
   "--badge-new-text": "#2fd46b",
   // Punto 112, ronda 2 (OceanLayer.jsx): ondas turquesa, celeste y espuma,
   // muy tenues; burbujitas y destello de sol claros.
-  "--wave-1": "rgba(79, 240, 216, 0.12)",
-  "--wave-2": "rgba(127, 212, 255, 0.1)",
-  "--wave-3": "rgba(234, 248, 255, 0.07)",
+  "--wave-1": "rgba(79, 240, 216, 0.16)",
+  "--wave-2": "rgba(127, 212, 255, 0.13)",
+  "--wave-3": "rgba(234, 248, 255, 0.09)",
+  "--wave-crest": "rgba(220, 255, 250, 0.55)",
   "--ocean-bubble": "rgba(200, 240, 255, 0.6)",
   "--glint-light": "rgba(234, 255, 250, 0.45)",
 };
@@ -704,9 +708,13 @@ const CLASICO_VARS = {
   "--page-bg": "transparent",
   "--page-glare":
     "linear-gradient(115deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0) 34%), linear-gradient(115deg, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.07) 66%, rgba(255, 255, 255, 0.02) 72%, rgba(255, 255, 255, 0) 80%), radial-gradient(ellipse at 85% 30%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%), #030303",
-  // Punto 112, ronda 2 (GleamLayer.jsx): brillo blanco; la tenuidad la pone
-  // la animación.
+  // Punto 112, ronda 2 (GleamLayer.jsx): reflejo de satén blanco (la
+  // tenuidad la pone la animación), bruma de humo gris oscuro y ceniza
+  // plateada.
   "--gleam": "#ffffff",
+  "--gleam-soft": "rgba(255, 255, 255, 0.45)",
+  "--mist": "rgba(120, 122, 132, 0.12)",
+  "--ash": "#c9ced8",
 };
 
 // Pinky (punto 73), rosa pastel: el primer tema claro. Texto ciruela,

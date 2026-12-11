@@ -1,5 +1,12 @@
 import React, { useState } from "react";
-import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useSurprise } from "./useAmbientMotion";
+import useAmbientMotion, {
+  ambientLayerStyle,
+  between,
+  pick,
+  useEndCounter,
+  useRespawn,
+  useSurprise,
+} from "./useAmbientMotion";
 
 /*
   EmbersLayer (punto 112, ronda 2)
@@ -7,43 +14,50 @@ import useAmbientMotion, { ambientLayerStyle, between, pick, useEndCounter, useS
   Fondo animado de Sunset (clave "atardecer", bgFx: "embers" en
   themes.js). La monta App.js (ThemeBackgroundFx).
 
-  - 20 motas de luz cálida (dorado, naranja y rosa: --ember-1 a --ember-3)
-    que flotan subiendo y derivando de lado a lado (pt-ember-rise, 24-42 s),
-    como polvo en un atardecer. Para que se sienta profundidad, 13 son
-    chicas y nítidas (2,5-5 px) y 7 grandes y desenfocadas (10-26 px, más
-    tenues). Cada una late a su ritmo (pt-star-twinkle, hasta su
-    --pt-star-max).
+  Ajuste del 2026-12-10 (Rorby: más intensidad y una fogata que no se ve):
+  - Resplandor de fogata abajo: dos capas de luz cálida naranja y rojiza
+    (--fire-1, --fire-2) que titilan suave a ritmos distintos
+    (pt-fire-flicker), como el reflejo de un fuego fuera de la pantalla.
+    Solo luz, sin llamas.
+  - 14 luciérnagas: una luz nítida con un resplandor grande alrededor, en
+    dorado, naranja o rosa (--ember-1 a --ember-3), que se encienden y se
+    apagan lento (pt-firefly, 5-10 s) mientras suben y derivan de lado a
+    lado (pt-ember-rise, 26-44 s). Y 5 motas grandes y desenfocadas, más
+    tenues, para dar profundidad.
+  - 12 chispitas de fogata: chicas, brillantes y rápidas (2-4 s), que
+    suben desde abajo zigzagueando y se apagan al subir (pt-spark-rise).
+    Cada una, al apagarse, sale otra vez de otro lugar (useRespawn).
   - Sorpresa cada 15-30 s (useSurprise): una ráfaga de viento arrastra 6 a
-    8 motas juntas de un lado al otro, a una altura y en un sentido al azar,
-    y se desvanecen (pt-ember-gust).
+    8 motas juntas de un lado al otro (pt-ember-gust).
 
   Lo mismo que los demás efectos (useAmbientMotion.js): detrás del
   contenido, sin toques, en pausa con la app oculta (también el reloj de la
   sorpresa) y sin montar con "reducir movimiento". Solo transform y opacity.
 */
 
-const SHARP = 13;
-const SOFT = 7;
+const FIREFLIES = 14;
+const SOFT = 5;
+const SPARKS = 12;
 const COLORS = ["var(--ember-1)", "var(--ember-2)", "var(--ember-3)"];
 
-const sharpLook = (color) => `radial-gradient(circle, #fff6e0 0 12%, ${color} 30%, transparent 70%)`;
-const softLook = (color) => `radial-gradient(circle, ${color} 0%, transparent 70%)`;
+const coreLook = (color) => `radial-gradient(circle, #fffbe6 0 14%, ${color} 34%, transparent 70%)`;
+const haloLook = (color) => `radial-gradient(circle, ${color} 0%, transparent 68%)`;
 
 function makeMotes() {
-  return Array.from({ length: SHARP + SOFT }, (_, i) => {
-    const soft = i >= SHARP;
-    // Las nítidas se dibujan más grandes que su punto (el degradado se
-    // apaga hacia el borde).
-    const size = soft ? between(10, 26) : between(2.5, 5) * 2.6;
-    const duration = between(24, 42);
-    const pulse = between(3, 7);
+  return Array.from({ length: FIREFLIES + SOFT }, (_, i) => {
+    const soft = i >= FIREFLIES;
+    const duration = between(26, 44);
+    const pulse = soft ? between(4, 8) : between(5, 10);
     const color = pick(COLORS);
+    const core = between(9, 15);
     return {
       id: i,
+      soft,
       left: between(0, 100),
-      size,
-      look: soft ? softLook(color) : sharpLook(color),
-      max: soft ? between(0.25, 0.45) : between(0.6, 0.95),
+      color,
+      core,
+      halo: soft ? between(14, 28) : core * between(3.2, 4.2),
+      max: soft ? between(0.3, 0.5) : between(0.85, 1),
       duration,
       delay: -between(0, duration),
       drift: between(15, 45) * (Math.random() < 0.5 ? 1 : -1),
@@ -51,6 +65,22 @@ function makeMotes() {
       pulseDelay: -between(0, pulse),
     };
   });
+}
+
+// Una chispita: sale de un punto al azar de abajo y sube rápido.
+function makeSpark(first) {
+  const duration = between(2, 4);
+  return {
+    left: between(5, 95),
+    size: between(2, 4) * 2.4,
+    color: pick(["#fff1c2", "var(--ember-1)", "var(--ember-2)"]),
+    duration,
+    delay: first ? -between(0, duration) : between(0, 2.5),
+    rise: between(25, 55),
+    drift: between(-35, 35),
+    amp: between(3, 8),
+    zig: between(0.3, 0.6),
+  };
 }
 
 // La ráfaga: altura, sentido y motas al azar. Se arma de izquierda a
@@ -68,8 +98,8 @@ function makeGust() {
         left: between(-8, 22),
         y: between(-50, 50),
         size: between(3, 6.5) * 2.6,
-        look: sharpLook(color),
-        max: between(0.7, 1),
+        look: coreLook(color),
+        max: between(0.8, 1),
         gx: between(55, 90),
         gy: between(-14, 4),
         duration: between(2.2, 3.4),
@@ -117,15 +147,48 @@ function Gust({ g, playState, onDone }) {
   );
 }
 
+// Resplandor de la fogata: dos capas que titilan a ritmos distintos.
+const FIRE_GLOWS = [
+  {
+    height: "42vh",
+    background: "radial-gradient(120% 100% at 50% 100%, var(--fire-1), transparent 70%)",
+    duration: 3.7,
+  },
+  {
+    height: "28vh",
+    background:
+      "radial-gradient(70% 100% at 35% 100%, var(--fire-2), transparent 70%), radial-gradient(60% 90% at 72% 100%, var(--fire-1), transparent 70%)",
+    duration: 2.3,
+  },
+];
+
 export default function EmbersLayer() {
   const { reduced, paused } = useAmbientMotion();
   const [motes] = useState(makeMotes);
+  const [sparks, respawnSpark] = useRespawn(makeSpark, SPARKS);
   const [gust, clearGust] = useSurprise(makeGust, 15, 30, !reduced && !paused);
   const playState = paused ? "paused" : "running";
 
   if (reduced) return null;
   return (
     <div style={ambientLayerStyle} aria-hidden="true">
+      {FIRE_GLOWS.map((f, i) => (
+        <div
+          key={`f${i}`}
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            bottom: 0,
+            height: f.height,
+            background: f.background,
+            transformOrigin: "50% 100%",
+            willChange: "transform, opacity",
+            animation: `pt-fire-flicker ${f.duration}s ease-in-out ${-i * 0.9}s infinite alternate`,
+            animationPlayState: playState,
+          }}
+        />
+      ))}
       {motes.map((m) => (
         <span
           key={m.id}
@@ -133,8 +196,8 @@ export default function EmbersLayer() {
             position: "absolute",
             left: `${m.left.toFixed(1)}%`,
             top: "100%",
-            width: `${m.size.toFixed(1)}px`,
-            height: `${m.size.toFixed(1)}px`,
+            width: `${m.halo.toFixed(1)}px`,
+            height: `${m.halo.toFixed(1)}px`,
             "--pt-drift": `${m.drift.toFixed(0)}px`,
             willChange: "transform",
             animation: `pt-ember-rise ${m.duration.toFixed(1)}s linear ${m.delay.toFixed(1)}s infinite`,
@@ -145,10 +208,65 @@ export default function EmbersLayer() {
             style={{
               position: "absolute",
               inset: 0,
-              background: m.look,
               "--pt-star-max": m.max.toFixed(2),
               willChange: "transform, opacity",
-              animation: `pt-star-twinkle ${m.pulse.toFixed(1)}s ease-in-out ${m.pulseDelay.toFixed(1)}s infinite`,
+              animation: `pt-firefly ${m.pulse.toFixed(1)}s ease-in-out ${m.pulseDelay.toFixed(1)}s infinite`,
+              animationPlayState: playState,
+            }}
+          >
+            {/* Resplandor grande alrededor... */}
+            <span
+              style={{
+                position: "absolute",
+                inset: 0,
+                background: haloLook(m.color),
+                opacity: m.soft ? 1 : 0.55,
+              }}
+            />
+            {/* ...y la luz nítida en el centro. */}
+            {!m.soft && (
+              <span
+                style={{
+                  position: "absolute",
+                  left: "50%",
+                  top: "50%",
+                  width: `${m.core.toFixed(1)}px`,
+                  height: `${m.core.toFixed(1)}px`,
+                  marginLeft: `${(-m.core / 2).toFixed(1)}px`,
+                  marginTop: `${(-m.core / 2).toFixed(1)}px`,
+                  background: coreLook(m.color),
+                }}
+              />
+            )}
+          </span>
+        </span>
+      ))}
+      {sparks.map((s, i) => (
+        <span
+          key={s.key}
+          onAnimationEnd={(e) => e.animationName === "pt-spark-rise" && respawnSpark(i)}
+          style={{
+            position: "absolute",
+            left: `${s.left.toFixed(1)}%`,
+            top: "100%",
+            width: `${s.size.toFixed(1)}px`,
+            height: `${s.size.toFixed(1)}px`,
+            opacity: 0,
+            "--pt-drift": `${s.drift.toFixed(0)}px`,
+            "--pt-rise": `${(-s.rise).toFixed(0)}vh`,
+            willChange: "transform, opacity",
+            animation: `pt-spark-rise ${s.duration.toFixed(2)}s ease-out ${s.delay.toFixed(2)}s both`,
+            animationPlayState: playState,
+          }}
+        >
+          <span
+            style={{
+              position: "absolute",
+              inset: 0,
+              background: `radial-gradient(circle, #ffffff 0 18%, ${s.color} 38%, transparent 70%)`,
+              "--pt-wobble": `${s.amp.toFixed(0)}px`,
+              willChange: "transform",
+              animation: `pt-bubble-wobble ${s.zig.toFixed(2)}s ease-in-out infinite alternate`,
               animationPlayState: playState,
             }}
           />
