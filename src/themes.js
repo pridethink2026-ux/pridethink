@@ -124,8 +124,8 @@ const EFFECT_DEFAULTS = {
   "--snow-shadow": "none",
   "--snow-glint": "#ffffff",
   // Efectos de fondo de Violet Night y Pinky (punto 112): estrellitas y la
-  // fugaz (StarsLayer.jsx), pétalos y corazones (PetalsLayer.jsx). Solo se
-  // ven en un tema con bgFx; cada uno pone los suyos.
+  // fugaz (StarsLayer.jsx), pétalos, brillitos y unicornio (PetalsLayer.jsx).
+  // Solo se ven en un tema con bgFx; cada uno pone los suyos.
   "--stars-1": "#ffffff",
   "--stars-2": "#ffffff",
   "--shooting-star": "#ffffff",
@@ -134,7 +134,12 @@ const EFFECT_DEFAULTS = {
   "--nebula": "none",
   "--petal-1": "#ffffff",
   "--petal-2": "#ffffff",
-  "--petal-heart": "#ffffff",
+  "--petal-3": "#ffffff",
+  "--petal-4": "#ffffff",
+  "--sparkle-1": "#ffffff",
+  "--sparkle-2": "#ffffff",
+  "--sparkle-3": "#ffffff",
+  "--unicorn": "#ffffff",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -707,11 +712,18 @@ const PINKY_VARS = {
   "--badge-new-text": "#0f5a2b",
   "--badge-used-bg": "rgba(138, 61, 0, 0.14)",
   "--badge-used-text": "#7a3500",
-  // Punto 112: pétalos rosa fuerte y blancos, corazones frambuesa
-  // (PetalsLayer.jsx; semitransparentes sobre el rosa claro).
+  // Punto 112 (PetalsLayer.jsx; semitransparentes sobre el rosa claro):
+  // pétalos de cerezo en cuatro tonos de rosa (fuerte, blanco, rosa bebé y
+  // rosa intenso); brillitos y estela del unicornio en rosa, lila y celeste
+  // pastel; el unicornio blanco.
   "--petal-1": "#ff7fae",
   "--petal-2": "#ffffff",
-  "--petal-heart": "#e0457f",
+  "--petal-3": "#ffb8d2",
+  "--petal-4": "#f0609a",
+  "--sparkle-1": "#ff9fcb",
+  "--sparkle-2": "#c6a2ff",
+  "--sparkle-3": "#8fd3ff",
+  "--unicorn": "#ffffff",
   // Punto 104: botón "Eliminar" que aparece al deslizar una conversación
   // del Chat a la izquierda. El mismo rojo en todos los temas (se lee
   // sobre fondos claros y oscuros); el texto blanco tiene contraste 4.6:1.
@@ -771,7 +783,8 @@ export const THEMES = {
     vars: PINKY_VARS,
     relief: true,
     metaColor: "#ffd0dc",
-    // Punto 112: pétalos y corazoncitos que caen (PetalsLayer.jsx).
+    // Punto 112: pétalos de cerezo que caen, brillitos y, de vez en cuando,
+    // un unicornio que cruza galopando (PetalsLayer.jsx).
     bgFx: "petals",
   },
   // Ángel (punto 85): clave "angel" (sin tilde), en firestore.rules. Ícono

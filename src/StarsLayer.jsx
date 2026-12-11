@@ -1,4 +1,4 @@
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import useAmbientMotion, { ambientLayerStyle, between } from "./useAmbientMotion";
 import { useTiltParallax, useTiltPref } from "./deviceTilt";
 
@@ -31,16 +31,20 @@ import { useTiltParallax, useTiltPref } from "./deviceTilt";
   así no asoma el borde. Sin filter: blur (caro con animaciones encima):
   el desenfoque es un degradado suave.
 
-  La fugaz (--shooting-star): cabeza blanca con halo y cola larga que se
-  desvanece; cruza en ~1,5 s cada 16 s (@keyframes pt-shooting-star). Al
-  terminar cada ciclo (animationiteration) salta a otro lugar al azar.
+  La fugaz (--shooting-star): cabeza blanca con halo y cola que se
+  desvanece (@keyframes pt-shooting-star, una vez por fugaz). Impredecible
+  (2026-12-10, Rorby: antes salía siempre del mismo lugar y en el mismo
+  sentido): cada una sale de un punto al azar de un borde y cruza hacia un
+  punto al azar del medio (makeShot), con su largo de cola (110-230 px),
+  velocidad (0,9-1,9 s), recorrido y brillo. Un reloj de JavaScript las
+  lanza cada 8-30 s al azar y a veces (~12 %) lanza dos casi juntas; cada
+  una se desmonta al terminar.
 
   Lo mismo que la nieve (useAmbientMotion.js): detrás del contenido, sin
   toques, en pausa con la app oculta y sin montar con "reducir
   movimiento". Solo transform y opacity.
 */
 
-const SHOOT_SECONDS = 16;
 // Píxeles máximos que se corre cada capa: lejanas, medias, cercanas, muy
 // cercanas.
 const DEPTHS = [2.5, 15, 38, 60];
@@ -86,9 +90,53 @@ function makeLayers() {
   );
 }
 
-// Lugar de salida de la fugaz: arriba y hacia la derecha, para que cruce
-// la parte alta de la pantalla bajando hacia la izquierda.
-const makeShot = () => ({ left: between(45, 95), top: between(5, 35), angle: between(145, 158) });
+// Una fugaz: sale de un punto al azar de un borde (arriba, izquierda o
+// derecha; arriba más seguido) y cruza hacia un punto al azar del medio de
+// la pantalla, así cambian el lugar, el sentido y el ángulo cada vez.
+// También cambian el largo de la cola, la velocidad, el recorrido y el
+// brillo. `delay` sirve para la segunda de un par.
+let shotId = 0;
+function makeShot(from) {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  let x;
+  let y;
+  if (from) {
+    // Segunda de un par: sale cerca de la primera, casi en paralelo.
+    x = from.x + between(-70, 70);
+    y = from.y + between(-50, 50);
+  } else {
+    const edge = Math.random();
+    if (edge < 0.5) {
+      x = between(0, w);
+      y = between(-10, h * 0.08);
+    } else if (edge < 0.75) {
+      x = between(-10, w * 0.06);
+      y = between(0, h * 0.6);
+    } else {
+      x = between(w * 0.94, w + 10);
+      y = between(0, h * 0.6);
+    }
+  }
+  const tx = between(w * 0.15, w * 0.85);
+  const ty = between(h * 0.3, h * 0.85);
+  let angle = (Math.atan2(ty - y, tx - x) * 180) / Math.PI;
+  if (from) angle = from.angle + between(-7, 7);
+  const tail = between(110, 230);
+  shotId += 1;
+  return {
+    id: shotId,
+    x,
+    y,
+    angle,
+    tail,
+    dist: between(0.35, 0.6) * Math.hypot(w, h) + tail * 0.5,
+    duration: between(0.9, 1.9),
+    max: between(0.6, 1),
+    head: between(1.4, 2.4),
+    delay: from ? between(0.15, 0.6) : 0,
+  };
+}
 
 const layerStyle = (depth) => ({
   position: "absolute",
@@ -159,35 +207,39 @@ function Star({ s, playState }) {
   );
 }
 
-function ShootingStar({ shot, onCycle, playState }) {
+function ShootingStar({ shot, offset, onDone, playState }) {
+  const head = shot.head;
   return (
     <span
       style={{
         position: "absolute",
-        left: `${shot.left}%`,
-        top: `${shot.top}%`,
+        left: `${(shot.x + offset).toFixed(0)}px`,
+        top: `${(shot.y + offset).toFixed(0)}px`,
         width: 0,
         height: 0,
-        transform: `rotate(${shot.angle.toFixed(0)}deg)`,
+        transform: `rotate(${shot.angle.toFixed(1)}deg)`,
       }}
     >
       <span
-        onAnimationIteration={onCycle}
+        onAnimationEnd={onDone}
         style={{
           position: "absolute",
           top: "-6px",
-          left: 0,
-          width: "176px",
+          // La cabeza (a la derecha) arranca en el punto de salida.
+          left: `${(-shot.tail).toFixed(0)}px`,
+          width: `${shot.tail.toFixed(0)}px`,
           height: "12px",
           // Cabeza blanca brillante con un halo, adelante (a la derecha), y
-          // cola de 3 px que se desvanece hacia atrás.
+          // cola que se desvanece hacia atrás.
           background:
-            "radial-gradient(circle at calc(100% - 6px) 50%, #ffffff 0 1.8px, var(--shooting-star) 2.5px, transparent 6px), " +
-            "linear-gradient(90deg, transparent 0%, var(--stars-2) 60%, var(--shooting-star) 96%, transparent 100%) center / 100% 3px no-repeat",
+            `radial-gradient(circle at calc(100% - 6px) 50%, #ffffff 0 ${head.toFixed(1)}px, var(--shooting-star) ${(head + 0.7).toFixed(1)}px, transparent ${(head * 3).toFixed(1)}px), ` +
+            `linear-gradient(90deg, transparent 0%, var(--stars-2) 60%, var(--shooting-star) 96%, transparent 100%) center / 100% ${(head * 1.4).toFixed(1)}px no-repeat`,
           opacity: 0,
+          "--pt-shot-max": shot.max.toFixed(2),
+          "--pt-shot-dist": `${shot.dist.toFixed(0)}px`,
           transformOrigin: "100% 50%",
           willChange: "transform, opacity",
-          animation: `pt-shooting-star ${SHOOT_SECONDS}s linear 3s infinite`,
+          animation: `pt-shooting-star ${shot.duration.toFixed(2)}s cubic-bezier(0.3, 0.2, 0.6, 1) ${shot.delay.toFixed(2)}s both`,
           animationPlayState: playState,
         }}
       />
@@ -199,7 +251,7 @@ export default function StarsLayer() {
   const { reduced, paused } = useAmbientMotion();
   const { enabled: tiltOn } = useTiltPref();
   const [layers] = useState(makeLayers);
-  const [shot, setShot] = useState(makeShot);
+  const [shots, setShots] = useState([]);
   const farRef = useRef(null);
   const midRef = useRef(null);
   const nearRef = useRef(null);
@@ -207,6 +259,22 @@ export default function StarsLayer() {
   const refs = [farRef, midRef, nearRef, dustRef];
   useTiltParallax(refs, DEPTHS, tiltOn && !paused && !reduced);
   const playState = paused ? "paused" : "running";
+
+  // Reloj de las fugaces: solo con la app a la vista. La primera sale a los
+  // 3-8 s; después, cada 8-30 s al azar, y una vez de cada ~8 salen dos casi
+  // juntas. Al volver a la vista empieza otra espera.
+  useEffect(() => {
+    if (reduced || paused) return undefined;
+    let timer = setTimeout(function fire() {
+      const first = makeShot();
+      const pair = Math.random() < 0.12 ? [first, makeShot(first)] : [first];
+      setShots((list) => [...list, ...pair]);
+      timer = setTimeout(fire, between(8, 30) * 1000);
+    }, between(3, 8) * 1000);
+    return () => clearTimeout(timer);
+  }, [reduced, paused]);
+  const removeShot = (id) => setShots((list) => list.filter((s) => s.id !== id));
+  const midOffset = Math.ceil(DEPTHS[MID]) + 8;
 
   if (reduced) return null;
   return (
@@ -217,7 +285,16 @@ export default function StarsLayer() {
           {stars.map((s) => (
             <Star key={s.id} s={s} playState={playState} />
           ))}
-          {i === MID && <ShootingStar shot={shot} onCycle={() => setShot(makeShot())} playState={playState} />}
+          {i === MID &&
+            shots.map((shot) => (
+              <ShootingStar
+                key={shot.id}
+                shot={shot}
+                offset={midOffset}
+                onDone={() => removeShot(shot.id)}
+                playState={playState}
+              />
+            ))}
         </div>
       ))}
     </div>

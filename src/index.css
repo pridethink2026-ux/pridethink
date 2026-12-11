@@ -898,37 +898,95 @@ code {
     transform: scale(0.6) rotate(40deg);
   }
 }
-/* La fugaz vive el primer 9,5 % del ciclo (~1,5 s de 16 s, a velocidad
-   pareja: animation linear) y espera apagada el resto. La cola crece al
-   salir (scaleX desde la cabeza) y todo se desvanece al final. */
+/* Una fugaz, una sola vez (StarsLayer.jsx la monta y la desmonta): sale
+   del punto de salida, recorre --pt-shot-dist con la cola creciendo
+   (scaleX desde la cabeza), brilla hasta --pt-shot-max y se desvanece. */
 @keyframes pt-shooting-star {
   0% {
     opacity: 0;
-    transform: translateX(-60px) scaleX(0.3);
+    transform: translateX(0) scaleX(0.3);
   }
-  1.5% {
-    opacity: 1;
+  15% {
+    opacity: var(--pt-shot-max, 1);
   }
-  6.5% {
-    opacity: 1;
-  }
-  9.5% {
-    opacity: 0;
-    transform: translateX(440px) scaleX(1);
+  65% {
+    opacity: var(--pt-shot-max, 1);
   }
   100% {
     opacity: 0;
-    transform: translateX(440px) scaleX(1);
+    transform: translateX(var(--pt-shot-dist, 400px)) scaleX(1);
   }
 }
-/* Balanceo de cada pétalo mientras cae (por dentro; la caída es
-   pt-snow-fall). */
+/* Pétalos de Pinky (PetalsLayer.jsx; la caída es pt-snow-fall). Balanceo
+   de lado a lado con el ángulo de cada uno (--pt-petal-amp)... */
 @keyframes pt-petal-sway {
   from {
-    transform: rotate(-28deg);
+    transform: rotate(calc(var(--pt-petal-amp, 28deg) * -1));
   }
   to {
-    transform: rotate(28deg);
+    transform: rotate(var(--pt-petal-amp, 28deg));
+  }
+}
+/* ...o vueltas dándose la vuelta como una hoja (se angosta y se espeja a
+   mitad de la vuelta). */
+@keyframes pt-petal-tumble {
+  0% {
+    transform: rotate(0deg) scaleX(1);
+  }
+  50% {
+    transform: rotate(180deg) scaleX(-0.35);
+  }
+  100% {
+    transform: rotate(360deg) scaleX(1);
+  }
+}
+/* Brillitos de Pinky: apagados la mayor parte del tiempo; se encienden
+   suave girando un poco, hasta --pt-star-max, y se apagan. */
+@keyframes pt-sparkle {
+  0%,
+  55%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  75% {
+    opacity: var(--pt-star-max, 0.85);
+    transform: scale(1) rotate(25deg);
+  }
+}
+/* Unicornio de Pinky: cruza la pantalla de un borde al otro (el borde
+   izquierdo del dibujo va de -su ancho a 100vw), galopando: sube y baja
+   cabeceando un poco. */
+@keyframes pt-unicorn-run {
+  from {
+    transform: translate3d(calc(var(--pt-unicorn-w, 56px) * -1), 0, 0);
+  }
+  to {
+    transform: translate3d(100vw, 0, 0);
+  }
+}
+@keyframes pt-unicorn-gallop {
+  from {
+    transform: translateY(1px) rotate(-4deg);
+  }
+  to {
+    transform: translateY(-5px) rotate(4deg);
+  }
+}
+/* Mota de la estela del unicornio: se enciende al pasar él, cae un poco
+   (--pt-dust-fall) y se desvanece. */
+@keyframes pt-unicorn-dust {
+  0% {
+    opacity: 0;
+    transform: translateY(0) scale(0.4);
+  }
+  10% {
+    opacity: 0.95;
+    transform: translateY(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(var(--pt-dust-fall, 12px)) scale(0.3);
   }
 }
 
