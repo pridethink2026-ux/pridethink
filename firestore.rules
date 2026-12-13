@@ -56,8 +56,8 @@ service cloud.firestore {
 
     // Resumen de una conversación en chats/{chatId} (punto 84, ver
     // chatMessages.js): { participants, lastMessageAt, lastSenderId,
-    // lastType, lastText, writers, lastReadAt }. "antes" es el documento
-    // de antes ({} al crearlo).
+    // lastType, lastText, writers, lastReadAt, hiddenAt, seenAt }. "antes"
+    // es el documento de antes ({} al crearlo).
     //   - participants: exactamente los dos uids del id (en cualquier
     //     orden: las escrituras viejas mandan [yo, el otro]).
     //   - El último mensaje (lastMessageAt/lastSenderId/lastType/lastText)
@@ -73,7 +73,7 @@ service cloud.firestore {
       let par = chatId.split('_');
       let yo = request.auth.uid;
       let tocaUltimo = d.diff(antes).affectedKeys().hasAny(['lastMessageAt', 'lastSenderId', 'lastType', 'lastText']);
-      return d.keys().hasOnly(['participants', 'lastMessageAt', 'lastSenderId', 'lastType', 'lastText', 'writers', 'lastReadAt', 'hiddenAt'])
+      return d.keys().hasOnly(['participants', 'lastMessageAt', 'lastSenderId', 'lastType', 'lastText', 'writers', 'lastReadAt', 'hiddenAt', 'seenAt'])
         && d.participants is list
         && d.participants.size() == 2
         && d.participants.hasAll(par)
@@ -95,7 +95,16 @@ service cloud.firestore {
         // nadie puede adelantar ni atrasar el momento en que la eliminó.
         && soloMiEntrada(antes.get('hiddenAt', {}), d.get('hiddenAt', {}))
         && (!d.get('hiddenAt', {}).diff(antes.get('hiddenAt', {})).affectedKeys().hasAny([yo])
-          || d.get('hiddenAt', {}).get(yo, null) == request.time);
+          || d.get('hiddenAt', {}).get(yo, null) == request.time)
+        // Punto 115 (Leído): seenAt es la marca de lectura que ve la otra
+        // persona, aparte de lastReadAt (globito de no leídos). Solo se
+        // escribe con las confirmaciones de lectura encendidas. Solo mi
+        // entrada, y o la hora del servidor (nadie la adelanta ni la
+        // atrasa) o borrarla (al apagar las confirmaciones).
+        && soloMiEntrada(antes.get('seenAt', {}), d.get('seenAt', {}))
+        && (!d.get('seenAt', {}).diff(antes.get('seenAt', {})).affectedKeys().hasAny([yo])
+          || !(yo in d.get('seenAt', {}))
+          || d.get('seenAt', {}).get(yo, null) == request.time);
     }
 
     // Punto 90: ¿ya nadie puede ver lo ocurrido a esta hora? Solo cuando
@@ -199,6 +208,8 @@ service cloud.firestore {
         && (!('language' in datos) || textoValido(datos.language, 10))
         && (!('soundMuted' in datos) || datos.soundMuted is bool)
         && (!('pushShowText' in datos) || datos.pushShowText is bool)
+        // Punto 115: confirmaciones de lectura (Leído) encendidas o apagadas.
+        && (!('readReceipts' in datos) || datos.readReceipts is bool)
         && (!('theme' in datos) || datos.theme in
           ['noche', 'arcoiris', 'oceano', 'atardecer', 'elegante', 'pinky', 'angel', 'rotativo']);
     }
@@ -462,6 +473,24 @@ service cloud.firestore {
         && d.momentExpireAt == momento.expireAt;
     }
 
+    // Punto 115 (Responder): un mensaje puede citar otro de la misma
+    // conversación con replyTo: { id, senderId, type, text }, una copia
+    // corta del original para mostrar la cita sin leerlo. Solo esos
+    // campos, el remitente es uno de los dos, un tipo conocido y hasta 120
+    // caracteres (el mismo límite que la vista previa del resumen). No se
+    // comprueba que el original exista (costaría una lectura por mensaje):
+    // solo afecta a esa conversación, y la app muestra "Mensaje no
+    // disponible" si no lo encuentra.
+    function citaValida(chatId, cita) {
+      return cita is map
+        && cita.keys().hasOnly(['id', 'senderId', 'type', 'text'])
+        && cita.keys().hasAll(['id', 'senderId', 'type', 'text'])
+        && cita.id is string && cita.id.size() > 0 && cita.id.size() <= 40
+        && cita.senderId in chatId.split('_')
+        && cita.type in ['text', 'audio', 'image', 'sticker', 'gift', 'shared_post', 'moment_reply']
+        && textoValido(cita.text, 120);
+    }
+
     // --------------------------------------------------------------------
     // users/{uid}
     // Perfil público de cada persona: nombre, identidad, privacidad. A
@@ -516,7 +545,7 @@ service cloud.firestore {
       // users/{uid}/private/data (hallazgo H1, 2026-10-24)
       // Datos personales del registro (fullName, birthDate, gender,
       // genderOther, country) y ajustes privados (language, soundMuted,
-      // theme, pushShowText del punto 97).
+      // theme, pushShowText del punto 97, readReceipts del punto 115).
       // Antes vivían en users/{uid}, que cualquier autenticado lee entero
       // (y AllUsersContext.jsx descarga para TODOS los usuarios) — reglas
       // de Firestore no pueden ocultar un campo puntual de un documento
@@ -831,7 +860,9 @@ service cloud.firestore {
           && (!('audioData' in request.resource.data) || textoValido(request.resource.data.audioData, 500000))
           // Respuesta a un momento (commit 7): validación extra, ver
           // respuestaAMomentoValida() arriba. Los demás tipos no cambian.
-          && (request.resource.data.get('type', '') != 'moment_reply' || respuestaAMomentoValida(chatId));
+          && (request.resource.data.get('type', '') != 'moment_reply' || respuestaAMomentoValida(chatId))
+          // Punto 115: la cita de "Responder", si la trae (citaValida).
+          && (!('replyTo' in request.resource.data) || citaValida(chatId, request.resource.data.replyTo));
 
         // No se puede editar el contenido de un mensaje ya enviado (texto,
         // audio, remitente), pero cualquiera de los dos participantes
@@ -853,6 +884,25 @@ service cloud.firestore {
                get(/databases/$(database)/documents/chats/$(chatId)).data.get('hiddenAt', {}),
                resource.data.createdAt
              );
+      }
+
+      // Punto 115 (Escribiendo…): chats/{chatId}/typing/{typerUid} →
+      // { typing: bool, at: hora del servidor }. Un documento por persona,
+      // aparte del resumen, para que escribir no actualice la lista de
+      // conversaciones. La app lo actualiza como máximo cada pocos segundos
+      // y quien lo ve lo da por vencido solo (si se cierra la app de golpe
+      // no queda "escribiendo" pegado). Lo leen los dos participantes; cada
+      // uno escribe solo el suyo. No se revisan bloqueos acá (costaría dos
+      // lecturas por escritura): con un bloqueo, la app de ninguno de los
+      // dos lo escucha ni lo escribe.
+      match /typing/{typerUid} {
+        allow read: if esParticipanteDelChat(chatId);
+        allow create, update: if esParticipanteDelChat(chatId)
+          && typerUid == request.auth.uid
+          && request.resource.data.keys().hasOnly(['typing', 'at'])
+          && request.resource.data.typing is bool
+          && request.resource.data.at == request.time;
+        allow delete: if false;
       }
     }
 
