@@ -31,6 +31,11 @@ import { getIdentityColors } from "./identityStyles";
   conexión), `onError` la descarta y se vuelve a las iniciales, así que
   nunca queda un cuadro roto.
 
+  Mientras la foto se descarga (2026-12-13) se ven las iniciales con su
+  color, y la foto aparece encima con un fundido corto al terminar de
+  cargar: nunca queda un círculo vacío. Si ya estaba en la caché del
+  navegador, aparece sin esperar (ver photoRef).
+
   `onPhotoClick` (opcional, punto 63): a diferencia de `onClick` (que se
   dispara siempre), solo se llama si de verdad se está mostrando la foto —
   nunca con las iniciales, ni cuando la persona no tiene foto ni cuando
@@ -152,7 +157,15 @@ export default function Avatar({
   // cambia su foto por otra, la nueva se vuelva a intentar sola sin
   // necesidad de un useEffect que resetee el estado.
   const [failedPhoto, setFailedPhoto] = useState(null);
+  // Igual que failedPhoto: la URL que ya terminó de cargar.
+  const [loadedPhoto, setLoadedPhoto] = useState(null);
   const showPhoto = !!photoURL && failedPhoto !== photoURL;
+  const photoReady = showPhoto && loadedPhoto === photoURL;
+  // Una foto que ya estaba en la caché puede terminar de cargar antes de
+  // que React escuche "load": se mira si ya está completa al montarla.
+  const photoRef = (img) => {
+    if (img && img.complete && img.naturalWidth > 0) setLoadedPhoto(photoURL);
+  };
   const photoClickable = showPhoto && !!onPhotoClick;
   const handleClick = (e) => {
     onClick?.(e);
@@ -190,6 +203,7 @@ export default function Avatar({
   };
 
   const style = {
+    position: "relative",
     width: "100%",
     height: "100%",
     borderRadius: "50%",
@@ -204,12 +218,17 @@ export default function Avatar({
     overflow: "hidden",
   };
 
+  // Encima de las iniciales; invisible hasta que termina de cargar.
   const photoStyle = {
+    position: "absolute",
+    inset: 0,
     width: "100%",
     height: "100%",
     borderRadius: "50%",
     objectFit: "cover",
     display: "block",
+    opacity: photoReady ? 1 : 0,
+    transition: "opacity 0.2s ease",
   };
 
   const dotSize = Math.max(10, Math.round(box * 0.28));
@@ -227,16 +246,20 @@ export default function Avatar({
 
   const avatar = (
     <div style={ringStyle} onClick={handleClick} title={name || undefined}>
-      {showPhoto ? (
-        <img
-          src={photoURL}
-          alt={name || ""}
-          style={photoStyle}
-          onError={() => setFailedPhoto(photoURL)}
-        />
-      ) : (
-        <div style={style}>{getInitials(name)}</div>
-      )}
+      <div style={style}>
+        {/* Con foto, las iniciales son solo el fondo mientras carga. */}
+        <span aria-hidden={showPhoto ? "true" : undefined}>{getInitials(name)}</span>
+        {showPhoto && (
+          <img
+            ref={photoRef}
+            src={photoURL}
+            alt={name || ""}
+            style={photoStyle}
+            onLoad={() => setLoadedPhoto(photoURL)}
+            onError={() => setFailedPhoto(photoURL)}
+          />
+        )}
+      </div>
       {online && <span style={onlineDotStyle} />}
     </div>
   );
