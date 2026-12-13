@@ -2771,6 +2771,10 @@ const JUMP_MAX_PAGES = 10;
 const JUMP_MAX_MS = 10000;
 // A qué distancia del borde de arriba (px) se pide la página anterior.
 const LOAD_OLDER_MARGIN_PX = 400;
+// Seguro extra: si una página trajo mensajes de la caché del teléfono pero
+// el servidor todavía no la confirmó en este tiempo, el cursor se toma de
+// la caché igual, para poder seguir cargando mensajes al subir.
+const PAGE_CONFIRM_FALLBACK_MS = 4000;
 // Copia en memoria de lo último que viste en cada conversación (solo
 // mientras la app está abierta, nunca en el dispositivo): al volver a
 // abrirla se ve al instante mientras llegan los mensajes de ahora. Hasta
@@ -2815,7 +2819,11 @@ const NO_MESSAGES = {
   - Páginas (createdAt <= openedAt, la más nueva primero, limit): cada una
     es su propio onSnapshot (reacciones en vivo también en mensajes viejos)
     y su cursor (el mensaje más viejo) se fija con el primer snapshot DEL
-    SERVIDOR: uno de la caché puede venir incompleto.
+    SERVIDOR: uno de la caché puede venir incompleto. includeMetadataChanges
+    es necesario: si lo del servidor es igual a la caché, Firestore no
+    avisa nada sin él, el cursor nunca se fijaba y no se podían cargar
+    mensajes más viejos al subir. Seguro extra: si la confirmación no llega
+    en PAGE_CONFIRM_FALLBACK_MS, el cursor sale de lo que trajo la caché.
   - Mensajes nuevos (createdAt > openedAt): un listener aparte, sin límite
     (solo lo que llega mientras la tienes abierta). startAfter y no
     where(">"): un where no incluye un mensaje recién enviado hasta que el
@@ -2845,7 +2853,9 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
     const openedAt = Timestamp.now();
     const byId = new Map();
     const messagesRef = collection(db, "chats", chatId, "messages");
-    const session = { key, cursors: [], unsubs: [], loading: false };
+    // synced[i]: la página i ya llegó del servidor. lastSnap[i]: lo último
+    // que trajo (para el seguro de PAGE_CONFIRM_FALLBACK_MS).
+    const session = { key, cursors: [], synced: [], lastSnap: [], unsubs: [], loading: false };
     sessionRef.current = session;
 
     // withMetadata (punto 115): también los cambios que solo tocan si el
@@ -2877,8 +2887,22 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
         return { ...base, ...(changed || base.messages === EMPTY_LIST ? { messages: sortMessages(byId) } : null), ...extra };
       });
 
+    // Fija el cursor de la página "index" (una sola vez). hasMore: si
+    // puede haber mensajes más viejos.
+    const setCursor = (index, cursor, hasMore) => {
+      session.cursors[index] = cursor;
+      session.loading = false;
+      return {
+        hasMore,
+        loadingMore: false,
+        cursorMs: cursor ? messageMs(cursor.data({ serverTimestamps: "estimate" })) : 0,
+      };
+    };
+
     session.openPage = (index, after) => {
       session.cursors[index] = undefined;
+      session.synced[index] = false;
+      session.lastSnap[index] = null;
       const q = query(
         messagesRef,
         where("createdAt", "<=", openedAt),
@@ -2889,24 +2913,31 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
       session.unsubs.push(
         onSnapshot(
           q,
+          // Avisa también cuando el servidor confirma lo mismo que ya
+          // tenía la caché (ver el comentario de arriba).
+          { includeMetadataChanges: true },
           (snap) => {
+            session.lastSnap[index] = snap;
+            // docChanges() sin opciones deja afuera los cambios que solo
+            // tocan la metadata: esos no redibujan nada.
             const adds = snap.docChanges().some((c) => c.type === "added");
             if (index > 0 && adds) captureOlderAnchor();
-            const changed = apply(snap, session.cursors[index] === undefined);
+            const changed = apply(snap, !session.synced[index]);
             const extra = {};
             // Una respuesta vacía de la caché no cuenta: puede que todavía
             // no sepa nada de esta conversación.
-            if (index === 0 && (!snap.metadata.fromCache || !snap.empty)) extra.ready = true;
-            if (session.cursors[index] === undefined && !snap.metadata.fromCache) {
-              const full = snap.size === MESSAGES_PAGE;
-              const cursor = full ? snap.docs[snap.docs.length - 1] : null;
-              session.cursors[index] = cursor;
-              session.loading = false;
-              extra.hasMore = full;
-              extra.loadingMore = false;
-              extra.cursorMs = cursor ? messageMs(cursor.data({ serverTimestamps: "estimate" })) : 0;
+            if (index === 0 && !session.ready && (!snap.metadata.fromCache || !snap.empty)) {
+              session.ready = true;
+              extra.ready = true;
             }
-            publish(changed, extra);
+            if (!snap.metadata.fromCache) {
+              session.synced[index] = true;
+              if (session.cursors[index] === undefined) {
+                const full = snap.size === MESSAGES_PAGE;
+                Object.assign(extra, setCursor(index, full ? snap.docs[snap.docs.length - 1] : null, full));
+              }
+            }
+            if (changed || Object.keys(extra).length > 0) publish(changed, extra);
           },
           (err) => {
             console.error("chat: no se pudieron cargar los mensajes", index, err.code);
@@ -2916,6 +2947,20 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
           }
         )
       );
+
+      // Seguro extra: si el servidor no confirmó la página a tiempo, el
+      // cursor sale de lo que trajo la caché. Puede venir incompleta, así
+      // que con cualquier mensaje se deja seguir pidiendo (si no hay más,
+      // la página siguiente llega vacía y ahí se corta). Cuando el
+      // servidor confirma después, completa la página en vivo como siempre.
+      const timer = setTimeout(() => {
+        if (session.cursors[index] !== undefined || session.synced[index]) return;
+        const snap = session.lastSnap[index];
+        if (!snap) return;
+        const cursor = snap.empty ? null : snap.docs[snap.docs.length - 1];
+        publish(false, setCursor(index, cursor, !!cursor));
+      }, PAGE_CONFIRM_FALLBACK_MS);
+      session.unsubs.push(() => clearTimeout(timer));
     };
 
     session.openPage(0, null);
