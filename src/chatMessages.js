@@ -43,6 +43,9 @@ import { useMyFollows } from "./FollowsContext";
     hiddenAt: { [uid]: Timestamp } cuándo la eliminó cada uno de su lista
                                    (punto 90, ver deleteChatForMe)
 
+  Un mensaje que responde a otro lleva además replyTo (punto 115, ver
+  replyToFromMessage).
+
   La lista de conversaciones recientes (commit 3) lee solo estos
   documentos, sin abrir los mensajes. Las reglas no pueden comprobar que
   el resumen coincida con el mensaje: cada persona solo afecta su propia
@@ -86,6 +89,21 @@ export async function sendChatMessage(myUid, otherUid, message, messageId) {
 }
 
 const SUMMARY_TYPES = ["text", "audio", "image", "sticker", "gift", "shared_post", "moment_reply"];
+
+// Punto 115 (Responder): la cita que viaja dentro de la respuesta,
+// replyTo: { id, senderId, type, text }. Una copia corta del original, para
+// mostrarla sin leerlo; firestore.rules (citaValida) exige estos campos, un
+// tipo conocido y hasta LAST_TEXT_MAX caracteres. Se le pasa dentro de
+// "message" a sendChatMessage.
+export function replyToFromMessage(message) {
+  const type = message.imageUrl ? "image" : message.type || "text";
+  return {
+    id: message.id,
+    senderId: message.senderId,
+    type: SUMMARY_TYPES.includes(type) ? type : "text",
+    text: (typeof message.text === "string" ? message.text : "").slice(0, LAST_TEXT_MAX),
+  };
+}
 
 // Commit 2 (punto 84): completa el resumen de TUS conversaciones de antes
 // del commit 1, para que aparezcan en la lista de recientes (commit 3),

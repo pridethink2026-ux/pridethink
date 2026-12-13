@@ -545,6 +545,30 @@ code {
   }
 }
 
+/* Punto 115: al tocar una cita, el mensaje original se ilumina un momento
+   (Chat.jsx, scrollToMessage). Con "reducir movimiento" se ve igual, pero
+   sin desvanecerse de a poco. */
+.pt-reply-flash {
+  border-radius: 14px;
+  animation: pt-reply-flash 1.4s ease-out;
+}
+
+@keyframes pt-reply-flash {
+  0%,
+  35% {
+    background: var(--accent2-soft);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-reply-flash {
+    animation-timing-function: steps(1, end);
+  }
+}
+
 /* Stickers del chat (punto 88): borde blanco + sombra suave, para que las
    caricaturas de colores fijos se lean sobre cualquier tema. */
 .pt-sticker {

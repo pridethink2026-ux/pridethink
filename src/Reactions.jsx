@@ -189,7 +189,9 @@ const pickerStyles = {
   }),
 };
 
-export function ReactionPicker({ myReaction, onSelect, style }) {
+// children: botones extra al final de la fila (el chat suma "Responder",
+// punto 115). El muro no pasa ninguno.
+export function ReactionPicker({ myReaction, onSelect, style, children }) {
   const { t } = useLanguage();
   return (
     <div style={{ ...pickerStyles.wrapper, ...style }} onClick={(e) => e.stopPropagation()}>
@@ -204,6 +206,7 @@ export function ReactionPicker({ myReaction, onSelect, style }) {
           {r.emoji}
         </button>
       ))}
+      {children}
     </div>
   );
 }

@@ -28,6 +28,7 @@ import {
   canChatWithUser,
   markChatRead,
   deleteChatForMe,
+  replyToFromMessage,
   RECENT_CHATS_PAGE,
 } from "./chatMessages";
 import { useLanguage } from "./LanguageContext";
@@ -187,6 +188,17 @@ import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
   dibujar toda la conversación, solo lo que cambió. Las fotos usan
   PhotoFrame: lugar reservado mientras cargan, solo bajan las que están
   por verse y "Reintentar" si fallan (handleMediaResize evita saltos).
+
+  RESPONDER (punto 115): deslizar un mensaje hacia la derecha (táctil,
+  useSwipeToReply) o "Responder" al final del selector de reacciones
+  (mantener presionado o pasar el mouse) deja la cita en replyTarget: una
+  franja arriba del cuadro de escribir, con ✕. El próximo envío (texto,
+  sticker, foto o nota de voz) la lleva como replyTo { id, senderId, type,
+  text } (replyToFromMessage en chatMessages.js; citaValida en
+  firestore.rules). La respuesta muestra la cita (ReplyQuote) y al tocarla
+  se salta al original (handleJumpToMessage): si no está cargado, se piden
+  páginas anteriores (hasta JUMP_MAX_PAGES); si no aparece, "Mensaje no
+  disponible". Sin poder escribir (bloqueo o privado) no se ofrece.
 */
 
 const MAX_RECORD_SECONDS = 60;
@@ -806,6 +818,119 @@ const styles = {
     display: "flex",
     flexDirection: "column",
     overscrollBehavior: "contain",
+    // Punto 115: un mensaje deslizado para responder no abre scroll de costado.
+    overflowX: "hidden",
+  },
+  // Punto 115: fila de afuera de cada mensaje (deslizar para responder).
+  // pan-y: el navegador solo se encarga del scroll vertical; lo de costado
+  // queda para el gesto.
+  swipeOuter: {
+    position: "relative",
+    touchAction: "pan-y",
+  },
+  swipeReplyIcon: {
+    position: "absolute",
+    left: "2px",
+    top: "50%",
+    width: "30px",
+    height: "30px",
+    borderRadius: "50%",
+    background: "var(--surface-alt)",
+    color: "var(--accent2)",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    opacity: 0,
+    transform: "translateY(-50%) scale(0.6)",
+    pointerEvents: "none",
+  },
+  // Punto 115: la cita dentro de una respuesta. En tu burbuja (degradado)
+  // se oscurece un poco y usa el color de tu texto; en la de la otra
+  // persona, el fondo de la app y el acento. Fuera de burbuja (fotos,
+  // stickers, regalos), una cajita propia.
+  replyQuote: (mine, inBubble) => ({
+    display: "block",
+    width: inBubble ? "100%" : "auto",
+    maxWidth: inBubble ? "100%" : "240px",
+    marginLeft: !inBubble && mine ? "auto" : 0,
+    marginBottom: inBubble ? "6px" : "4px",
+    boxSizing: "border-box",
+    padding: "5px 10px",
+    border: "none",
+    borderLeft: `3px solid ${mine && inBubble ? "var(--on-primary)" : "var(--accent2)"}`,
+    borderRadius: "10px",
+    background: inBubble ? (mine ? "rgba(0, 0, 0, 0.14)" : "var(--surface)") : "var(--surface-alt)",
+    color: mine && inBubble ? "var(--on-primary)" : "var(--text)",
+    font: "inherit",
+    lineHeight: 1.3,
+    textAlign: "left",
+    cursor: "pointer",
+  }),
+  replyQuoteName: {
+    display: "block",
+    fontSize: "12px",
+    fontWeight: 700,
+  },
+  replyQuoteText: {
+    display: "-webkit-box",
+    WebkitLineClamp: 2,
+    WebkitBoxOrient: "vertical",
+    overflow: "hidden",
+    fontSize: "12.5px",
+    opacity: 0.85,
+    wordBreak: "break-word",
+    whiteSpace: "pre-wrap",
+  },
+  // "Responder" al final del selector de reacciones, separado por una línea.
+  pickerReplyBtn: {
+    background: "transparent",
+    border: "none",
+    borderLeft: "1px solid var(--border)",
+    borderRadius: 0,
+    marginLeft: "2px",
+    width: "38px",
+    height: "32px",
+    color: "var(--text)",
+    cursor: "pointer",
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: 0,
+    flexShrink: 0,
+  },
+  // Franja de arriba del cuadro de escribir: a qué mensaje respondes.
+  replyBar: {
+    display: "flex",
+    alignItems: "center",
+    gap: "10px",
+    padding: "8px 10px 8px 14px",
+    borderTop: "1px solid var(--border)",
+  },
+  replyBarIcon: {
+    color: "var(--accent2)",
+    display: "flex",
+    flexShrink: 0,
+  },
+  replyBarText: {
+    flex: 1,
+    minWidth: 0,
+    borderLeft: "3px solid var(--accent2)",
+    paddingLeft: "8px",
+    lineHeight: 1.3,
+  },
+  replyBarName: {
+    display: "block",
+    fontSize: "12px",
+    fontWeight: 700,
+    color: "var(--accent2)",
+  },
+  replyBarSnippet: {
+    display: "block",
+    fontSize: "13px",
+    color: "var(--text-muted)",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+    whiteSpace: "nowrap",
   },
   // Punto 104: columna (burbuja y, debajo, la hora), pegada a su lado.
   bubbleRow: (mine, marginTop = 12) => ({
@@ -1545,6 +1670,175 @@ function SendingVoiceNote({ id, duration, groupFirst = true }) {
 // Punto 114: React.memo. Las props son textos, números y el mismo objeto
 // "message" mientras el mensaje no cambie (useChatMessages lo reutiliza),
 // así que solo se vuelve a dibujar la burbuja que cambió.
+// ---------------------------------------------------------------------
+// Punto 115: responder a un mensaje
+// ---------------------------------------------------------------------
+// Flecha de "Responder" (deslizar, selector de reacciones y franja de
+// arriba del cuadro de escribir).
+function ReplyIcon({ size = 18 }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      <path d="M9 14 4 9l5-5" />
+      <path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11" />
+    </svg>
+  );
+}
+
+// Texto corto de una cita: el texto copiado o, si no tiene, qué era
+// (mismas etiquetas que la lista de conversaciones).
+const REPLY_TYPE_LABELS = {
+  audio: "chat.previewAudio",
+  image: "chat.previewPhoto",
+  sticker: "chat.previewSticker",
+  gift: "chat.previewGift",
+  shared_post: "chat.previewSharedPost",
+};
+
+function replySnippet(replyTo, t) {
+  const label = REPLY_TYPE_LABELS[replyTo.type] ? t(REPLY_TYPE_LABELS[replyTo.type]) : "";
+  if (replyTo.text) return label ? `${label} · ${replyTo.text}` : replyTo.text;
+  return label;
+}
+
+// Deslizar un mensaje hacia la derecha para responderlo (pantallas
+// táctiles). Mientras se arrastra se mueve la fila directamente (sin
+// estado de React: nada se vuelve a dibujar). Si el gesto empieza vertical,
+// es scroll y no se mueve nada. Al pasar SWIPE_REPLY_TRIGGER_PX vibra (en
+// Android) y, al soltar, responde. Con onTrigger null no hace nada.
+const SWIPE_REPLY_START_PX = 10;
+const SWIPE_REPLY_TRIGGER_PX = 56;
+const SWIPE_REPLY_MAX_PX = 80;
+
+function useSwipeToReply(onTrigger) {
+  const rowRef = useRef(null);
+  const iconRef = useRef(null);
+  const gestureRef = useRef(null); // { x, y, mode: null | "swipe" | "scroll", armed }
+  const triggerRef = useRef(onTrigger);
+  useEffect(() => {
+    triggerRef.current = onTrigger;
+  });
+
+  const paint = (offset, animate) => {
+    const row = rowRef.current;
+    const icon = iconRef.current;
+    if (row) {
+      row.style.transition = animate ? "transform 0.18s ease" : "none";
+      row.style.transform = offset ? `translateX(${offset}px)` : "";
+    }
+    if (icon) {
+      const progress = Math.min(1, offset / SWIPE_REPLY_TRIGGER_PX);
+      icon.style.transition = animate ? "opacity 0.18s ease, transform 0.18s ease" : "none";
+      icon.style.opacity = String(progress);
+      icon.style.transform = `translateY(-50%) scale(${0.6 + 0.4 * progress})`;
+    }
+  };
+
+  if (!onTrigger) return { swipeProps: null, rowRef, iconRef };
+
+  const finish = (e) => {
+    const g = gestureRef.current;
+    gestureRef.current = null;
+    if (!g || g.mode !== "swipe") return;
+    paint(0, true);
+    if (g.armed && e.type === "touchend" && triggerRef.current) triggerRef.current();
+  };
+
+  const swipeProps = {
+    onTouchStart: (e) => {
+      // Arrastrar la barra de una nota de voz (o un campo) no es responder.
+      const fromControl = e.target.closest && e.target.closest('[role="slider"], input, textarea');
+      if (e.touches.length !== 1 || fromControl) {
+        gestureRef.current = null;
+        return;
+      }
+      gestureRef.current = { x: e.touches[0].clientX, y: e.touches[0].clientY, mode: null, armed: false };
+    },
+    onTouchMove: (e) => {
+      const g = gestureRef.current;
+      if (!g || g.mode === "scroll") return;
+      const dx = e.touches[0].clientX - g.x;
+      const dy = e.touches[0].clientY - g.y;
+      if (g.mode === null) {
+        if (Math.abs(dx) < SWIPE_REPLY_START_PX && Math.abs(dy) < SWIPE_REPLY_START_PX) return;
+        g.mode = dx > 0 && Math.abs(dx) > Math.abs(dy) * 1.2 ? "swipe" : "scroll";
+        if (g.mode === "scroll") return;
+      }
+      // Hasta el punto de responder sigue al dedo; después, con resistencia.
+      const raw = Math.max(0, dx - SWIPE_REPLY_START_PX);
+      const offset = Math.min(
+        SWIPE_REPLY_MAX_PX,
+        raw <= SWIPE_REPLY_TRIGGER_PX ? raw : SWIPE_REPLY_TRIGGER_PX + (raw - SWIPE_REPLY_TRIGGER_PX) * 0.35
+      );
+      const armed = offset >= SWIPE_REPLY_TRIGGER_PX;
+      if (armed && !g.armed) vibrateShort();
+      g.armed = armed;
+      paint(offset, false);
+    },
+    onTouchEnd: finish,
+    onTouchCancel: finish,
+  };
+  return { swipeProps, rowRef, iconRef };
+}
+
+// La cita dentro de una respuesta. Dentro de la burbuja (texto, nota de
+// voz, post compartido) o, en fotos, stickers y regalos (sin burbuja),
+// como una cajita propia arriba. Tocarla lleva al mensaje original.
+function ReplyQuote({ replyTo, mine, inBubble, authorName, onJump, consumeLongPress }) {
+  const { t } = useLanguage();
+  return (
+    <button
+      type="button"
+      style={styles.replyQuote(mine, inBubble)}
+      onClick={(e) => {
+        e.stopPropagation();
+        if (consumeLongPress()) return;
+        if (onJump) onJump(replyTo.id);
+      }}
+      title={t("chat.replyGoToOriginal")}
+    >
+      <span style={styles.replyQuoteName}>{authorName}</span>
+      <span style={styles.replyQuoteText}>{replySnippet(replyTo, t)}</span>
+    </button>
+  );
+}
+
+// Punto 115: busca la burbuja de un mensaje en la lista (data-msg-id).
+// Se recorre en vez de armar un selector, porque el id de una cita lo
+// escribe la otra persona.
+function findMessageElement(area, id) {
+  const nodes = area.querySelectorAll("[data-msg-id]");
+  for (let i = nodes.length - 1; i >= 0; i -= 1) {
+    if (nodes[i].getAttribute("data-msg-id") === id) return nodes[i];
+  }
+  return null;
+}
+
+// Lleva la lista hasta ese mensaje (centrado) y lo ilumina un momento
+// (.pt-reply-flash en index.css). La clase se pone a mano: React no maneja
+// el className de esa fila.
+function scrollToMessage(area, el) {
+  const areaRect = area.getBoundingClientRect();
+  const rect = el.getBoundingClientRect();
+  area.scrollTo({
+    top: area.scrollTop + (rect.top - areaRect.top) - (area.clientHeight - rect.height) / 2,
+    behavior: "smooth",
+  });
+  el.classList.remove("pt-reply-flash");
+  void el.offsetWidth; // reinicia la animación si ya estaba
+  el.classList.add("pt-reply-flash");
+  window.setTimeout(() => el.classList.remove("pt-reply-flash"), 1600);
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   mine,
@@ -1553,14 +1847,36 @@ const MessageBubble = React.memo(function MessageBubble({
   onOpenPost,
   onOpenProduct,
   senderName,
+  contactName,
   groupFirst = true,
   groupLast = true,
   marginTop = 12,
   timeLabel = null,
   touch = false,
   onMediaResize,
+  onReply = null,
+  onJumpToMessage = null,
 }) {
-  const { open, setOpen, containerRef, triggerProps } = useReactionPicker();
+  const { t } = useLanguage();
+  const { open, setOpen, containerRef, triggerProps, consumeLongPress } = useReactionPicker();
+  const { swipeProps, rowRef, iconRef } = useSwipeToReply(onReply ? () => onReply(message) : null);
+  const replyTo = message.replyTo || null;
+  const quoteAuthor = replyTo
+    ? replyTo.senderId === currentUid
+      ? t("chat.you")
+      : contactName || t("chat.defaultName")
+    : null;
+  const renderQuote = (inBubble) =>
+    replyTo ? (
+      <ReplyQuote
+        replyTo={replyTo}
+        mine={mine}
+        inBubble={inBubble}
+        authorName={quoteAuthor}
+        onJump={onJumpToMessage}
+        consumeLongPress={consumeLongPress}
+      />
+    ) : null;
   const corners = bubbleCorners(mine, groupFirst, groupLast);
   const bubbleStyle = { ...styles.bubble(mine), ...corners, ...(touch ? { fontSize: "15px" } : null) };
   const myReaction = (message.reactions || {})[currentUid] || null;
@@ -1582,7 +1898,16 @@ const MessageBubble = React.memo(function MessageBubble({
   };
 
   return (
-    <div style={styles.bubbleRow(mine, marginTop)}>
+    // Punto 115: la fila de afuera recibe el gesto de deslizar y guarda el
+    // id (para saltar a este mensaje desde una cita); la de adentro es la
+    // que se mueve, sobre la flecha que queda a la izquierda.
+    <div data-msg-id={message.id} style={styles.swipeOuter} {...swipeProps}>
+      {onReply && touch && (
+        <span ref={iconRef} style={styles.swipeReplyIcon} aria-hidden="true">
+          <ReplyIcon size={16} />
+        </span>
+      )}
+    <div ref={rowRef} style={styles.bubbleRow(mine, marginTop)}>
       <div
         ref={containerRef}
         style={
@@ -1590,6 +1915,8 @@ const MessageBubble = React.memo(function MessageBubble({
         }
         {...triggerProps}
       >
+        {/* Fotos, stickers y regalos no tienen burbuja: la cita va arriba. */}
+        {(message.imageUrl || message.type === "sticker" || message.type === "gift") && renderQuote(false)}
         {message.imageUrl ? (
           <div style={styles.imageBubble}>
             <PhotoFrame
@@ -1617,6 +1944,7 @@ const MessageBubble = React.memo(function MessageBubble({
           />
         ) : (
           <div style={bubbleStyle}>
+            {renderQuote(true)}
             {message.type === "audio" ? (
               <AudioMessage
                 id={message.id}
@@ -1654,7 +1982,22 @@ const MessageBubble = React.memo(function MessageBubble({
               bottom: "100%",
               [mine ? "right" : "left"]: 0,
             }}
-          />
+          >
+            {onReply && (
+              <button
+                type="button"
+                style={styles.pickerReplyBtn}
+                onClick={() => {
+                  setOpen(false);
+                  onReply(message);
+                }}
+                title={t("chat.reply")}
+                aria-label={t("chat.reply")}
+              >
+                <ReplyIcon />
+              </button>
+            )}
+          </ReactionPicker>
         )}
       </div>
       {timeLabel && <span style={styles.messageTime}>{timeLabel}</span>}
@@ -1665,6 +2008,7 @@ const MessageBubble = React.memo(function MessageBubble({
           onClose={() => setImageViewerOpen(false)}
         />
       )}
+    </div>
     </div>
   );
 });
@@ -2262,6 +2606,10 @@ function ComposerTextarea({ inputRef, touch, value, onChange, onKeyDown, placeho
 
 // Cuántos mensajes trae la primera página y cada página más vieja.
 const MESSAGES_PAGE = 30;
+// Punto 115: para llegar al original de una cita se piden como mucho
+// JUMP_MAX_PAGES páginas anteriores (300 mensajes) y durante JUMP_MAX_MS.
+const JUMP_MAX_PAGES = 10;
+const JUMP_MAX_MS = 10000;
 // A qué distancia del borde de arriba (px) se pide la página anterior.
 const LOAD_OLDER_MARGIN_PX = 400;
 // Copia en memoria de lo último que viste en cada conversación (solo
@@ -2488,6 +2836,8 @@ const MessageList = React.memo(function MessageList({
   touch,
   loadingOlder,
   onMediaResize,
+  onReply,
+  onJumpToMessage,
 }) {
   const { t, language } = useLanguage();
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
@@ -2523,12 +2873,15 @@ const MessageList = React.memo(function MessageList({
               onOpenPost={onOpenPost}
               onOpenProduct={onOpenProduct}
               senderName={mine ? myName : contactName}
+              contactName={contactName}
               groupFirst={groupFirst}
               groupLast={groupLast}
               marginTop={newDay ? 6 : groupFirst ? 12 : 2}
               timeLabel={groupLast ? formatMessageTime(ms, language) : null}
               touch={touch}
               onMediaResize={onMediaResize}
+              onReply={onReply}
+              onJumpToMessage={onJumpToMessage}
             />
           </React.Fragment>
         );
@@ -2583,9 +2936,20 @@ export default function Chat({
   const [stickerPickerTab, setStickerPickerTab] = useState(DEFAULT_PICKER_TAB);
   const [stickerPickerCategory, setStickerPickerCategory] = useState(DEFAULT_EMOJI_CATEGORY);
   const activeContactUid = activeContact ? activeContact.uid : null;
+  // Punto 115: el mensaje al que vas a responder (la cita, replyTo de
+  // chatMessages.js), o null. Se pierde al cambiar de conversación.
+  const [replyTarget, setReplyTarget] = useState(null);
+  // Saltar al original de una cita que todavía no está cargada: { id,
+  // pages, until } mientras se piden páginas anteriores (ver más abajo).
+  const jumpRef = useRef(null);
+  const [jumpTick, setJumpTick] = useState(0);
+  const [jumpNotice, setJumpNotice] = useState(false);
   useEffect(() => {
     setStickerPickerTab(DEFAULT_PICKER_TAB);
     setStickerPickerCategory(DEFAULT_EMOJI_CATEGORY);
+    setReplyTarget(null);
+    jumpRef.current = null;
+    setJumpNotice(false);
   }, [activeContactUid]);
   const messagesAreaRef = useRef(null);
   // ¿La lista estaba al final? Si sí, sigue al final cuando se achica.
@@ -2996,6 +3360,62 @@ export default function Chat({
     loadOlderIfNearTop();
   };
 
+  // Punto 115: responder (deslizar o "Responder" en el selector). Siempre
+  // la misma función (MessageList y MessageBubble están en memo). El cuadro
+  // de escribir toma el foco para escribir la respuesta ya.
+  const handleReply = useCallback((message) => {
+    setReplyTarget(replyToFromMessage(message));
+    requestAnimationFrame(() => {
+      if (textInputRef.current) textInputRef.current.focus();
+    });
+  }, []);
+  // Sin poder escribir (bloqueo, privado) no se ofrece responder.
+  const replyHandler = activeWriteState === "ok" ? handleReply : null;
+
+  // Punto 115: tocar una cita lleva al mensaje original. Si todavía no está
+  // cargado (el chat trae de a MESSAGES_PAGE), el efecto de abajo pide
+  // páginas anteriores hasta encontrarlo, con tope; si no aparece (la
+  // conversación se eliminó o se limpió), avisa "Mensaje no disponible".
+  const handleJumpToMessage = useCallback((id) => {
+    const area = messagesAreaRef.current;
+    const el = area && findMessageElement(area, id);
+    if (el) {
+      jumpRef.current = null;
+      followingRef.current = false;
+      scrollToMessage(area, el);
+      return;
+    }
+    jumpRef.current = { id, pages: 0, until: Date.now() + JUMP_MAX_MS };
+    setJumpTick((n) => n + 1);
+  }, []);
+
+  useEffect(() => {
+    const jump = jumpRef.current;
+    const area = messagesAreaRef.current;
+    if (!jump || !area) return;
+    const el = findMessageElement(area, jump.id);
+    if (el) {
+      jumpRef.current = null;
+      followingRef.current = false;
+      scrollToMessage(area, el);
+      return;
+    }
+    if (!liveReady || live.loadingMore) return;
+    if (hasOlder && jump.pages < JUMP_MAX_PAGES && Date.now() < jump.until) {
+      jump.pages += 1;
+      loadOlder();
+      return;
+    }
+    jumpRef.current = null;
+    setJumpNotice(true);
+  }, [jumpTick, messages, liveReady, hasOlder, live.loadingMore, loadOlder]);
+
+  useEffect(() => {
+    if (!jumpNotice) return undefined;
+    const id = setTimeout(() => setJumpNotice(false), 2500);
+    return () => clearTimeout(id);
+  }, [jumpNotice]);
+
   // Cierra el panel de stickers al tocar/clickear afuera, mismo patrón que
   // el resto de los paneles desplegables de la app (menú de temas, notificaciones).
   useEffect(() => {
@@ -3121,7 +3541,10 @@ export default function Chat({
     const chatId = getChatId(currentUid, activeContact.uid);
     const id = doc(collection(db, "chats", chatId, "messages")).id;
     setSendingVoiceNotes((list) => [...list, { id, chatId, duration }]);
-    return { id, otherUid: activeContact.uid, duration };
+    // La cita (punto 115) se fija al tocar enviar, como el destinatario.
+    const replyTo = replyTarget;
+    setReplyTarget(null);
+    return { id, otherUid: activeContact.uid, duration, replyTo };
   };
 
   const resetRecorderUi = () => {
@@ -3172,7 +3595,7 @@ export default function Chat({
   // Corre por detrás: la nota ya se ve con "Enviando…". En cuanto se
   // escribe, Firestore la muestra en el chat sin esperar al servidor y la
   // provisoria se oculta (mismo id); se quita del todo al terminar.
-  const uploadAudioMessage = async (blob, { id, otherUid, duration }) => {
+  const uploadAudioMessage = async (blob, { id, otherUid, duration, replyTo }) => {
     const removeSending = () => setSendingVoiceNotes((list) => list.filter((n) => n.id !== id));
     if (!currentUid) {
       removeSending();
@@ -3192,6 +3615,7 @@ export default function Chat({
           type: "audio",
           audioData: dataUrl,
           audioDuration: duration,
+          ...(replyTo ? { replyTo } : null),
         },
         id
       );
@@ -3264,10 +3688,17 @@ export default function Chat({
       await uploadBytes(fileRef, pendingImage.blob, { contentType: "image/jpeg" });
       const imageUrl = await getDownloadURL(fileRef);
 
-      await sendChatMessage(currentUid, activeContact.uid, { type: "image", imageUrl }, messageId);
+      // La cita (punto 115) se queda a la vista hasta que la foto salió.
+      await sendChatMessage(
+        currentUid,
+        activeContact.uid,
+        { type: "image", imageUrl, ...(replyTarget ? { replyTo: replyTarget } : null) },
+        messageId
+      );
 
       URL.revokeObjectURL(pendingImage.previewUrl);
       setPendingImage(null);
+      setReplyTarget(null);
     } catch (err) {
       alert(t("image.errorUpload"));
     } finally {
@@ -3283,19 +3714,26 @@ export default function Chat({
     // abierto), para poder seguir escribiendo mientras esto se envía y sin
     // que un doble toque mande el mensaje dos veces.
     const sentText = text;
+    const reply = replyTarget;
     lastTextSendAtRef.current = Date.now();
     setText("");
+    setReplyTarget(null);
     if (textInputRef.current) textInputRef.current.focus();
 
     // Mensaje y resumen de la conversación juntos (chatMessages.js, punto 84).
     // Si las reglas lo rechazan (bloqueo o privacidad, commit 5), se avisa
-    // y el texto vuelve al campo, salvo que ya estés escribiendo otra cosa.
+    // y el texto vuelve al campo, salvo que ya estés escribiendo otra cosa
+    // (y la cita, punto 115, salvo que ya hayas elegido otra).
     try {
-      await sendChatMessage(currentUid, activeContact.uid, { text: sentText.trim() });
+      await sendChatMessage(currentUid, activeContact.uid, {
+        text: sentText.trim(),
+        ...(reply ? { replyTo: reply } : null),
+      });
     } catch (err) {
       console.error("chat: no se pudo enviar el mensaje", err.code);
       setSendError(true);
       setText((current) => (current.trim() ? current : sentText));
+      if (reply) setReplyTarget((current) => current || reply);
       return;
     }
     setSendError(false);
@@ -3335,12 +3773,19 @@ export default function Chat({
   const handleSendSticker = async (stickerId) => {
     setStickerPanelOpen(false);
     if (!activeContact || !currentUid) return;
+    const reply = replyTarget;
+    setReplyTarget(null);
 
     try {
-      await sendChatMessage(currentUid, activeContact.uid, { type: "sticker", stickerId });
+      await sendChatMessage(currentUid, activeContact.uid, {
+        type: "sticker",
+        stickerId,
+        ...(reply ? { replyTo: reply } : null),
+      });
     } catch (err) {
       console.error("chat: no se pudo enviar el sticker", err.code);
       setSendError(true);
+      if (reply) setReplyTarget((current) => current || reply);
       return;
     }
     setSendError(false);
@@ -3644,13 +4089,48 @@ export default function Chat({
                       touch={touch}
                       loadingOlder={live.loadingMore}
                       onMediaResize={handleMediaResize}
+                      onReply={replyHandler}
+                      onJumpToMessage={handleJumpToMessage}
                     />
                   )}
                 </div>
+                {jumpNotice && (
+                  <p style={styles.composerNote} role="status">
+                    {t("chat.replyUnavailable")}
+                  </p>
+                )}
                 {sendError && activeWriteState === "ok" && (
                   <p style={styles.composerNote} role="alert">
                     {t("chat.sendError")}
                   </p>
+                )}
+                {/* Punto 115: a qué mensaje vas a responder, con ✕ para
+                    cancelar. Vale para texto, sticker, foto y nota de voz. */}
+                {replyTarget && activeWriteState === "ok" && (
+                  <div style={styles.replyBar}>
+                    <span style={styles.replyBarIcon}>
+                      <ReplyIcon />
+                    </span>
+                    <span style={styles.replyBarText}>
+                      <span style={styles.replyBarName}>
+                        {replyTarget.senderId === currentUid
+                          ? t("chat.replyingToYourself")
+                          : t("chat.replyingTo", { name: activeContact.displayName || t("chat.defaultName") })}
+                      </span>
+                      <span style={styles.replyBarSnippet}>{replySnippet(replyTarget, t)}</span>
+                    </span>
+                    <button
+                      type="button"
+                      style={styles.recordCancelBtn}
+                      // Que tocar la ✕ no cierre el teclado.
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setReplyTarget(null)}
+                      title={t("chat.replyCancel")}
+                      aria-label={t("chat.replyCancel")}
+                    >
+                      ✕
+                    </button>
+                  </div>
                 )}
                 {/* Con una nota de voz en curso se deja su fila (para poder
                     cancelarla y apagar el micrófono). */}
