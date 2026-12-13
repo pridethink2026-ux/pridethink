@@ -569,18 +569,6 @@ code {
   }
 }
 
-/* Punto 115: anillo de Leído mientras el mensaje se envía (Chat.jsx,
-   ReadRing). Con "reducir movimiento" queda quieto. */
-.pt-ring-sending {
-  animation: pt-spin 1.1s linear infinite;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .pt-ring-sending {
-    animation: none;
-  }
-}
-
 /* Punto 115: "escribiendo" (Chat.jsx, TypingBubble). La burbuja entra
    suave; cada puntito sube y baja (uno detrás del otro) y va cambiando por
    los colores del arcoíris, cada uno en un tono distinto. Con "reducir

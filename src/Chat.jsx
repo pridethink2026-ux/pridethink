@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
+import React, { useCallback, useEffect, useId, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { auth, db } from "./firebase";
 import { useUserProfile } from "./AllUsersContext";
 import { storage } from "./firebaseStorage";
@@ -205,11 +205,12 @@ import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
   páginas anteriores (hasta JUMP_MAX_PAGES); si no aparece, "Mensaje no
   disponible". Sin poder escribir (bloqueo o privado) no se ofrece.
 
-  LEÍDO (punto 115, opción A): junto a la hora de tus mensajes, un anillo
-  (ReadRing): girando mientras se envía (_pending, de hasPendingWrites),
-  vacío cuando llegó al servidor y relleno de arcoíris cuando la otra
-  persona lo leyó (su seenAt en el resumen del chat, que ya se escucha:
-  sin lecturas extra). Al abrir la conversación, la misma escritura de
+  LEÍDO (punto 115, opción A): junto a la hora de tus mensajes, palomitas
+  chicas (ReadTicks): una gris clara semitransparente mientras se envía
+  (_pending, de hasPendingWrites), una gris cuando llegó al servidor y dos
+  arcoíris cuando la otra persona lo leyó (su seenAt en el resumen del
+  chat, que ya se escucha: sin lecturas extra). Con las confirmaciones
+  apagadas no se muestra ninguna. Al abrir la conversación, la misma escritura de
   lastReadAt lleva tu seenAt si tienes las confirmaciones encendidas
   (useReadReceiptsEnabled, ajuste en AuthProfile.jsx). Apagadas: no se
   escribe, se borra la tuya y tampoco ves las de los demás.
@@ -227,9 +228,6 @@ const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
 const MAX_AUDIO_BASE64_LENGTH = 900000; // margen de seguridad bajo el límite de 1MB por documento de Firestore
 // Punto 115: rayita de las citas (Responder), arcoíris suave de arriba abajo.
 const PRIDE_STRIPE = "linear-gradient(180deg, #ff4d6d, #ff9f1c, #ffd60a, #2ec4b6, #4d7cff, #b14dff)";
-// Punto 115: relleno del anillo de Leído, los mismos colores en círculo.
-const PRIDE_RING = "conic-gradient(#ff4d6d, #ff9f1c, #ffd60a, #2ec4b6, #4d7cff, #b14dff, #ff4d6d)";
-
 function formatDuration(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds || 0));
   const m = Math.floor(s / 60);
@@ -1008,7 +1006,7 @@ const styles = {
   bubbleWrapperReacted: { marginBottom: "10px" },
   // Punto 104: la hora, chica y tenue, debajo del último mensaje del grupo.
   messageTime: {
-    // inline-flex: la hora y, en tus mensajes, el anillo de Leído (punto 115).
+    // inline-flex: la hora y, en tus mensajes, las palomitas de Leído (punto 115).
     display: "inline-flex",
     alignItems: "center",
     gap: "4px",
@@ -1029,33 +1027,6 @@ const styles = {
     borderBottomLeftRadius: "6px",
     background: "var(--surface-alt)",
   },
-  // Punto 115: anillo de Leído (ReadRing). Enviando: le falta un pedazo y
-  // gira (.pt-ring-sending en index.css). Enviado: vacío. Leído: el relleno
-  // arcoíris crece desde el centro.
-  readRing: (status) => ({
-    position: "relative",
-    display: "inline-block",
-    width: "10px",
-    height: "10px",
-    boxSizing: "border-box",
-    borderRadius: "50%",
-    border: `1.5px solid ${status === "read" ? "var(--accent2)" : "var(--text-muted)"}`,
-    borderTopColor: status === "sending" ? "transparent" : undefined,
-    opacity: status === "sending" ? 0.7 : 1,
-    flexShrink: 0,
-    transition: "border-color 0.3s ease",
-  }),
-  readRingFill: (read) => ({
-    position: "absolute",
-    top: "1px",
-    right: "1px",
-    bottom: "1px",
-    left: "1px",
-    borderRadius: "50%",
-    background: PRIDE_RING,
-    transform: read ? "scale(1)" : "scale(0)",
-    transition: "transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1)",
-  }),
   // Punto 104: "Hoy", "Ayer" o la fecha, centrado entre los mensajes.
   daySeparator: {
     display: "flex",
@@ -1950,22 +1921,47 @@ function scrollToMessage(area, el) {
 // ---------------------------------------------------------------------
 // Punto 115: Leído
 // ---------------------------------------------------------------------
-// Anillo chico junto a la hora de tus mensajes: girando mientras se envía,
-// vacío al llegar al servidor y relleno de arcoíris cuando la otra persona
-// lo leyó (el relleno crece desde el centro). Diseño propio, sin palomitas.
-function ReadRing({ status }) {
+// Palomitas chicas junto a la hora de tus mensajes, del alto del texto de
+// la hora (pedido de Rorby, 2026-12-13, en lugar del anillo): una gris
+// clara semitransparente mientras se envía, una gris al llegar al servidor
+// y dos con degradado arcoíris cuando la otra persona lo leyó. Con las
+// confirmaciones apagadas no se muestra ninguna (ver MessageList).
+const TICK_ONE = "M1.5 5.2 4.3 8 10 1.8";
+const TICK_TWO = "M6.2 7.4 6.8 8 12.5 1.8";
+const PRIDE_TICK_STOPS = ["#ff4d6d", "#ff9f1c", "#ffd60a", "#2ec4b6", "#4d7cff", "#b14dff"];
+
+function ReadTicks({ status }) {
   const { t } = useLanguage();
-  const label = t(status === "read" ? "chat.statusRead" : status === "sending" ? "chat.statusSending" : "chat.statusSent");
+  // Id propio del degradado en cada mensaje (useId), solo con letras y
+  // números: algunos navegadores no aceptan otros signos en url(#...).
+  const gradientId = "pt-tick-" + useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const read = status === "read";
+  const label = t(read ? "chat.statusRead" : status === "sending" ? "chat.statusSending" : "chat.statusSent");
+  const stroke = read ? `url(#${gradientId})` : "var(--text-muted)";
   return (
-    <span
+    <svg
+      width={read ? 14 : 11}
+      height="10"
+      viewBox={read ? "0 0 14 10" : "0 0 11 10"}
       role="img"
       aria-label={label}
-      title={label}
-      className={status === "sending" ? "pt-ring-sending" : undefined}
-      style={styles.readRing(status)}
+      style={{ flexShrink: 0, opacity: status === "sending" ? 0.4 : 1 }}
     >
-      <span style={styles.readRingFill(status === "read")} />
-    </span>
+      <title>{label}</title>
+      {read && (
+        <defs>
+          <linearGradient id={gradientId} gradientUnits="userSpaceOnUse" x1="1" y1="0" x2="13" y2="0">
+            {PRIDE_TICK_STOPS.map((color, i) => (
+              <stop key={color} offset={i / (PRIDE_TICK_STOPS.length - 1)} stopColor={color} />
+            ))}
+          </linearGradient>
+        </defs>
+      )}
+      <g fill="none" stroke={stroke} strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d={TICK_ONE} />
+        {read && <path d={TICK_TWO} />}
+      </g>
+    </svg>
   );
 }
 
@@ -2161,7 +2157,7 @@ const MessageBubble = React.memo(function MessageBubble({
       {timeLabel && (
         <span style={styles.messageTime}>
           {timeLabel}
-          {status && <ReadRing status={status} />}
+          {status && <ReadTicks status={status} />}
         </span>
       )}
       {imageViewerOpen && (
@@ -3017,6 +3013,7 @@ const MessageList = React.memo(function MessageList({
   onReply,
   onJumpToMessage,
   readUpToMs = 0,
+  showStatus = false,
 }) {
   const { t, language } = useLanguage();
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
@@ -3038,10 +3035,17 @@ const MessageList = React.memo(function MessageList({
         const groupLast = !sameGroup(m, next);
         const mine = m.senderId === currentUid;
         // Punto 115: Leído, solo en tus mensajes con hora (último del
-        // grupo). Cada burbuja recibe solo su estado: cuando la otra persona
-        // lee, se redibujan solo las que cambian.
+        // grupo) y solo con las confirmaciones encendidas (showStatus).
+        // Cada burbuja recibe solo su estado: cuando la otra persona lee,
+        // se redibujan solo las que cambian.
         const status =
-          mine && groupLast ? (m._pending ? "sending" : readUpToMs && ms <= readUpToMs ? "read" : "sent") : null;
+          showStatus && mine && groupLast
+            ? m._pending
+              ? "sending"
+              : readUpToMs && ms <= readUpToMs
+              ? "read"
+              : "sent"
+            : null;
         return (
           <React.Fragment key={m.id}>
             {newDay && (
@@ -4321,6 +4325,7 @@ export default function Chat({
                       onReply={replyHandler}
                       onJumpToMessage={handleJumpToMessage}
                       readUpToMs={otherSeenMs}
+                      showStatus={readReceipts === true}
                     />
                   )}
                   {/* Fuera de MessageList (en memo): que aparezca o se vaya
