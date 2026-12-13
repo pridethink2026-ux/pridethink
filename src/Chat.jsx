@@ -32,6 +32,8 @@ import {
   needsSeenMark,
   clearSeenMark,
   useReadReceiptsEnabled,
+  useTypingSignal,
+  useIsTyping,
   RECENT_CHATS_PAGE,
 } from "./chatMessages";
 import { useLanguage } from "./LanguageContext";
@@ -211,6 +213,13 @@ import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
   lastReadAt lleva tu seenAt si tienes las confirmaciones encendidas
   (useReadReceiptsEnabled, ajuste en AuthProfile.jsx). Apagadas: no se
   escribe, se borra la tuya y tampoco ves las de los demás.
+
+  ESCRIBIENDO (punto 115): mientras escribes se avisa como máximo cada 4 s
+  (useTypingSignal); la otra persona ve una burbujita con tres puntitos
+  arcoíris (TypingBubble) al final de la conversación, que se va sola a
+  los 7 s de la última señal (useIsTyping): si la app se cierra de golpe,
+  no queda pegada. Solo con la conversación abierta, visible y en la que
+  se puede escribir.
 */
 
 const MAX_RECORD_SECONDS = 60;
@@ -1008,6 +1017,17 @@ const styles = {
     color: "var(--text-muted)",
     margin: "3px 6px 0",
     fontVariantNumeric: "tabular-nums",
+  },
+  // Punto 115: burbuja de "escribiendo" (TypingBubble), chica y con la
+  // forma y el fondo de las burbujas de la otra persona.
+  typingBubble: {
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
+    padding: "11px 13px",
+    borderRadius: "18px",
+    borderBottomLeftRadius: "6px",
+    background: "var(--surface-alt)",
   },
   // Punto 115: anillo de Leído (ReadRing). Enviando: le falta un pedazo y
   // gira (.pt-ring-sending en index.css). Enviado: vacío. Leído: el relleno
@@ -1946,6 +1966,26 @@ function ReadRing({ status }) {
     >
       <span style={styles.readRingFill(status === "read")} />
     </span>
+  );
+}
+
+// ---------------------------------------------------------------------
+// Punto 115: Escribiendo…
+// ---------------------------------------------------------------------
+// Burbuja chica, del lado de la otra persona y donde aparecería su próximo
+// mensaje, con tres puntitos que suben y bajan y cambian suavemente por los
+// colores del arcoíris (.pt-typing-* en index.css). Sin texto a la vista:
+// el nombre va solo para lectores de pantalla.
+function TypingBubble({ name }) {
+  const { t } = useLanguage();
+  return (
+    <div style={styles.bubbleRow(false, 10)} role="status" aria-label={t("chat.typingLabel", { name })}>
+      <div className="pt-typing-bubble" style={styles.typingBubble}>
+        <span className="pt-typing-dot" />
+        <span className="pt-typing-dot" />
+        <span className="pt-typing-dot" />
+      </div>
+    </div>
   );
 }
 
@@ -3297,6 +3337,14 @@ export default function Chat({
     ? "ok"
     : "unavailable";
 
+  // Punto 115 (Escribiendo…): avisas mientras escribes y ves los puntitos
+  // de la otra persona, solo con la conversación abierta y visible y si se
+  // puede escribir en ella (con un bloqueo, ni se escribe ni se escucha).
+  // Ver useTypingSignal/useIsTyping en chatMessages.js.
+  const typingEnabled = !!activeChatId && pageVisible && activeWriteState === "ok";
+  const typingSignal = useTypingSignal(currentUid, activeChatId, typingEnabled);
+  const otherTyping = useIsTyping(activeChatId, activeContact?.uid, typingEnabled);
+
   // Error al enviar texto o sticker (por ejemplo, un bloqueo que todavía
   // no llegó a esta pestaña). Se borra al cambiar de conversación.
   const [sendError, setSendError] = useState(false);
@@ -3472,6 +3520,13 @@ export default function Chat({
     area.scrollTo({ top: area.scrollHeight, behavior: "smooth" });
   }, [activeChatId, lastKey, lastMessage, currentUid, visibleSendingCount]);
 
+  // Punto 115: si estabas al final, los puntitos de "escribiendo" se ven
+  // (y al irse no queda un hueco).
+  useLayoutEffect(() => {
+    const area = messagesAreaRef.current;
+    if (area && stuckToEndRef.current) area.scrollTop = area.scrollHeight;
+  }, [otherTyping]);
+
   // Una foto, un sticker o un post compartido que termina de cargar hace
   // crecer la lista: si estabas al final, sigues al final.
   const handleMessagesMediaLoad = () => {
@@ -3637,6 +3692,7 @@ export default function Chat({
     // micrófono tarde en abrir (en iPhone puede tardar). El contador corre
     // recién cuando de verdad graba.
     const attempt = ++recordAttemptRef.current;
+    typingSignal.stop();
     secondsRef.current = 0;
     setRecordSeconds(0);
     setRecordingState("starting");
@@ -3889,6 +3945,7 @@ export default function Chat({
     lastTextSendAtRef.current = Date.now();
     setText("");
     setReplyTarget(null);
+    typingSignal.stop();
     if (textInputRef.current) textInputRef.current.focus();
 
     // Mensaje y resumen de la conversación juntos (chatMessages.js, punto 84).
@@ -3929,6 +3986,7 @@ export default function Chat({
     const end = input && input.selectionEnd != null ? input.selectionEnd : text.length;
     const next = text.slice(0, start) + emoji + text.slice(end);
     setText(next);
+    typingSignal.onType(true);
     const caret = start + emoji.length;
     requestAnimationFrame(() => {
       if (!input) return;
@@ -4265,6 +4323,11 @@ export default function Chat({
                       readUpToMs={otherSeenMs}
                     />
                   )}
+                  {/* Fuera de MessageList (en memo): que aparezca o se vaya
+                      no vuelve a recorrer la conversación. */}
+                  {otherTyping && !messagesLoading && (
+                    <TypingBubble name={activeContact.displayName || t("chat.defaultName")} />
+                  )}
                 </div>
                 {jumpNotice && (
                   <p style={styles.composerNote} role="status">
@@ -4377,7 +4440,10 @@ export default function Chat({
                         touch={touch}
                         placeholder={t("chat.messagePlaceholder")}
                         value={text}
-                        onChange={(e) => setText(e.target.value)}
+                        onChange={(e) => {
+                          setText(e.target.value);
+                          typingSignal.onType(!!e.target.value.trim());
+                        }}
                         onKeyDown={handleComposerKeyDown}
                       />
                       <input

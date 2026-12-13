@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   collection,
   doc,
@@ -377,6 +377,138 @@ export async function clearAllMySeenMarks(myUid) {
   for (const chatDoc of pending) {
     await clearSeenMark(myUid, chatDoc.id);
   }
+}
+
+// ---------------------------------------------------------------------
+// Punto 115: Escribiendo… (chats/{chatId}/typing/{uid} → { typing, at })
+// ---------------------------------------------------------------------
+// Firestore no sabe cuándo se cerró la app, así que el aviso vence solo:
+// quien escribe lo renueva como máximo cada TYPING_REFRESH_MS mientras
+// teclea, y quien lo ve lo muestra TYPING_SHOW_MS desde la última señal que
+// le llegó (con la hora de su propio teléfono: un reloj corrido no lo
+// rompe). Si la app se cierra de golpe, los puntitos se van solos a los
+// pocos segundos. "Dejé de escribir" (typing: false) se escribe solo al
+// enviar, vaciar el cuadro, salir de la conversación o pasar a segundo
+// plano, y solo si el último "escribiendo" todavía no venció. Costo:
+// teclear un minuto seguido son ~15 escrituras; sin teclear, ninguna. Va
+// aparte del resumen del chat, así no se actualiza la lista de
+// conversaciones. Las reglas (firestore.rules) no revisan bloqueos: con un
+// bloqueo, la app no lo escribe ni lo escucha (enabled).
+const TYPING_REFRESH_MS = 4000;
+const TYPING_SHOW_MS = 7000;
+// Al abrir, un "escribiendo" guardado de hace más que esto es de una app
+// que se cerró sin avisar: no se muestra.
+const TYPING_STALE_MS = 30000;
+
+function writeTyping(myUid, chatId, typing) {
+  return setDoc(doc(db, "chats", chatId, "typing", myUid), { typing, at: serverTimestamp() }).catch((err) =>
+    console.error("chats: no se pudo avisar escribiendo", err.code)
+  );
+}
+
+// Para quien escribe. onType(hayTexto) en cada cambio del cuadro; stop() al
+// enviar. enabled: conversación abierta, visible y en la que se puede
+// escribir. Se detiene solo al cambiar de conversación, al apagarse
+// enabled, al salir del Chat y al pasar a segundo plano.
+export function useTypingSignal(myUid, chatId, enabled) {
+  const sentRef = useRef({ chatId: null, at: 0 }); // último "escribiendo" enviado
+  const chatIdRef = useRef(chatId);
+  const enabledRef = useRef(enabled);
+  useEffect(() => {
+    chatIdRef.current = chatId;
+    enabledRef.current = enabled;
+  });
+
+  const stop = useCallback(() => {
+    const sent = sentRef.current;
+    if (sent.chatId && Date.now() - sent.at < TYPING_SHOW_MS) writeTyping(myUid, sent.chatId, false);
+    sentRef.current = { chatId: null, at: 0 };
+  }, [myUid]);
+
+  const onType = useCallback(
+    (hasText) => {
+      const current = chatIdRef.current;
+      if (!myUid || !current || !enabledRef.current) return;
+      if (!hasText) {
+        stop();
+        return;
+      }
+      const sent = sentRef.current;
+      if (sent.chatId === current && Date.now() - sent.at < TYPING_REFRESH_MS) return;
+      sentRef.current = { chatId: current, at: Date.now() };
+      writeTyping(myUid, current, true);
+    },
+    [myUid, stop]
+  );
+
+  useEffect(() => {
+    if (!enabled) stop();
+  }, [enabled, stop]);
+  // Al cambiar de conversación o salir del Chat: "dejé de escribir" en la
+  // anterior (sentRef todavía la tiene).
+  useEffect(() => () => stop(), [chatId, stop]);
+  useEffect(() => {
+    const onHide = () => {
+      if (document.visibilityState === "hidden") stop();
+    };
+    document.addEventListener("visibilitychange", onHide);
+    window.addEventListener("pagehide", stop);
+    return () => {
+      document.removeEventListener("visibilitychange", onHide);
+      window.removeEventListener("pagehide", stop);
+    };
+  }, [stop]);
+
+  return { onType, stop };
+}
+
+// Para quien mira: ¿la otra persona está escribiendo? Un listener a un solo
+// documento, solo mientras la conversación está abierta y visible
+// (enabled). Lo que trae la caché del teléfono no cuenta (puede ser viejo).
+export function useIsTyping(chatId, otherUid, enabled) {
+  const [state, setState] = useState({ key: null, typing: false });
+  const key = enabled && chatId && otherUid ? `${chatId}|${otherUid}` : null;
+
+  useEffect(() => {
+    if (!key) return undefined;
+    let timer = null;
+    let first = true;
+    const hide = () => {
+      clearTimeout(timer);
+      timer = null;
+      setState({ key, typing: false });
+    };
+    const unsub = onSnapshot(
+      doc(db, "chats", chatId, "typing", otherUid),
+      (snap) => {
+        if (snap.metadata.fromCache) return;
+        const wasFirst = first;
+        first = false;
+        const data = snap.data();
+        if (!data || !data.typing) {
+          hide();
+          return;
+        }
+        const atMs = data.at?.toMillis?.() || 0;
+        if (wasFirst && Math.abs(Date.now() - atMs) > TYPING_STALE_MS) return;
+        clearTimeout(timer);
+        timer = setTimeout(hide, TYPING_SHOW_MS);
+        setState({ key, typing: true });
+      },
+      (err) => {
+        console.error("chats: no se pudo escuchar escribiendo", err.code);
+        hide();
+      }
+    );
+    return () => {
+      clearTimeout(timer);
+      unsub();
+      // Al volver a abrirla no quedan puntitos de antes.
+      setState({ key: null, typing: false });
+    };
+  }, [key, chatId, otherUid]);
+
+  return state.key === key && key ? state.typing : false;
 }
 
 // ¿Tienes encendidas las confirmaciones de lectura? null mientras carga

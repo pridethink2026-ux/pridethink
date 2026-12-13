@@ -581,6 +581,99 @@ code {
   }
 }
 
+/* Punto 115: "escribiendo" (Chat.jsx, TypingBubble). La burbuja entra
+   suave; cada puntito sube y baja (uno detrás del otro) y va cambiando por
+   los colores del arcoíris, cada uno en un tono distinto. Con "reducir
+   movimiento" no se mueven: solo cambian de color. */
+.pt-typing-bubble {
+  animation: pt-typing-in 0.22s ease-out;
+}
+
+.pt-typing-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  background: #ff4d6d;
+  animation: pt-typing-bounce 1.2s ease-in-out infinite, pt-typing-color 4.8s linear infinite;
+}
+
+.pt-typing-dot:nth-child(2) {
+  animation-delay: 0.15s, -1.6s;
+}
+
+.pt-typing-dot:nth-child(3) {
+  animation-delay: 0.3s, -3.2s;
+}
+
+@keyframes pt-typing-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes pt-typing-bounce {
+  0%,
+  60%,
+  100% {
+    transform: translateY(0);
+    opacity: 0.6;
+  }
+  30% {
+    transform: translateY(-4px);
+    opacity: 1;
+  }
+}
+
+@keyframes pt-typing-color {
+  0% {
+    background: #ff4d6d;
+  }
+  17% {
+    background: #ff9f1c;
+  }
+  33% {
+    background: #ffd60a;
+  }
+  50% {
+    background: #2ec4b6;
+  }
+  67% {
+    background: #4d7cff;
+  }
+  83% {
+    background: #b14dff;
+  }
+  100% {
+    background: #ff4d6d;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-typing-bubble {
+    animation: none;
+  }
+  .pt-typing-dot,
+  .pt-typing-dot:nth-child(2),
+  .pt-typing-dot:nth-child(3) {
+    animation-name: pt-typing-color;
+    animation-duration: 4.8s;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+  .pt-typing-dot:nth-child(2) {
+    animation-delay: -1.6s;
+  }
+  .pt-typing-dot:nth-child(3) {
+    animation-delay: -3.2s;
+  }
+}
+
 /* Stickers del chat (punto 88): borde blanco + sombra suave, para que las
    caricaturas de colores fijos se lean sobre cualquier tema. */
 .pt-sticker {

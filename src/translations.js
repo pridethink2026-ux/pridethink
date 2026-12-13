@@ -633,6 +633,8 @@ export const translations = {
     "chat.statusSending": "Enviando",
     "chat.statusSent": "Enviado",
     "chat.statusRead": "Leído",
+    // Escribiendo… (punto 115): solo para lectores de pantalla
+    "chat.typingLabel": "{name} está escribiendo",
     "chat.sendVoice": "Enviar nota de voz",
     "chat.emptyState": "Elige una conversación o empieza una nueva.",
     "chat.loginNotice": "Inicia sesión primero para usar el chat.",
@@ -1530,6 +1532,8 @@ export const translations = {
     "chat.statusSending": "Sending",
     "chat.statusSent": "Sent",
     "chat.statusRead": "Read",
+    // Typing… (point 115): screen readers only
+    "chat.typingLabel": "{name} is typing",
     "chat.sendVoice": "Send voice note",
     "chat.emptyState": "Choose a conversation or start a new one.",
     "chat.loginNotice": "Sign in first to use chat.",
