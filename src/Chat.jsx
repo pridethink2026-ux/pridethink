@@ -204,6 +204,8 @@ import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
 const MAX_RECORD_SECONDS = 60;
 const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
 const MAX_AUDIO_BASE64_LENGTH = 900000; // margen de seguridad bajo el límite de 1MB por documento de Firestore
+// Punto 115: rayita de las citas (Responder), arcoíris suave de arriba abajo.
+const PRIDE_STRIPE = "linear-gradient(180deg, #ff4d6d, #ff9f1c, #ffd60a, #2ec4b6, #4d7cff, #b14dff)";
 
 function formatDuration(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds || 0));
@@ -828,9 +830,10 @@ const styles = {
     position: "relative",
     touchAction: "pan-y",
   },
-  swipeReplyIcon: {
+  // La flecha queda del lado de donde se aleja el mensaje.
+  swipeReplyIcon: (mine) => ({
     position: "absolute",
-    left: "2px",
+    [mine ? "right" : "left"]: "2px",
     top: "50%",
     width: "30px",
     height: "30px",
@@ -843,44 +846,62 @@ const styles = {
     opacity: 0,
     transform: "translateY(-50%) scale(0.6)",
     pointerEvents: "none",
-  },
-  // Punto 115: la cita dentro de una respuesta. En tu burbuja (degradado)
-  // se oscurece un poco y usa el color de tu texto; en la de la otra
-  // persona, el fondo de la app y el acento. Fuera de burbuja (fotos,
-  // stickers, regalos), una cajita propia.
+  }),
+  // Punto 115: la cita dentro de una respuesta, compacta: nombre chico
+  // arriba, el texto en una sola línea con "…" y una rayita fina arcoíris a
+  // la izquierda (replyStripe). En tu burbuja (degradado) se oscurece un
+  // poco y usa el color de tu texto; en la de la otra persona, el fondo de
+  // la app. Fuera de burbuja (fotos, stickers, regalos), una cajita propia.
+  // width 0 + minWidth 100%: ocupa el ancho del mensaje sin agrandarlo
+  // nunca (un texto largo se recorta en vez de ensanchar la burbuja).
   replyQuote: (mine, inBubble) => ({
+    position: "relative",
     display: "block",
-    width: inBubble ? "100%" : "auto",
-    maxWidth: inBubble ? "100%" : "240px",
-    marginLeft: !inBubble && mine ? "auto" : 0,
-    marginBottom: inBubble ? "6px" : "4px",
+    width: 0,
+    minWidth: "100%",
+    marginBottom: inBubble ? "5px" : "3px",
     boxSizing: "border-box",
-    padding: "5px 10px",
+    padding: "3px 8px 3px 11px",
     border: "none",
-    borderLeft: `3px solid ${mine && inBubble ? "var(--on-primary)" : "var(--accent2)"}`,
-    borderRadius: "10px",
-    background: inBubble ? (mine ? "rgba(0, 0, 0, 0.14)" : "var(--surface)") : "var(--surface-alt)",
+    borderRadius: "8px",
+    background: inBubble ? (mine ? "rgba(0, 0, 0, 0.12)" : "var(--surface)") : "var(--surface-alt)",
     color: mine && inBubble ? "var(--on-primary)" : "var(--text)",
     font: "inherit",
-    lineHeight: 1.3,
+    lineHeight: 1.25,
     textAlign: "left",
     cursor: "pointer",
+    overflow: "hidden",
   }),
+  // Rayita fina con los colores del arcoíris: se ve sobre cualquier tema y
+  // también sobre el degradado de tus burbujas.
+  replyStripe: {
+    position: "absolute",
+    left: "4px",
+    top: "4px",
+    bottom: "4px",
+    width: "2px",
+    borderRadius: "2px",
+    background: PRIDE_STRIPE,
+  },
   replyQuoteName: {
     display: "block",
-    fontSize: "12px",
-    fontWeight: 700,
+    fontSize: "10.5px",
+    fontWeight: 600,
+    opacity: 0.8,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   replyQuoteText: {
-    display: "-webkit-box",
-    WebkitLineClamp: 2,
-    WebkitBoxOrient: "vertical",
+    display: "block",
+    fontSize: "12px",
+    opacity: 0.9,
+    whiteSpace: "nowrap",
     overflow: "hidden",
-    fontSize: "12.5px",
-    opacity: 0.85,
-    wordBreak: "break-word",
-    whiteSpace: "pre-wrap",
+    textOverflow: "ellipsis",
   },
+  // Burbuja con cita: ancho mínimo para que la cita se lea.
+  bubbleWithQuote: { minWidth: "110px", boxSizing: "border-box" },
   // "Responder" al final del selector de reacciones, separado por una línea.
   pickerReplyBtn: {
     background: "transparent",
@@ -898,12 +919,13 @@ const styles = {
     padding: 0,
     flexShrink: 0,
   },
-  // Franja de arriba del cuadro de escribir: a qué mensaje respondes.
+  // Franja de arriba del cuadro de escribir: a qué mensaje respondes. Mismo
+  // diseño compacto que la cita (rayita arcoíris, nombre chico, una línea).
   replyBar: {
     display: "flex",
     alignItems: "center",
-    gap: "10px",
-    padding: "8px 10px 8px 14px",
+    gap: "8px",
+    padding: "6px 10px 6px 14px",
     borderTop: "1px solid var(--border)",
   },
   replyBarIcon: {
@@ -912,25 +934,41 @@ const styles = {
     flexShrink: 0,
   },
   replyBarText: {
+    position: "relative",
     flex: 1,
     minWidth: 0,
-    borderLeft: "3px solid var(--accent2)",
-    paddingLeft: "8px",
-    lineHeight: 1.3,
+    padding: "2px 8px 2px 11px",
+    borderRadius: "8px",
+    background: "var(--surface-alt)",
+    lineHeight: 1.25,
   },
   replyBarName: {
     display: "block",
-    fontSize: "12px",
-    fontWeight: 700,
-    color: "var(--accent2)",
+    fontSize: "10.5px",
+    fontWeight: 600,
+    color: "var(--text-muted)",
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
   },
   replyBarSnippet: {
     display: "block",
-    fontSize: "13px",
-    color: "var(--text-muted)",
+    fontSize: "12px",
+    color: "var(--text)",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
+  },
+  replyBarClose: {
+    background: "none",
+    border: "none",
+    width: "28px",
+    height: "28px",
+    borderRadius: "50%",
+    color: "var(--text-muted)",
+    fontSize: "13px",
+    cursor: "pointer",
+    flexShrink: 0,
   },
   // Punto 104: columna (burbuja y, debajo, la hora), pegada a su lado.
   bubbleRow: (mine, marginTop = 12) => ({
@@ -1710,16 +1748,19 @@ function replySnippet(replyTo, t) {
   return label;
 }
 
-// Deslizar un mensaje hacia la derecha para responderlo (pantallas
-// táctiles). Mientras se arrastra se mueve la fila directamente (sin
-// estado de React: nada se vuelve a dibujar). Si el gesto empieza vertical,
-// es scroll y no se mueve nada. Al pasar SWIPE_REPLY_TRIGGER_PX vibra (en
-// Android) y, al soltar, responde. Con onTrigger null no hace nada.
+// Deslizar un mensaje hacia el centro de la pantalla para responderlo
+// (pantallas táctiles): los de la otra persona hacia la derecha y los tuyos
+// hacia la izquierda (direction 1 o -1; pegados al borde derecho no hay
+// lugar para llevarlos más a la derecha). Mientras se arrastra se mueve la
+// fila directamente (sin estado de React: nada se vuelve a dibujar). Si el
+// gesto empieza vertical, es scroll y no se mueve nada. Al pasar
+// SWIPE_REPLY_TRIGGER_PX vibra (en Android) y, al soltar, responde. Con
+// onTrigger null no hace nada.
 const SWIPE_REPLY_START_PX = 10;
 const SWIPE_REPLY_TRIGGER_PX = 56;
 const SWIPE_REPLY_MAX_PX = 80;
 
-function useSwipeToReply(onTrigger) {
+function useSwipeToReply(onTrigger, direction = 1) {
   const rowRef = useRef(null);
   const iconRef = useRef(null);
   const gestureRef = useRef(null); // { x, y, mode: null | "swipe" | "scroll", armed }
@@ -1733,7 +1774,7 @@ function useSwipeToReply(onTrigger) {
     const icon = iconRef.current;
     if (row) {
       row.style.transition = animate ? "transform 0.18s ease" : "none";
-      row.style.transform = offset ? `translateX(${offset}px)` : "";
+      row.style.transform = offset ? `translateX(${offset * direction}px)` : "";
     }
     if (icon) {
       const progress = Math.min(1, offset / SWIPE_REPLY_TRIGGER_PX);
@@ -1766,7 +1807,8 @@ function useSwipeToReply(onTrigger) {
     onTouchMove: (e) => {
       const g = gestureRef.current;
       if (!g || g.mode === "scroll") return;
-      const dx = e.touches[0].clientX - g.x;
+      // dx: cuánto avanzó hacia el centro (positivo en la dirección del gesto).
+      const dx = (e.touches[0].clientX - g.x) * direction;
       const dy = e.touches[0].clientY - g.y;
       if (g.mode === null) {
         if (Math.abs(dx) < SWIPE_REPLY_START_PX && Math.abs(dy) < SWIPE_REPLY_START_PX) return;
@@ -1806,6 +1848,7 @@ function ReplyQuote({ replyTo, mine, inBubble, authorName, onJump, consumeLongPr
       }}
       title={t("chat.replyGoToOriginal")}
     >
+      <span style={styles.replyStripe} aria-hidden="true" />
       <span style={styles.replyQuoteName}>{authorName}</span>
       <span style={styles.replyQuoteText}>{replySnippet(replyTo, t)}</span>
     </button>
@@ -1859,7 +1902,7 @@ const MessageBubble = React.memo(function MessageBubble({
 }) {
   const { t } = useLanguage();
   const { open, setOpen, containerRef, triggerProps, consumeLongPress } = useReactionPicker();
-  const { swipeProps, rowRef, iconRef } = useSwipeToReply(onReply ? () => onReply(message) : null);
+  const { swipeProps, rowRef, iconRef } = useSwipeToReply(onReply ? () => onReply(message) : null, mine ? -1 : 1);
   const replyTo = message.replyTo || null;
   const quoteAuthor = replyTo
     ? replyTo.senderId === currentUid
@@ -1878,7 +1921,14 @@ const MessageBubble = React.memo(function MessageBubble({
       />
     ) : null;
   const corners = bubbleCorners(mine, groupFirst, groupLast);
-  const bubbleStyle = { ...styles.bubble(mine), ...corners, ...(touch ? { fontSize: "15px" } : null) };
+  // Con cita (punto 115), un ancho mínimo para que la cita se lea aunque la
+  // respuesta sea corta ("ok"); la cita nunca agranda la burbuja más que eso.
+  const bubbleStyle = {
+    ...styles.bubble(mine),
+    ...corners,
+    ...(touch ? { fontSize: "15px" } : null),
+    ...(replyTo ? styles.bubbleWithQuote : null),
+  };
   const myReaction = (message.reactions || {})[currentUid] || null;
   const reactionEmojis = getDistinctReactionEmojis(message.reactions);
   // Punto 61: se chequea "message.imageUrl" (no "message.type === 'image'")
@@ -1903,7 +1953,7 @@ const MessageBubble = React.memo(function MessageBubble({
     // que se mueve, sobre la flecha que queda a la izquierda.
     <div data-msg-id={message.id} style={styles.swipeOuter} {...swipeProps}>
       {onReply && touch && (
-        <span ref={iconRef} style={styles.swipeReplyIcon} aria-hidden="true">
+        <span ref={iconRef} style={styles.swipeReplyIcon(mine)} aria-hidden="true">
           <ReplyIcon size={16} />
         </span>
       )}
@@ -4107,21 +4157,31 @@ export default function Chat({
                 {/* Punto 115: a qué mensaje vas a responder, con ✕ para
                     cancelar. Vale para texto, sticker, foto y nota de voz. */}
                 {replyTarget && activeWriteState === "ok" && (
-                  <div style={styles.replyBar}>
+                  <div
+                    style={styles.replyBar}
+                    role="status"
+                    aria-label={t("chat.replyingTo", {
+                      name:
+                        replyTarget.senderId === currentUid
+                          ? t("chat.you")
+                          : activeContact.displayName || t("chat.defaultName"),
+                    })}
+                  >
                     <span style={styles.replyBarIcon}>
-                      <ReplyIcon />
+                      <ReplyIcon size={16} />
                     </span>
                     <span style={styles.replyBarText}>
+                      <span style={styles.replyStripe} aria-hidden="true" />
                       <span style={styles.replyBarName}>
                         {replyTarget.senderId === currentUid
-                          ? t("chat.replyingToYourself")
-                          : t("chat.replyingTo", { name: activeContact.displayName || t("chat.defaultName") })}
+                          ? t("chat.you")
+                          : activeContact.displayName || t("chat.defaultName")}
                       </span>
                       <span style={styles.replyBarSnippet}>{replySnippet(replyTarget, t)}</span>
                     </span>
                     <button
                       type="button"
-                      style={styles.recordCancelBtn}
+                      style={styles.replyBarClose}
                       // Que tocar la ✕ no cierre el teclado.
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={() => setReplyTarget(null)}

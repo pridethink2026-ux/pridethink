@@ -621,7 +621,6 @@ export const translations = {
     // Responder a un mensaje (punto 115)
     "chat.reply": "Responder",
     "chat.replyingTo": "Respondiendo a {name}",
-    "chat.replyingToYourself": "Respondiendo a tu mensaje",
     "chat.replyCancel": "Cancelar respuesta",
     "chat.you": "Tú",
     "chat.replyGoToOriginal": "Ir al mensaje original",
@@ -1511,7 +1510,6 @@ export const translations = {
     // Reply to a message (point 115)
     "chat.reply": "Reply",
     "chat.replyingTo": "Replying to {name}",
-    "chat.replyingToYourself": "Replying to your message",
     "chat.replyCancel": "Cancel reply",
     "chat.you": "You",
     "chat.replyGoToOriginal": "Go to the original message",
