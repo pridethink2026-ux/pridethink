@@ -203,6 +203,10 @@ export const translations = {
       "Los videos del Muro arrancan solos, en silencio. Solo en este dispositivo.",
     "profile.autoplayVideosOff":
       "Los videos solo se reproducen (y se descargan) al tocarlos: ahorras datos. Solo en este dispositivo.",
+    // Punto 115: Leído
+    "profile.readReceipts": "Confirmaciones de lectura",
+    "profile.readReceiptsOn": "Los demás ven cuándo leíste sus mensajes, y tú ves cuándo leen los tuyos.",
+    "profile.readReceiptsOff": "Nadie ve cuándo lees sus mensajes, y tú tampoco ves cuándo leen los tuyos.",
     "profile.muteSounds": "Silenciar sonidos",
     "profile.muteSoundsOn":
       "No vas a escuchar ningún sonido de la app (temas, reacciones, comentarios).",
@@ -625,6 +629,10 @@ export const translations = {
     "chat.you": "Tú",
     "chat.replyGoToOriginal": "Ir al mensaje original",
     "chat.replyUnavailable": "Mensaje no disponible",
+    // Leído (punto 115)
+    "chat.statusSending": "Enviando",
+    "chat.statusSent": "Enviado",
+    "chat.statusRead": "Leído",
     "chat.sendVoice": "Enviar nota de voz",
     "chat.emptyState": "Elige una conversación o empieza una nueva.",
     "chat.loginNotice": "Inicia sesión primero para usar el chat.",
@@ -1097,6 +1105,10 @@ export const translations = {
     "profile.autoplayVideosOn": "Wall videos start on their own, muted. Only on this device.",
     "profile.autoplayVideosOff":
       "Videos only play (and download) when you tap them: you save data. Only on this device.",
+    // Point 115: read receipts
+    "profile.readReceipts": "Read receipts",
+    "profile.readReceiptsOn": "Others see when you've read their messages, and you see when they read yours.",
+    "profile.readReceiptsOff": "No one sees when you read their messages, and you don't see when they read yours.",
     "profile.muteSounds": "Mute sounds",
     "profile.muteSoundsOn": "You won't hear any app sounds (themes, reactions, comments).",
     "profile.muteSoundsOff": "You hear theme, reaction, and comment sounds.",
@@ -1514,6 +1526,10 @@ export const translations = {
     "chat.you": "You",
     "chat.replyGoToOriginal": "Go to the original message",
     "chat.replyUnavailable": "Message not available",
+    // Read receipts (point 115)
+    "chat.statusSending": "Sending",
+    "chat.statusSent": "Sent",
+    "chat.statusRead": "Read",
     "chat.sendVoice": "Send voice note",
     "chat.emptyState": "Choose a conversation or start a new one.",
     "chat.loginNotice": "Sign in first to use chat.",

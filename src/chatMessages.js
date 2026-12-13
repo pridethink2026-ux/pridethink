@@ -13,6 +13,7 @@ import {
   updateDoc,
   where,
   writeBatch,
+  deleteField,
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { getChatId } from "./utils";
@@ -42,6 +43,9 @@ import { useMyFollows } from "./FollowsContext";
                                    punto de no leído, ver isChatUnread)
     hiddenAt: { [uid]: Timestamp } cuándo la eliminó cada uno de su lista
                                    (punto 90, ver deleteChatForMe)
+    seenAt: { [uid]: Timestamp }   hasta cuándo leyó cada uno, solo con las
+                                   confirmaciones de lectura encendidas
+                                   (punto 115, Leído; ver needsSeenMark)
 
   Un mensaje que responde a otro lleva además replyTo (punto 115, ver
   replyToFromMessage).
@@ -329,9 +333,70 @@ export function isChatUnread(chat, myUid) {
 
 // Marca la conversación leída hasta ahora (hora del servidor; las reglas
 // solo dejan tocar tu propia entrada). Solo sobre un chat que ya existe:
-// updateDoc falla si no, en vez de crearlo.
-export function markChatRead(myUid, chatId) {
-  return updateDoc(doc(db, "chats", chatId), { [`lastReadAt.${myUid}`]: serverTimestamp() });
+// updateDoc falla si no, en vez de crearlo. Punto 115: con las
+// confirmaciones de lectura encendidas (withSeen), en la misma escritura se
+// pone también seenAt, la marca que ve la otra persona.
+export function markChatRead(myUid, chatId, withSeen = false) {
+  return updateDoc(doc(db, "chats", chatId), {
+    [`lastReadAt.${myUid}`]: serverTimestamp(),
+    ...(withSeen ? { [`seenAt.${myUid}`]: serverTimestamp() } : null),
+  });
+}
+
+// ---------------------------------------------------------------------
+// Punto 115: Leído (confirmaciones de lectura, opción A).
+// ---------------------------------------------------------------------
+// seenAt[uid] (en chats/{chatId}) es hasta cuándo leyó cada persona, y solo
+// se escribe con las confirmaciones encendidas (users/{uid}/private/data
+// .readReceipts, encendidas salvo que valga false). Apagadas: no se
+// escribe, se borra la tuya y tampoco ves la de los demás. lastReadAt
+// sigue igual para el globito de no leídos (opción A: la app no lo muestra,
+// pero lo puede leer la otra persona; la opción B está en Pendientes).
+
+// ¿Te mostraría la conversación como leída la otra persona, pero tu seenAt
+// no llega a su último mensaje? (Chats de antes del punto 115, o después
+// de volver a encender las confirmaciones.)
+export function needsSeenMark(chat, myUid) {
+  if (!chat || !chat.lastSenderId || chat.lastSenderId === myUid) return false;
+  const last = millis(chat.lastMessageAt);
+  return last > 0 && last > millis(chat.seenAt?.[myUid]);
+}
+
+// Borra tu marca de una conversación (confirmaciones apagadas).
+export function clearSeenMark(myUid, chatId) {
+  return updateDoc(doc(db, "chats", chatId), { [`seenAt.${myUid}`]: deleteField() });
+}
+
+// Al apagar las confirmaciones: borra tu marca de todas tus conversaciones.
+// Cuesta 1 lectura por conversación y 1 escritura por cada una que la
+// tenía. Si algo falla, la conversación abierta la vuelve a borrar al
+// abrirla (Chat.jsx).
+export async function clearAllMySeenMarks(myUid) {
+  const snap = await getDocs(query(collection(db, "chats"), where("participants", "array-contains", myUid)));
+  const pending = snap.docs.filter((d) => d.data().seenAt?.[myUid]);
+  for (const chatDoc of pending) {
+    await clearSeenMark(myUid, chatDoc.id);
+  }
+}
+
+// ¿Tienes encendidas las confirmaciones de lectura? null mientras carga
+// (no se escribe ni se muestra nada hasta saberlo). Escucha tu
+// private/data, que SoundContext ya escucha: Firestore comparte el mismo
+// listener, sin lecturas extra.
+export function useReadReceiptsEnabled(myUid) {
+  const [state, setState] = useState({ uid: null, enabled: null });
+  useEffect(() => {
+    if (!myUid) return undefined;
+    return onSnapshot(
+      doc(db, "users", myUid, "private", "data"),
+      (snap) => setState({ uid: myUid, enabled: snap.data()?.readReceipts !== false }),
+      (err) => {
+        console.error("chats: no se pudo leer el ajuste de confirmaciones", err.code);
+        setState({ uid: myUid, enabled: false });
+      }
+    );
+  }, [myUid]);
+  return state.uid === myUid ? state.enabled : null;
 }
 
 // ¿Se puede chatear con esta persona? Decide quién sale en la lista del

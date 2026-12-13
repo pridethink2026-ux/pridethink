@@ -569,6 +569,18 @@ code {
   }
 }
 
+/* Punto 115: anillo de Leído mientras el mensaje se envía (Chat.jsx,
+   ReadRing). Con "reducir movimiento" queda quieto. */
+.pt-ring-sending {
+  animation: pt-spin 1.1s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-ring-sending {
+    animation: none;
+  }
+}
+
 /* Stickers del chat (punto 88): borde blanco + sombra suave, para que las
    caricaturas de colores fijos se lean sobre cualquier tema. */
 .pt-sticker {

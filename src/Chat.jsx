@@ -29,6 +29,9 @@ import {
   markChatRead,
   deleteChatForMe,
   replyToFromMessage,
+  needsSeenMark,
+  clearSeenMark,
+  useReadReceiptsEnabled,
   RECENT_CHATS_PAGE,
 } from "./chatMessages";
 import { useLanguage } from "./LanguageContext";
@@ -199,6 +202,15 @@ import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
   se salta al original (handleJumpToMessage): si no está cargado, se piden
   páginas anteriores (hasta JUMP_MAX_PAGES); si no aparece, "Mensaje no
   disponible". Sin poder escribir (bloqueo o privado) no se ofrece.
+
+  LEÍDO (punto 115, opción A): junto a la hora de tus mensajes, un anillo
+  (ReadRing): girando mientras se envía (_pending, de hasPendingWrites),
+  vacío cuando llegó al servidor y relleno de arcoíris cuando la otra
+  persona lo leyó (su seenAt en el resumen del chat, que ya se escucha:
+  sin lecturas extra). Al abrir la conversación, la misma escritura de
+  lastReadAt lleva tu seenAt si tienes las confirmaciones encendidas
+  (useReadReceiptsEnabled, ajuste en AuthProfile.jsx). Apagadas: no se
+  escribe, se borra la tuya y tampoco ves las de los demás.
 */
 
 const MAX_RECORD_SECONDS = 60;
@@ -206,6 +218,8 @@ const AUDIO_MIME_TYPE = "audio/webm;codecs=opus";
 const MAX_AUDIO_BASE64_LENGTH = 900000; // margen de seguridad bajo el límite de 1MB por documento de Firestore
 // Punto 115: rayita de las citas (Responder), arcoíris suave de arriba abajo.
 const PRIDE_STRIPE = "linear-gradient(180deg, #ff4d6d, #ff9f1c, #ffd60a, #2ec4b6, #4d7cff, #b14dff)";
+// Punto 115: relleno del anillo de Leído, los mismos colores en círculo.
+const PRIDE_RING = "conic-gradient(#ff4d6d, #ff9f1c, #ffd60a, #2ec4b6, #4d7cff, #b14dff, #ff4d6d)";
 
 function formatDuration(totalSeconds) {
   const s = Math.max(0, Math.round(totalSeconds || 0));
@@ -985,12 +999,43 @@ const styles = {
   bubbleWrapperReacted: { marginBottom: "10px" },
   // Punto 104: la hora, chica y tenue, debajo del último mensaje del grupo.
   messageTime: {
+    // inline-flex: la hora y, en tus mensajes, el anillo de Leído (punto 115).
+    display: "inline-flex",
+    alignItems: "center",
+    gap: "4px",
     fontSize: "11px",
     lineHeight: 1.2,
     color: "var(--text-muted)",
     margin: "3px 6px 0",
     fontVariantNumeric: "tabular-nums",
   },
+  // Punto 115: anillo de Leído (ReadRing). Enviando: le falta un pedazo y
+  // gira (.pt-ring-sending en index.css). Enviado: vacío. Leído: el relleno
+  // arcoíris crece desde el centro.
+  readRing: (status) => ({
+    position: "relative",
+    display: "inline-block",
+    width: "10px",
+    height: "10px",
+    boxSizing: "border-box",
+    borderRadius: "50%",
+    border: `1.5px solid ${status === "read" ? "var(--accent2)" : "var(--text-muted)"}`,
+    borderTopColor: status === "sending" ? "transparent" : undefined,
+    opacity: status === "sending" ? 0.7 : 1,
+    flexShrink: 0,
+    transition: "border-color 0.3s ease",
+  }),
+  readRingFill: (read) => ({
+    position: "absolute",
+    top: "1px",
+    right: "1px",
+    bottom: "1px",
+    left: "1px",
+    borderRadius: "50%",
+    background: PRIDE_RING,
+    transform: read ? "scale(1)" : "scale(0)",
+    transition: "transform 0.35s cubic-bezier(0.34, 1.56, 0.64, 1)",
+  }),
   // Punto 104: "Hoy", "Ayer" o la fecha, centrado entre los mensajes.
   daySeparator: {
     display: "flex",
@@ -1882,6 +1927,28 @@ function scrollToMessage(area, el) {
   window.setTimeout(() => el.classList.remove("pt-reply-flash"), 1600);
 }
 
+// ---------------------------------------------------------------------
+// Punto 115: Leído
+// ---------------------------------------------------------------------
+// Anillo chico junto a la hora de tus mensajes: girando mientras se envía,
+// vacío al llegar al servidor y relleno de arcoíris cuando la otra persona
+// lo leyó (el relleno crece desde el centro). Diseño propio, sin palomitas.
+function ReadRing({ status }) {
+  const { t } = useLanguage();
+  const label = t(status === "read" ? "chat.statusRead" : status === "sending" ? "chat.statusSending" : "chat.statusSent");
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={status === "sending" ? "pt-ring-sending" : undefined}
+      style={styles.readRing(status)}
+    >
+      <span style={styles.readRingFill(status === "read")} />
+    </span>
+  );
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   mine,
@@ -1899,6 +1966,7 @@ const MessageBubble = React.memo(function MessageBubble({
   onMediaResize,
   onReply = null,
   onJumpToMessage = null,
+  status = null,
 }) {
   const { t } = useLanguage();
   const { open, setOpen, containerRef, triggerProps, consumeLongPress } = useReactionPicker();
@@ -2050,7 +2118,12 @@ const MessageBubble = React.memo(function MessageBubble({
           </ReactionPicker>
         )}
       </div>
-      {timeLabel && <span style={styles.messageTime}>{timeLabel}</span>}
+      {timeLabel && (
+        <span style={styles.messageTime}>
+          {timeLabel}
+          {status && <ReadRing status={status} />}
+        </span>
+      )}
       {imageViewerOpen && (
         <ImageViewer
           images={[message.imageUrl]}
@@ -2739,9 +2812,11 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
     const session = { key, cursors: [], unsubs: [], loading: false };
     sessionRef.current = session;
 
-    const apply = (snap, dropRemoved) => {
+    // withMetadata (punto 115): también los cambios que solo tocan si el
+    // mensaje ya llegó al servidor (para "enviando" → "enviado").
+    const apply = (snap, dropRemoved, withMetadata = false) => {
       let changed = false;
-      snap.docChanges().forEach((change) => {
+      snap.docChanges(withMetadata ? { includeMetadataChanges: true } : undefined).forEach((change) => {
         if (change.type === "removed") {
           if (dropRemoved && byId.delete(change.doc.id)) changed = true;
           return;
@@ -2749,7 +2824,12 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
         const d = change.doc;
         // "estimate": un mensaje recién enviado ya trae una hora (la local)
         // mientras el servidor pone la suya (punto 104: hora y día).
-        byId.set(d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) });
+        // _pending: todavía no llegó al servidor (Leído: "enviando").
+        byId.set(d.id, {
+          id: d.id,
+          ...d.data({ serverTimestamps: "estimate" }),
+          _pending: d.metadata.hasPendingWrites,
+        });
         changed = true;
       });
       return changed;
@@ -2804,9 +2884,17 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
 
     session.openPage(0, null);
     session.unsubs.push(
+      // Punto 115: con includeMetadataChanges, un mensaje que envías avisa
+      // cuando el servidor lo confirma (el anillo pasa de "enviando" a
+      // "enviado"). Solo acá: lo que envías mientras la tienes abierta.
       onSnapshot(
         query(messagesRef, orderBy("createdAt", "asc"), startAfter(openedAt)),
-        (snap) => publish(apply(snap, false), null),
+        { includeMetadataChanges: true },
+        // Solo si algo cambió: los avisos que únicamente tocan el estado
+        // de la conexión no redibujan nada.
+        (snap) => {
+          if (apply(snap, false, true)) publish(true, null);
+        },
         (err) => console.error("chat: no se pudieron cargar los mensajes nuevos", err.code)
       )
     );
@@ -2888,6 +2976,7 @@ const MessageList = React.memo(function MessageList({
   onMediaResize,
   onReply,
   onJumpToMessage,
+  readUpToMs = 0,
 }) {
   const { t, language } = useLanguage();
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
@@ -2908,6 +2997,11 @@ const MessageList = React.memo(function MessageList({
         const groupFirst = newDay || !sameGroup(prev, m);
         const groupLast = !sameGroup(m, next);
         const mine = m.senderId === currentUid;
+        // Punto 115: Leído, solo en tus mensajes con hora (último del
+        // grupo). Cada burbuja recibe solo su estado: cuando la otra persona
+        // lee, se redibujan solo las que cambian.
+        const status =
+          mine && groupLast ? (m._pending ? "sending" : readUpToMs && ms <= readUpToMs ? "read" : "sent") : null;
         return (
           <React.Fragment key={m.id}>
             {newDay && (
@@ -2932,6 +3026,7 @@ const MessageList = React.memo(function MessageList({
               onMediaResize={onMediaResize}
               onReply={onReply}
               onJumpToMessage={onJumpToMessage}
+              status={status}
             />
           </React.Fragment>
         );
@@ -3149,15 +3244,41 @@ export default function Chat({
     document.addEventListener("visibilitychange", onChange);
     return () => document.removeEventListener("visibilitychange", onChange);
   }, []);
+  // Punto 115 (Leído): con las confirmaciones encendidas, en la MISMA
+  // escritura va seenAt (la marca que ve la otra persona); también se
+  // escribe si la conversación ya estaba leída pero tu seenAt no llega al
+  // último mensaje (chats de antes, o al volver a encenderlas). Se espera a
+  // saber el ajuste (readReceipts null) para no escribir de más.
+  const readReceipts = useReadReceiptsEnabled(currentUid);
   useEffect(() => {
-    if (!activeChatId || !pageVisible || !isChatUnread(activeSummary, currentUid)) return;
-    const markKey = `${activeChatId}:${activeSummary.lastMessageAt.toMillis()}`;
+    if (!activeChatId || !pageVisible || readReceipts === null || !activeSummary) return;
+    const unread = isChatUnread(activeSummary, currentUid);
+    const withSeen = readReceipts && needsSeenMark(activeSummary, currentUid);
+    if (!unread && !withSeen) return;
+    const markKey = `${activeChatId}:${activeSummary.lastMessageAt.toMillis()}:${readReceipts}`;
     if (markedReadRef.current === markKey) return;
     markedReadRef.current = markKey;
-    markChatRead(currentUid, activeChatId).catch((err) =>
+    markChatRead(currentUid, activeChatId, readReceipts).catch((err) =>
       console.error("chats: no se pudo marcar como leída", err.code)
     );
-  }, [activeChatId, activeSummary, currentUid, pageVisible]);
+  }, [activeChatId, activeSummary, currentUid, pageVisible, readReceipts]);
+
+  // Confirmaciones apagadas: si en esta conversación quedó tu marca (por
+  // ejemplo, si la limpieza de Ajustes no terminó), se borra al abrirla.
+  const clearedSeenRef = useRef("");
+  useEffect(() => {
+    if (readReceipts !== false || !activeChatId || !activeSummary?.seenAt?.[currentUid]) return;
+    if (clearedSeenRef.current === activeChatId) return;
+    clearedSeenRef.current = activeChatId;
+    clearSeenMark(currentUid, activeChatId).catch((err) =>
+      console.error("chats: no se pudo borrar la marca de leído", err.code)
+    );
+  }, [activeChatId, activeSummary, currentUid, readReceipts]);
+
+  // Hasta cuándo leyó la otra persona tus mensajes (0 si no se sabe o si
+  // tienes las confirmaciones apagadas: tampoco ves las de los demás).
+  const otherSeenMs =
+    readReceipts === true && activeContact ? activeSummary?.seenAt?.[activeContact.uid]?.toMillis?.() || 0 : 0;
 
   // Punto 97: mientras ves esta conversación, no te llegan notificaciones
   // push de ella en este dispositivo (ver push.js).
@@ -4141,6 +4262,7 @@ export default function Chat({
                       onMediaResize={handleMediaResize}
                       onReply={replyHandler}
                       onJumpToMessage={handleJumpToMessage}
+                      readUpToMs={otherSeenMs}
                     />
                   )}
                 </div>

@@ -31,6 +31,7 @@ import { formatMonthYear, formatLongDate } from "./utils";
 import { authStyles as styles, IdentityForm } from "./AuthForms";
 import { lazyWithReload } from "./lazyLoad";
 import { usePushStatus, disablePushOnLogout } from "./push";
+import { clearAllMySeenMarks } from "./chatMessages";
 import { getAppVersion } from "./serviceWorkerRegistration";
 
 const MusicCredits = lazyWithReload(() => import(/* webpackChunkName: "music-credits" */ "./MusicCredits"));
@@ -166,6 +167,7 @@ function ProfileView({
   onToggleWallPrivacy,
   onToggleSoundMuted,
   onTogglePushShowText,
+  onToggleReadReceipts,
   onUnblock,
   onOpenProfile,
   onOpenSaved,
@@ -319,6 +321,28 @@ function ProfileView({
                 onClick={() => onToggleWallPrivacy(!user.isWallPrivate)}
               >
                 <span style={styles.toggleDot(!!user.isWallPrivate)} />
+              </button>
+            </div>
+
+            {/* Punto 115: Leído (encendidas salvo que readReceipts sea false). */}
+            <div style={styles.privacyRow}>
+              <div>
+                <p style={{ ...styles.privacyText, margin: 0, fontWeight: 600 }}>
+                  {t("profile.readReceipts")}
+                </p>
+                <p style={styles.privacyHint}>
+                  {user.readReceipts !== false ? t("profile.readReceiptsOn") : t("profile.readReceiptsOff")}
+                </p>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={user.readReceipts !== false}
+                aria-label={t("profile.readReceipts")}
+                style={styles.toggle(user.readReceipts !== false)}
+                onClick={() => onToggleReadReceipts(user.readReceipts === false)}
+              >
+                <span style={styles.toggleDot(user.readReceipts !== false)} />
               </button>
             </div>
 
@@ -656,6 +680,27 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     }
   };
 
+  // Punto 115: confirmaciones de lectura (Leído). Van en private/data (solo
+  // las lees tú; el Chat las escucha en vivo, useReadReceiptsEnabled). Al
+  // apagarlas se borra tu marca seenAt de todas tus conversaciones, por
+  // detrás: si falla, cada conversación la borra al abrirla.
+  const handleToggleReadReceipts = async (newValue) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    setUser({ ...user, readReceipts: newValue });
+    try {
+      await setDoc(doc(db, "users", uid, "private", "data"), { readReceipts: newValue }, { merge: true });
+    } catch (err) {
+      setUser(user); // revierte si falla
+      return;
+    }
+    if (!newValue) {
+      clearAllMySeenMarks(uid).catch((err) =>
+        console.error("chats: no se pudieron borrar las marcas de leído", err.code)
+      );
+    }
+  };
+
   const handleUnblock = async (targetUid) => {
     const uid = auth.currentUser?.uid;
     if (!uid) return;
@@ -733,6 +778,7 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
             onToggleWallPrivacy={handleToggleWallPrivacy}
             onToggleSoundMuted={handleToggleSoundMuted}
             onTogglePushShowText={handleTogglePushShowText}
+            onToggleReadReceipts={handleToggleReadReceipts}
             onUnblock={handleUnblock}
             onOpenProfile={onOpenProfile}
             onOpenSaved={onOpenSaved}
