@@ -67,6 +67,16 @@ Pridethink es una app social centrada en la libre expresión de identidad para l
 12. Al empezar cualquier sesión (Rorby y Ernesto): `git status` y `git pull` antes de tocar nada. Si hay cambios locales sin subir, avisar y NO hacer pull
 13. Nunca dejar trabajo sin subir al cerrar la sesión
 14. Para instalar dependencias usar `npm ci` (no `npm install`), así package-lock.json no cambia
+15. Antes de cada cambio, Claude Code dice qué otras partes de la app usan lo que va a tocar. Al terminar, recuerda hacer la "Prueba rápida después de cada push" (abajo)
+
+## Prueba rápida después de cada push
+Para que al arreglar una cosa no se rompa otra (pedido de Rorby, 2026-12-13). En el teléfono, con la versión nueva ya subida:
+1. **Abrir la app en frío** (cerrarla del todo y volver a abrirla): el Muro, sus fotos y los avatares salen rápido.
+2. **Abrir un chat y subir hasta los mensajes viejos**: van cargando al subir, también al volver a entrar al chat.
+3. **Mandar un texto, una foto y una nota de voz** en ese chat.
+4. **Ver un Momento y subir uno.**
+5. **Cambiar de tema.**
+6. **Cerrar sesión y entrar con otra cuenta**: no aparece nada de la cuenta anterior.
 
 ---
 
