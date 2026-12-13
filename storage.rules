@@ -8,7 +8,7 @@ rules_version = '2';
 // (Storage -> Rules -> Publish). Ver la regla 7 de CONTEXTO.md.
 //
 // El bucket guarda: la foto de perfil de cada persona
-// (`profilePhotos/{uid}/avatar.jpg`, ver ProfilePhotoUploader.jsx), la
+// (`profilePhotos/{uid}/avatar-{hora}.jpg`, ver ProfilePhotoUploader.jsx), la
 // imagen de cada producto de la Tienda (`productImages/{userId}/
 // {productId}/{fileName}`, ver MultiImageUploader.jsx + CreateProductScreen.jsx,
 // punto 59-60), las fotos de un post del muro (`postImages/{userId}/
@@ -34,12 +34,17 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // ------------------------------------------------------------------
-    // profilePhotos/{uid}/avatar.jpg — foto de perfil
+    // profilePhotos/{uid}/{fileName} — foto de perfil
     // ------------------------------------------------------------------
-    // Solo la propia persona puede subir, reemplazar o borrar la suya.
-    // La ruta es fija (siempre "avatar.jpg"), así que una foto nueva pisa
-    // a la anterior: nadie puede acumular archivos sueltos en el bucket.
-    match /profilePhotos/{uid}/avatar.jpg {
+    // Solo la propia persona puede subir o borrar la suya.
+    // Punto 116 (2026-12-13): cada foto nueva tiene su propio nombre,
+    // "avatar-{hora}.jpg" (solo números), porque las fotos se guardan un
+    // año en el navegador: si una foto nueva pisara a la anterior con el
+    // mismo nombre, los demás podrían seguir viendo la vieja. Por lo mismo
+    // no hay "update": un archivo subido nunca se reescribe. La app borra
+    // la foto anterior al cambiarla (ProfilePhotoUploader.jsx). El
+    // "avatar.jpg" de antes se puede leer y borrar, pero ya no escribir.
+    match /profilePhotos/{uid}/{fileName} {
       allow read: if request.auth != null;
 
       // El cliente ya redimensiona a 512x512 y exporta a JPEG antes de
@@ -48,8 +53,9 @@ service firebase.storage {
       // servidor, para alguien que llame al SDK directo salteándose la
       // interfaz — misma lógica que el resto de las validaciones de
       // firestore.rules: la interfaz propone, las reglas disponen.
-      allow create, update: if request.auth != null
+      allow create: if request.auth != null
         && request.auth.uid == uid
+        && fileName.matches('avatar-[0-9]+[.]jpg')
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg';
 

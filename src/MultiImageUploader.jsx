@@ -1,6 +1,6 @@
 import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
-import { storage } from "./firebaseStorage";
+import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
 
@@ -45,6 +45,12 @@ import ImageEditor from "./ImageEditor";
   compone un post nuevo), el contador arranca en la cantidad de fotos que
   ya tenía (se sincroniza con `Math.max` cada vez que cambia la cantidad
   de fotos, así que un borrado nunca lo hace retroceder).
+  Punto 116 (paso 2): además, el nombre lleva la hora de subida
+  ("img_{N}_{hora}.jpg"). Entre dos ediciones el contador vuelve a la
+  cantidad de fotos, así que sin la hora una foto nueva podía pisar un
+  archivo que seguía en uso; y como las fotos ahora se guardan un año en
+  el navegador (IMAGE_UPLOAD_METADATA), pisarlo dejaría la foto vieja a la
+  vista. Con la hora, cada foto subida es un archivo nuevo.
 
   Al quitar una foto se intenta borrar el archivo real del bucket
   (`deleteObject`, construido directo desde la URL de descarga — el SDK
@@ -166,8 +172,8 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
 
     setBusy(true);
     try {
-      const fileRef = ref(storage, `${basePath}/img_${slot}.jpg`);
-      await uploadBytes(fileRef, blob, { contentType: "image/jpeg" });
+      const fileRef = ref(storage, `${basePath}/img_${slot}_${Date.now()}.jpg`);
+      await uploadBytes(fileRef, blob, IMAGE_UPLOAD_METADATA);
       const url = await getDownloadURL(fileRef);
       onChange([...images, url]);
     } catch (err) {

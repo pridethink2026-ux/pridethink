@@ -2,7 +2,7 @@ import React, { useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "./firebase";
-import { storage } from "./firebaseStorage";
+import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
 
@@ -27,15 +27,22 @@ import ImageEditor from "./ImageEditor";
      reducido a 512x512 como máximo y en JPEG 0.85, que para fotos pesa
      mucho menos que PNG: una foto de cámara de varios MB queda en unas
      decenas de KB. "Cancelar" (o Escape) no sube nada.
-  4. Se sube SIEMPRE a la misma ruta `profilePhotos/{uid}/avatar.jpg`, así
-     que una foto nueva pisa a la anterior y cada persona nunca ocupa más
-     de un archivo en el bucket (nada que limpiar después).
+  4. Punto 116 (paso 2): cada foto nueva tiene su PROPIO nombre,
+     `profilePhotos/{uid}/avatar-{hora}.jpg`, y se sube con
+     IMAGE_UPLOAD_METADATA (el navegador la guarda un año). Antes iba
+     siempre a `avatar.jpg` y pisaba a la anterior; con la caché de un año
+     eso dejaría la foto vieja a la vista de los demás. Después de guardar
+     la URL nueva se borra el archivo anterior (deleteOldPhoto), así cada
+     persona sigue ocupando un solo archivo. Si falla guardar la URL, se
+     borra el recién subido. storage.rules ya no deja escribir
+     `avatar.jpg`, solo `avatar-{números}.jpg`.
   5. La URL de descarga se guarda en `users/{uid}.photoURL`. Como toda la
      app ya lee ese documento en vivo (AllUsersContext, y los onSnapshot
      de cada pantalla), la foto aparece sola en el muro, el chat, la
      búsqueda y las notificaciones sin ningún refresco manual.
 
-  "Quitar foto" borra el archivo del bucket Y vacía el campo. Si el archivo
+  "Quitar foto" borra el archivo del bucket (el de la URL actual, sea
+  `avatar.jpg` de antes o `avatar-{hora}.jpg`) Y vacía el campo. Si el archivo
   ya no estaba (por ejemplo lo borró Rorby a mano desde la consola), el
   error de borrado se ignora a propósito: lo que de verdad importa para la
   interfaz es que `photoURL` quede vacío.
@@ -66,7 +73,17 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
   const [hovered, setHovered] = useState(null); // null | "change" | "remove"
   const [editingFile, setEditingFile] = useState(null); // File abierto en ImageEditor
 
-  const photoRef = () => ref(storage, `profilePhotos/${uid}/avatar.jpg`);
+  // Borra la foto de la URL dada, solo si es de tu carpeta (no se toca una
+  // URL de otro lado). Si ya no estaba, no pasa nada.
+  const deleteOldPhoto = async (url) => {
+    if (!url) return;
+    try {
+      const oldRef = ref(storage, url);
+      if (oldRef.fullPath.startsWith(`profilePhotos/${uid}/`)) await deleteObject(oldRef);
+    } catch (ignored) {
+      /* el archivo ya no estaba, o la URL no se pudo resolver a una ruta */
+    }
+  };
 
   const handleFile = async (e) => {
     const file = e.target.files && e.target.files[0];
@@ -95,11 +112,18 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
   const handleEdited = async (blob) => {
     setEditingFile(null);
     setBusy(true);
+    const oldURL = photoURL;
+    const newRef = ref(storage, `profilePhotos/${uid}/avatar-${Date.now()}.jpg`);
+    let uploaded = false;
     try {
-      await uploadBytes(photoRef(), blob, { contentType: "image/jpeg" });
-      const url = await getDownloadURL(photoRef());
+      await uploadBytes(newRef, blob, IMAGE_UPLOAD_METADATA);
+      uploaded = true;
+      const url = await getDownloadURL(newRef);
       await updateDoc(doc(db, "users", uid), { photoURL: url });
+      await deleteOldPhoto(oldURL);
     } catch (err) {
+      // La foto nueva no quedó guardada en el perfil: no se deja suelta.
+      if (uploaded) await deleteObject(newRef).catch(() => {});
       // Fallo de red, de permisos de Storage o de Firestore (los errores
       // de "no se pudo abrir la imagen" llegan por handleEditorError).
       setError(t("photo.errorUpload"));
@@ -123,11 +147,7 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
       // Si el archivo ya no existe en el bucket, no es un problema: lo que
       // importa es dejar el campo vacío. Por eso el borrado va en su
       // propio try, separado del updateDoc de abajo.
-      try {
-        await deleteObject(photoRef());
-      } catch (ignored) {
-        /* el archivo ya no estaba */
-      }
+      await deleteOldPhoto(photoURL);
       await updateDoc(doc(db, "users", uid), { photoURL: "" });
     } catch (err) {
       setError(t("photo.errorRemove"));

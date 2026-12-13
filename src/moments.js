@@ -1,7 +1,7 @@
 import { Timestamp, collection, doc, getDoc, serverTimestamp, setDoc, updateDoc, writeBatch } from "firebase/firestore";
 import { deleteObject, getDownloadURL, ref, uploadBytesResumable } from "firebase/storage";
 import { db } from "./firebase";
-import { storage } from "./firebaseStorage";
+import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { sendChatMessage } from "./chatMessages";
 import { deleteVideoFiles, momentVideoPaths } from "./videoStorage";
 
@@ -87,7 +87,7 @@ export class MomentTimeoutError extends Error {
 // tiempo total: en una red lenta pero viva la subida sigue).
 function uploadWithStallTimeout(fileRef, blob) {
   return new Promise((resolve, reject) => {
-    const task = uploadBytesResumable(fileRef, blob, { contentType: "image/jpeg" });
+    const task = uploadBytesResumable(fileRef, blob, IMAGE_UPLOAD_METADATA);
     let timer;
     const arm = () => {
       clearTimeout(timer);

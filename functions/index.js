@@ -579,3 +579,51 @@ async function runOrphanCleanup() {
     megabytes: Math.round((bytes / 1048576) * 10) / 10,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Punto 116, paso 3 — DE UN SOLO USO: caché del navegador en las fotos ya
+// subidas. Desde el paso 2 la app sube cada foto con este mismo
+// Cache-Control (IMAGE_UPLOAD_METADATA en src/firebaseStorage.js); las de
+// antes no lo tienen y el navegador las vuelve a pedir en cada apertura.
+// Solo cambia ese dato de cada archivo: no toca la foto ni su URL (el
+// token de descarga se mantiene). Se salta las que ya lo tienen, así que
+// correrla de nuevo no hace nada. momentImages/ no: se borran solas a los
+// 2 días. Corre sola cada 10 minutos hasta que se borra: una vez que el
+// registro dice "caché de fotos: resumen" con updated: 0, se quita con
+// "npx firebase functions:delete fixImageCacheHeaders --force".
+// OJO: cambiar el dato actualiza la fecha "updated" del archivo, así que la
+// limpieza diaria de carpetas sin post espera 2 días más para esas fotos.
+const IMAGE_CACHE_CONTROL = "private, max-age=31536000, immutable";
+const IMAGE_CACHE_PREFIXES = ["profilePhotos/", "postImages/", "productImages/", "chatImages/"];
+const IMAGE_CACHE_PARALLEL = 10;
+
+exports.fixImageCacheHeaders = onSchedule({ schedule: "every 10 minutes", timeoutSeconds: 540 }, async () => {
+  const bucket = getStorage().bucket();
+  const summary = { checked: 0, updated: 0, skipped: 0, failed: 0 };
+  for (const prefix of IMAGE_CACHE_PREFIXES) {
+    const [files] = await bucket.getFiles({ prefix });
+    summary.checked += files.length;
+    const pending = files.filter(
+      (file) =>
+        String(file.metadata.contentType || "").startsWith("image/") &&
+        file.metadata.cacheControl !== IMAGE_CACHE_CONTROL
+    );
+    summary.skipped += files.length - pending.length;
+    for (let i = 0; i < pending.length; i += IMAGE_CACHE_PARALLEL) {
+      await Promise.all(
+        pending.slice(i, i + IMAGE_CACHE_PARALLEL).map((file) =>
+          file
+            .setMetadata({ cacheControl: IMAGE_CACHE_CONTROL })
+            .then(() => {
+              summary.updated += 1;
+            })
+            .catch((err) => {
+              summary.failed += 1;
+              logger.warn("caché de fotos: no se pudo cambiar", { prefix, err: String(err) });
+            })
+        )
+      );
+    }
+  }
+  logger.info("caché de fotos: resumen", summary);
+});
