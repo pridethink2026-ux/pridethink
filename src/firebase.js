@@ -5,7 +5,13 @@ import {
   browserLocalPersistence,
   browserSessionPersistence,
 } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+  terminate,
+  clearIndexedDbPersistence,
+} from "firebase/firestore";
 import { startAppCheck } from "./appCheck";
 
 const firebaseConfig = {
@@ -32,4 +38,32 @@ startAppCheck(app);
 export const auth = initializeAuth(app, {
   persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
 });
-export const db = getFirestore(app);
+
+// Punto 114 (paso 4): caché local de Firestore guardada en el teléfono
+// (IndexedDB). Al abrir la app, el Chat, el Muro y el resto muestran al
+// instante lo último que se vio y después se ponen al día con el servidor
+// (antes la caché era solo en memoria y todo se volvía a pedir al reabrir).
+// persistentMultipleTabManager: varias pestañas comparten la misma caché.
+// Si el navegador no deja usar IndexedDB (algunos modos privados), Firebase
+// sigue solo con la caché en memoria, como antes.
+// OJO: un snapshot puede llegar primero de la caché (metadata.fromCache),
+// con datos viejos o incompletos. Lo que decide algo con el primer valor
+// ("no existe", "no hay más páginas") tiene que esperar al servidor, como
+// ya hacen Root.jsx, ThemeContext.jsx, feedPosts.js y Chat.jsx.
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
+
+// Al cerrar sesión se borra la caché del teléfono (mensajes, posts y
+// perfiles de esa cuenta), para que quien use el teléfono después no los
+// encuentre ahí. Firestore queda apagado: después hay que recargar la
+// página. Si falla (por ejemplo, otra pestaña de la app abierta), la caché
+// queda como estaba, pero no impide cerrar la sesión.
+export async function clearLocalData() {
+  try {
+    await terminate(db);
+    await clearIndexedDbPersistence(db);
+  } catch (err) {
+    console.error("firebase: no se pudo borrar la caché local", err.code || err);
+  }
+}

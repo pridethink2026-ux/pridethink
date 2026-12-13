@@ -54,6 +54,7 @@ import { usePushStatus, useViewingChatBeacon } from "./push";
 import GiftNotification from "./GiftNotification";
 import ImageViewer from "./ImageViewer";
 import ImageEditor from "./ImageEditor";
+import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
 
 /*
   Chat
@@ -183,7 +184,9 @@ import ImageEditor from "./ImageEditor";
   sesión, sus últimos mensajes (seedCache) hasta que llegan los de ahora.
   La lista de mensajes (MessageList) y cada burbuja (MessageBubble) están
   en React.memo: escribir, grabar o un mensaje nuevo ya no vuelven a
-  dibujar toda la conversación, solo lo que cambió.
+  dibujar toda la conversación, solo lo que cambió. Las fotos usan
+  PhotoFrame: lugar reservado mientras cargan, solo bajan las que están
+  por verse y "Reintentar" si fallan (handleMediaResize evita saltos).
 */
 
 const MAX_RECORD_SECONDS = 60;
@@ -1038,11 +1041,13 @@ const styles = {
     padding: "2px",
     lineHeight: 0,
   },
+  // Punto 114 (paso 7): es el marco de PhotoFrame, con ancho fijo para
+  // reservar el lugar antes de que cargue (con "width: 100%" medía 0 hasta
+  // tener la foto). Alto: 4:5 mientras carga, después el de la foto.
   imageBubbleImg: {
-    maxWidth: "240px",
-    width: "100%",
+    width: "240px",
+    maxWidth: "100%",
     borderRadius: "18px",
-    display: "block",
     cursor: "pointer",
   },
   audioMessage: {
@@ -1553,6 +1558,7 @@ const MessageBubble = React.memo(function MessageBubble({
   marginTop = 12,
   timeLabel = null,
   touch = false,
+  onMediaResize,
 }) {
   const { open, setOpen, containerRef, triggerProps } = useReactionPicker();
   const corners = bubbleCorners(mine, groupFirst, groupLast);
@@ -1586,11 +1592,11 @@ const MessageBubble = React.memo(function MessageBubble({
       >
         {message.imageUrl ? (
           <div style={styles.imageBubble}>
-            <img
+            <PhotoFrame
               src={message.imageUrl}
-              alt=""
-              style={{ ...styles.imageBubbleImg, ...bubbleCorners(mine, groupFirst, groupLast, 18) }}
+              frameStyle={{ ...styles.imageBubbleImg, ...bubbleCorners(mine, groupFirst, groupLast, 18) }}
               onClick={() => setImageViewerOpen(true)}
+              onSizeChange={onMediaResize}
             />
             {message.text && (
               <div style={bubbleStyle}>
@@ -2309,9 +2315,13 @@ const NO_MESSAGES = {
     servidor le pone la hora, y tardaría en verse.
   Todos escriben en un mismo mapa por id. Solo se rehace el objeto de un
   mensaje que cambió (docChanges), así MessageBubble (memo) no vuelve a
-  dibujar los demás. Un "removed" no se borra: con el límite, un mensaje
-  puede salir de una página sin haberse borrado, y los únicos mensajes que
-  se borran (punto 90) son los que ya nadie ve.
+  dibujar los demás. Un "removed" de una página ya confirmada por el
+  servidor no se borra: con el límite, un mensaje puede salir de una página
+  sin haberse borrado, y los únicos mensajes que se borran (punto 90) son
+  los que ya nadie ve. Hasta esa confirmación sí se borra (punto 114, caché
+  local): lo que trajo la caché del teléfono y el servidor no tiene en esa
+  página (por ejemplo, la caché tenía mensajes viejos y mientras tanto
+  llegaron muchos nuevos) no debe quedar en pantalla con un hueco en medio.
   captureOlderAnchor: se llama justo antes de sumar mensajes viejos, para
   que Chat guarde dónde estaba la lista y no se mueva lo que lees.
   → { messages, ready, hasMore, loadingMore, cursorMs, loadMore }
@@ -2331,10 +2341,13 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
     const session = { key, cursors: [], unsubs: [], loading: false };
     sessionRef.current = session;
 
-    const apply = (snap) => {
+    const apply = (snap, dropRemoved) => {
       let changed = false;
       snap.docChanges().forEach((change) => {
-        if (change.type === "removed") return;
+        if (change.type === "removed") {
+          if (dropRemoved && byId.delete(change.doc.id)) changed = true;
+          return;
+        }
         const d = change.doc;
         // "estimate": un mensaje recién enviado ya trae una hora (la local)
         // mientras el servidor pone la suya (punto 104: hora y día).
@@ -2365,7 +2378,7 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
           (snap) => {
             const adds = snap.docChanges().some((c) => c.type === "added");
             if (index > 0 && adds) captureOlderAnchor();
-            const changed = apply(snap);
+            const changed = apply(snap, session.cursors[index] === undefined);
             const extra = {};
             // Una respuesta vacía de la caché no cuenta: puede que todavía
             // no sepa nada de esta conversación.
@@ -2395,7 +2408,7 @@ function useChatMessages(myUid, chatId, captureOlderAnchor) {
     session.unsubs.push(
       onSnapshot(
         query(messagesRef, orderBy("createdAt", "asc"), startAfter(openedAt)),
-        (snap) => publish(apply(snap), null),
+        (snap) => publish(apply(snap, false), null),
         (err) => console.error("chat: no se pudieron cargar los mensajes nuevos", err.code)
       )
     );
@@ -2474,6 +2487,7 @@ const MessageList = React.memo(function MessageList({
   onOpenProduct,
   touch,
   loadingOlder,
+  onMediaResize,
 }) {
   const { t, language } = useLanguage();
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
@@ -2514,6 +2528,7 @@ const MessageList = React.memo(function MessageList({
               marginTop={newDay ? 6 : groupFirst ? 12 : 2}
               timeLabel={groupLast ? formatMessageTime(ms, language) : null}
               touch={touch}
+              onMediaResize={onMediaResize}
             />
           </React.Fragment>
         );
@@ -2928,6 +2943,21 @@ export default function Chat({
     const area = messagesAreaRef.current;
     if (area && stuckToEndRef.current) area.scrollTop = area.scrollHeight;
   };
+  // Punto 114 (paso 7): una foto del chat pasó del lugar reservado (4:5) a
+  // su alto real. Si estabas al final, sigues al final; si la foto está
+  // arriba de lo que lees y el navegador no lo corrige solo (Safari), se
+  // corre la lista lo mismo que creció, así no salta.
+  const handleMediaResize = useCallback((frame, delta) => {
+    const area = messagesAreaRef.current;
+    if (!area) return;
+    if (stuckToEndRef.current) {
+      area.scrollTop = area.scrollHeight;
+      return;
+    }
+    if (delta && !NATIVE_SCROLL_ANCHORING && frame.getBoundingClientRect().top < area.getBoundingClientRect().top) {
+      area.scrollTop += delta;
+    }
+  }, []);
   const stopFollowing = () => {
     followingRef.current = false;
   };
@@ -3613,6 +3643,7 @@ export default function Chat({
                       onOpenProduct={handleOpenProduct}
                       touch={touch}
                       loadingOlder={live.loadingMore}
+                      onMediaResize={handleMediaResize}
                     />
                   )}
                 </div>

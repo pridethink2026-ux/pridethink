@@ -25,6 +25,7 @@ import MomentsStrip from "./MomentsStrip";
 import { useMoments } from "./MomentsContext";
 import { useSavedPosts } from "./SavedPostsContext";
 import ImageViewer from "./ImageViewer";
+import PhotoFrame from "./PhotoFrame";
 import { notify, timeAgo, extractHashtags, splitTextWithHashtags } from "./utils";
 import { useLanguage } from "./LanguageContext";
 import ReportButton from "./ReportButton";
@@ -289,10 +290,11 @@ const styles = {
   // la grilla quede pareja, tocar una imagen abre el original sin
   // recortar en ImageViewer.jsx). Para 3 fotos, la segunda fila queda con
   // una sola celda ocupada — interpretación más simple de "grilla 2x2".
+  // Punto 114 (paso 6): marco de PhotoFrame. 4:5 mientras carga y después
+  // la proporción de la foto (sigue sin recortar).
   postImageSingle: {
     width: "100%",
     borderRadius: "14px",
-    display: "block",
     cursor: "pointer",
     marginBottom: "12px",
   },
@@ -306,11 +308,10 @@ const styles = {
     marginBottom: "12px",
     position: "relative",
   },
+  // Marco de PhotoFrame (cuadrado fijo: la foto se recorta con "cover").
   postImageGridItem: {
     width: "100%",
-    aspectRatio: "1 / 1",
-    objectFit: "cover",
-    display: "block",
+    borderRadius: 0, // las esquinas las pone la grilla (pt-skeleton trae 8px)
     cursor: "pointer",
   },
   // Mismo criterio que StoreScreen.jsx/ProductDetailScreen.jsx: indica
@@ -900,22 +901,26 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           {post.text && (
             <p style={styles.postText}>{renderPostText(post.text, allUsers, onHashtagClick, onOpenProfile)}</p>
           )}
+          {/* Punto 114 (paso 6): PhotoFrame reserva el lugar de la foto
+              antes de que cargue (antes la tarjeta no sabía cuánto iba a
+              medir y una descarga cortada dejaba un hueco vacío), solo baja
+              las que están por verse y deja reintentar si falla. */}
           {images.length === 1 ? (
-            <img
+            <PhotoFrame
               src={images[0]}
-              alt=""
-              style={styles.postImageSingle}
+              frameStyle={styles.postImageSingle}
               onClick={() => setViewer({ startIndex: 0 })}
             />
           ) : (
             images.length > 1 && (
               <div style={styles.postImageGrid}>
                 {images.map((url, i) => (
-                  <img
+                  <PhotoFrame
                     key={url + i}
                     src={url}
-                    alt=""
-                    style={styles.postImageGridItem}
+                    ratio="1 / 1"
+                    fixedRatio
+                    frameStyle={styles.postImageGridItem}
                     onClick={() => setViewer({ startIndex: i })}
                   />
                 ))}

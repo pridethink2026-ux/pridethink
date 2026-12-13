@@ -1,5 +1,5 @@
 import React, { useState, useEffect, Suspense } from "react";
-import { auth, db } from "./firebase";
+import { auth, db, clearLocalData } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import {
   doc,
@@ -676,6 +676,11 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     // FIREBASE: auth (real) - cierra la sesión. Root.jsx ve que ya no hay
     // sesión y vuelve a la pantalla de entrada.
     await signOut(auth);
+    // Punto 114: borra la caché local de Firestore de este teléfono (ver
+    // firebase.js). Firestore queda apagado, así que se recarga la página:
+    // abre de nuevo en la pantalla de entrada.
+    await clearLocalData();
+    window.location.reload();
   };
 
   if (!user) {
