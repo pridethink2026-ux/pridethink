@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "./firebase";
-import { syncAvatarMemory } from "./avatarMemory";
+import { syncAvatarImages } from "./avatarImages";
 
 /*
   AllUsersContext
@@ -76,9 +76,9 @@ export function AllUsersProvider({ children }) {
       collection(db, "users"),
       (snap) => {
         const list = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
-        // Punto 116: olvida las fotos recordadas que ya no son las de
-        // cada perfil (ver avatarMemory.js).
-        syncAvatarMemory(currentUid, list);
+        // Punto 116: olvida las fotos de perfil guardadas en el teléfono
+        // que ya no son las de cada perfil (ver avatarImages.js).
+        syncAvatarImages(currentUid, list);
         setUsers(list);
         setReady(true);
       },

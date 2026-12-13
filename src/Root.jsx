@@ -5,6 +5,7 @@ import { doc, onSnapshot } from "firebase/firestore";
 import AuthScreen from "./AuthScreen";
 import { useLanguage } from "./LanguageContext";
 import { lazyWithReload, LoadErrorBoundary } from "./lazyLoad";
+import { preloadAvatarImages, PRELOAD_WAIT_MS } from "./avatarImages";
 
 // La app con sesión baja aparte (punto 68, commit 8): la pantalla de
 // entrada no la necesita.
@@ -31,6 +32,11 @@ const LoggedInApp = lazyWithReload(() => import(/* webpackChunkName: "app" */ ".
 
   La pantalla de carga usa el tema guardado (no la paleta de la entrada):
   la ve sobre todo quien ya tiene sesión, justo antes de su app.
+
+  Punto 116 (paso 6): apenas se sabe quién entró, se leen las fotos de
+  perfil guardadas en el teléfono (avatarImages.js) y la app espera a que
+  estén listas, como mucho PRELOAD_WAIT_MS, para que los avatares salgan
+  al instante desde el primer dibujo.
 */
 
 const LOADING_TIMEOUT_MS = 10000;
@@ -87,8 +93,29 @@ export default function Root() {
     if (uid) import(/* webpackChunkName: "app" */ "./LoggedInApp").catch(() => {});
   }, [uid]);
 
+  // Fotos de perfil guardadas (punto 116): uid para el que ya están listas
+  // (o se dejó de esperar).
+  const [avatarsReadyFor, setAvatarsReadyFor] = useState(null);
+  useEffect(() => {
+    if (!uid) return undefined;
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      setAvatarsReadyFor(uid);
+    };
+    preloadAvatarImages(uid).then(finish);
+    const timer = setTimeout(finish, PRELOAD_WAIT_MS);
+    return () => {
+      done = true;
+      clearTimeout(timer);
+    };
+  }, [uid]);
+
   const checkingProfile = !!uid && hasProfile === undefined;
-  const showLoading = authUser === undefined || (checkingProfile && !sawLoggedOut);
+  const waitingAvatars = !!uid && avatarsReadyFor !== uid;
+  const showLoading =
+    authUser === undefined || ((checkingProfile || waitingAvatars) && !sawLoggedOut);
 
   useEffect(() => {
     setTimedOut(false);

@@ -2,10 +2,10 @@ import React, { useRef, useState } from "react";
 import { getIdentityColors } from "./identityStyles";
 import { auth } from "./firebase";
 import { useAllUsersReady } from "./AllUsersContext";
-import { forgetPhoto, getRememberedPhoto, rememberPhoto } from "./avatarMemory";
+import { saveAvatarImage, useStoredAvatar } from "./avatarImages";
 
-// Fotos que ya terminaron de cargar en esta sesión (también sirve para los
-// avatares sin uid, que no se recuerdan en avatarMemory.js).
+// Fotos que ya terminaron de bajar de internet en esta sesión (también
+// sirve para los avatares sin uid, que no se guardan en el teléfono).
 const loadedThisSession = new Set();
 
 /*
@@ -41,16 +41,21 @@ const loadedThisSession = new Set();
   FOTO AL INSTANTE (punto 116, 2026-12-13, pedido de Rorby: "como en
   Instagram"). Las iniciales salen SOLO si la persona no tiene foto (o si
   su foto no carga):
-  - Mientras no llegan los perfiles (useAllUsersReady), se usa la foto
-    recordada en el teléfono para ese uid (avatarMemory.js). Cuando
-    llegan, manda el photoURL de la prop.
-  - Si esa foto ya cargó antes en este teléfono (recordada, o ya vista en
-    esta sesión), va directo, sin fundido, sobre un fondo liso del tema
-    (lo que tarda el iPhone en abrirla de la caché del navegador).
-  - Si es la primera vez: brillo de carga (pt-skeleton) y la foto aparece
-    con un fundido corto al terminar de bajar. Ahí se anota como recordada.
-  Al Avatar le alcanza con useAllUsersReady (cambia una sola vez): no lee
-  la lista de usuarios, así que no se redibuja con cada cambio de perfil.
+  - La imagen de cada foto de perfil ya vista se guarda EN EL TELÉFONO
+    (IndexedDB, avatarImages.js, paso 6). Mientras no llegan los perfiles
+    (useAllUsersReady) se usa la guardada para ese uid; cuando llegan,
+    manda el photoURL de la prop, y si es la misma foto se sigue mostrando
+    la guardada.
+  - Foto guardada: se muestra desde el teléfono, entera, sin internet y
+    sin fundido. Ya bajada en esta sesión: igual, sin fundido.
+  - Primera vez: brillo de carga (pt-skeleton) y la foto aparece con un
+    fundido corto al terminar de bajar; ahí se guarda en el teléfono (se
+    usa desde la próxima vez: no se cambia la que está en pantalla).
+  - Sin perfiles todavía y sin foto guardada: brillo de carga (todavía no
+    se sabe si la persona tiene foto).
+  Al Avatar le alcanza con useAllUsersReady (cambia una sola vez) y la
+  foto guardada de SU uid: no lee la lista de usuarios, así que no se
+  redibuja con cada cambio de perfil.
 
   `onPhotoClick` (opcional, punto 63): a diferencia de `onClick` (que se
   dispara siempre), solo se llama si de verdad se está mostrando la foto —
@@ -173,38 +178,59 @@ export default function Avatar({
   // cambia su foto por otra, la nueva se vuelva a intentar sola sin
   // necesidad de un useEffect que resetee el estado.
   const [failedPhoto, setFailedPhoto] = useState(null);
-  // Igual que failedPhoto: la URL que ya terminó de cargar.
+  // Igual que failedPhoto: la imagen (src) que ya terminó de cargar.
   const [loadedPhoto, setLoadedPhoto] = useState(null);
+  // Solo para volver a dibujar cuando la guardada no abre (handleError).
+  const [, setRetries] = useState(0);
 
-  // Punto 116: antes de que lleguen los perfiles, la foto recordada.
+  // Punto 116 (paso 6): la foto guardada en el teléfono para este uid.
   const profilesReady = useAllUsersReady();
   const account = auth.currentUser?.uid || null;
-  const remembered = getRememberedPhoto(account, uid);
-  const url = photoURL || (!profilesReady ? remembered : null) || null;
+  const stored = useStoredAvatar(account, uid);
+  // La dirección de Storage de la foto: la del perfil, o la guardada
+  // mientras no llegan los perfiles.
+  const url = photoURL || (!profilesReady && stored ? stored.url : null) || null;
 
-  const showPhoto = !!url && failedPhoto !== url;
-  // ¿Ya cargó antes en este teléfono? Se decide una vez por URL (al
-  // anotarla después de cargar no tiene que cortar el fundido).
-  const instantRef = useRef({ url: null, instant: false });
-  if (instantRef.current.url !== url) {
-    instantRef.current = { url, instant: !!url && (remembered === url || loadedThisSession.has(url)) };
+  // Qué imagen se pone y si va sin fundido: se decide UNA vez por foto (si
+  // se guarda mientras está en pantalla, no se cambia la que ya se ve).
+  const sourceRef = useRef({ url: null, src: null, local: false, instant: false });
+  if (sourceRef.current.url !== url) {
+    const local = !!url && !!stored && stored.url === url;
+    sourceRef.current = {
+      url,
+      src: local ? stored.src : url,
+      local,
+      instant: local || (!!url && loadedThisSession.has(url)),
+    };
   }
-  const instant = instantRef.current.instant;
-  const photoReady = showPhoto && (instant || loadedPhoto === url);
+  const { src, local, instant } = sourceRef.current;
+
+  const showPhoto = !!src && failedPhoto !== src;
+  const photoReady = showPhoto && (instant || loadedPhoto === src);
+  // Todavía no se sabe si tiene foto: brillo de carga, no iniciales.
+  const unknownYet = !url && !profilesReady && !!uid;
 
   const handleLoad = () => {
-    loadedThisSession.add(url);
-    rememberPhoto(account, uid, url);
-    setLoadedPhoto(url);
+    if (!local) {
+      loadedThisSession.add(url);
+      saveAvatarImage(account, uid, url);
+    }
+    setLoadedPhoto(src);
   };
   const handleError = () => {
-    if (remembered === url) forgetPhoto(account, uid);
-    setFailedPhoto(url);
+    if (local) {
+      // La guardada no abre: se baja de internet como la primera vez.
+      sourceRef.current = { url, src: url, local: false, instant: false };
+      setLoadedPhoto(null);
+      setRetries((n) => n + 1);
+      return;
+    }
+    setFailedPhoto(src);
   };
   // Una foto que ya estaba en la caché puede terminar de cargar antes de
   // que React escuche "load": se mira si ya está completa al montarla.
   const photoRef = (img) => {
-    if (img && img.complete && img.naturalWidth > 0 && loadedPhoto !== url) handleLoad();
+    if (img && img.complete && img.naturalWidth > 0 && loadedPhoto !== src) handleLoad();
   };
   const photoClickable = showPhoto && !!onPhotoClick;
   const handleClick = (e) => {
@@ -302,13 +328,15 @@ export default function Avatar({
         <div className={photoReady ? undefined : "pt-skeleton"} style={photoBoxStyle}>
           <img
             ref={photoRef}
-            src={url}
+            src={src}
             alt={name || ""}
             style={photoStyle}
             onLoad={handleLoad}
             onError={handleError}
           />
         </div>
+      ) : unknownYet ? (
+        <div className="pt-skeleton" style={photoBoxStyle} />
       ) : (
         <div style={style}>{getInitials(name)}</div>
       )}
