@@ -1408,6 +1408,21 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 
 ## Notas importantes de configuración
 
+- **CORS del bucket de Storage** (aplicado por Rorby en Cloud Shell el 2026-12-13, punto 116, paso 6). Antes no tenía nada (`null`). Ahora permite **solo leer (GET)** desde `https://pridethink.vercel.app` y `http://localhost:3000`, para que la app pueda copiar las fotos de perfil con `fetch()` y guardarlas en el teléfono (`avatarImages.js`). No da acceso a nadie nuevo (cada foto sigue necesitando el token de su dirección) y no afecta las subidas. Las vistas previas de Vercel (otros dominios) no están incluidas. Configuración aplicada (`cors.json`):
+    ```
+    [
+      {
+        "origin": ["https://pridethink.vercel.app", "http://localhost:3000"],
+        "method": ["GET"],
+        "maxAgeSeconds": 3600
+      }
+    ]
+    ```
+    - Aplicar: `gcloud storage buckets update gs://pridethink-prototipo.firebasestorage.app --cors-file=cors.json` (reemplaza la configuración entera).
+    - Ver la actual: `gcloud storage buckets describe gs://pridethink-prototipo.firebasestorage.app --format="default(cors_config)"`.
+    - **Deshacer:** `gcloud storage buckets update gs://pridethink-prototipo.firebasestorage.app --clear-cors`.
+    - Para probarla hace falta descargar una foto real: un archivo que no existe responde 403 con `Access-Control-Allow-Origin: *` siempre, con o sin CORS, y no demuestra nada.
+
 - Firestore ya NO depende del modo de prueba una vez publicadas las reglas de `firestore.rules` (ver arriba). Si en algún momento deja de funcionar la lectura/escritura y las reglas ya están publicadas, revisar en la consola de Firebase si algún error de permisos aparece en la pestaña de uso, o si el código está pidiendo algo que las reglas no contemplan.
 - **CUIDADO con imports no usados en el código**: Vercel compila con `CI=true`, lo que convierte cualquier advertencia de ESLint (como una importación no utilizada) en un error que **rompe el despliegue por completo**, aunque en el navegador local (`npm start`) solo se vea como advertencia amarilla sin problema. Esto ya causó que 5 despliegues seguidos fallaran en silencio sin que se notara hasta revisar el dashboard de Vercel. Cualquier cambio de código debe revisarse contra esto antes de hacer `git push`.
 - **Colores del código = variables CSS, no valores fijos**: ningún archivo de pantalla (`App.js`, `AuthProfile.jsx`, `UserProfile.jsx`, `Chat.jsx`, `Feed.jsx`, `Search.jsx`, `Notifications.jsx`, `FollowListModal.jsx`, `ProfileAbout.jsx`, `ReportButton.jsx`, `Reactions.jsx`, `SavedPosts.jsx`, `PostView.jsx`, `SharePostModal.jsx`, `Mentions.jsx`, `Explore.jsx`, `Groups.jsx`, `GroupView.jsx`, `Events.jsx`, `EventView.jsx`, `VerifiedBadge.jsx`, `Stickers.jsx`, `ProfilePhotoUploader.jsx`) usa colores hex/rgba fijos — todos usan `var(--bg)`, `var(--surface)`, `var(--accent2)`, etc. Si se agrega una pantalla o componente nuevo, debe seguir el mismo patrón para que respete el tema activo. Las paletas viven únicamente en `src/themes.js`, que además de los colores base define variantes "suaves" para fondos/bordes de mensajes: `--accent2-soft/-softer/-soft-border` (usadas para errores, acentos rosa/coral) y `--accent-soft/-softer/-soft-border` (usadas para mensajes de éxito, con el otro color de acento del tema, para que se distingan visualmente de un error). `themes.js` también define `--font-display`/`--font-body` (tipografía, no color), aplicadas siempre igual sin importar el tema.
