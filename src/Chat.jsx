@@ -1,4 +1,4 @@
-import React, { useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { auth, db } from "./firebase";
 import { useUserProfile } from "./AllUsersContext";
 import { storage } from "./firebaseStorage";
@@ -9,6 +9,8 @@ import {
   onSnapshot,
   query,
   orderBy,
+  where,
+  limit,
   startAfter,
   Timestamp,
   updateDoc,
@@ -171,6 +173,17 @@ import ImageEditor from "./ImageEditor";
   van a rechazar. Si no está en línea, debajo del nombre se muestra
   "Últ. vez hace X" (`formatLastSeen`, reutiliza `timeAgo()` — formato
   relativo en español, igual que los posts).
+
+  CARGA DE MENSAJES (punto 114, ver useChatMessages): al abrir una
+  conversación se piden solo los últimos MESSAGES_PAGE mensajes, y al
+  subir hasta arriba se suman de a MESSAGES_PAGE más (sin mover lo que
+  estás leyendo). Mensajes y resumen se piden a la vez (antes se esperaba
+  el resumen para pedir los mensajes). Mientras carga se ven burbujas
+  grises (MessagesSkeleton) o, si ya abriste esa conversación en esta
+  sesión, sus últimos mensajes (seedCache) hasta que llegan los de ahora.
+  La lista de mensajes (MessageList) y cada burbuja (MessageBubble) están
+  en React.memo: escribir, grabar o un mensaje nuevo ya no vuelven a
+  dibujar toda la conversación, solo lo que cambió.
 */
 
 const MAX_RECORD_SECONDS = 60;
@@ -1524,7 +1537,10 @@ function SendingVoiceNote({ id, duration, groupFirst = true }) {
 // Punto 104: groupFirst/groupLast (lugar en el grupo, ver sameGroup),
 // marginTop (espacio con el de arriba), timeLabel (la hora, solo en el
 // último del grupo) y touch (letra un poco más grande en el celular).
-function MessageBubble({
+// Punto 114: React.memo. Las props son textos, números y el mismo objeto
+// "message" mientras el mensaje no cambie (useChatMessages lo reutiliza),
+// así que solo se vuelve a dibujar la burbuja que cambió.
+const MessageBubble = React.memo(function MessageBubble({
   message,
   mine,
   currentUid,
@@ -1645,7 +1661,7 @@ function MessageBubble({
       )}
     </div>
   );
-}
+});
 
 // ---------------------------------------------------------------------
 // Punto 104: grupos de mensajes, hora y separadores de día
@@ -2234,6 +2250,286 @@ function ComposerTextarea({ inputRef, touch, value, onChange, onKeyDown, placeho
   );
 }
 
+// ---------------------------------------------------------------------
+// Punto 114: carga de mensajes por páginas
+// ---------------------------------------------------------------------
+
+// Cuántos mensajes trae la primera página y cada página más vieja.
+const MESSAGES_PAGE = 30;
+// A qué distancia del borde de arriba (px) se pide la página anterior.
+const LOAD_OLDER_MARGIN_PX = 400;
+// Copia en memoria de lo último que viste en cada conversación (solo
+// mientras la app está abierta, nunca en el dispositivo): al volver a
+// abrirla se ve al instante mientras llegan los mensajes de ahora. Hasta
+// SEED_CHATS conversaciones (la más vieja se descarta) y SEED_MAX mensajes
+// cada una (las notas de voz viajan dentro del mensaje: pesan).
+const SEED_CHATS = 8;
+const SEED_MAX = MESSAGES_PAGE;
+const seedCache = new Map(); // `${uid}|${chatId}` → mensajes
+const EMPTY_LIST = [];
+
+function rememberSeed(key, messages) {
+  seedCache.delete(key);
+  seedCache.set(key, messages.slice(-SEED_MAX));
+  while (seedCache.size > SEED_CHATS) seedCache.delete(seedCache.keys().next().value);
+}
+
+function forgetSeed(key) {
+  seedCache.delete(key);
+}
+
+function sortMessages(byId) {
+  return Array.from(byId.values()).sort(
+    (a, b) => messageMs(a) - messageMs(b) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
+  );
+}
+
+const NO_MESSAGES = {
+  key: null,
+  messages: EMPTY_LIST,
+  ready: false,
+  hasMore: false,
+  loadingMore: false,
+  cursorMs: 0,
+};
+
+/*
+  Mensajes de una conversación, de a MESSAGES_PAGE (mismo esquema que el
+  Muro, feedPosts.js):
+  - openedAt: la hora al abrirla. Todo se reparte por esa hora, así no
+    quedan huecos entre las páginas aunque el reloj del teléfono esté
+    corrido.
+  - Páginas (createdAt <= openedAt, la más nueva primero, limit): cada una
+    es su propio onSnapshot (reacciones en vivo también en mensajes viejos)
+    y su cursor (el mensaje más viejo) se fija con el primer snapshot DEL
+    SERVIDOR: uno de la caché puede venir incompleto.
+  - Mensajes nuevos (createdAt > openedAt): un listener aparte, sin límite
+    (solo lo que llega mientras la tienes abierta). startAfter y no
+    where(">"): un where no incluye un mensaje recién enviado hasta que el
+    servidor le pone la hora, y tardaría en verse.
+  Todos escriben en un mismo mapa por id. Solo se rehace el objeto de un
+  mensaje que cambió (docChanges), así MessageBubble (memo) no vuelve a
+  dibujar los demás. Un "removed" no se borra: con el límite, un mensaje
+  puede salir de una página sin haberse borrado, y los únicos mensajes que
+  se borran (punto 90) son los que ya nadie ve.
+  captureOlderAnchor: se llama justo antes de sumar mensajes viejos, para
+  que Chat guarde dónde estaba la lista y no se mueva lo que lees.
+  → { messages, ready, hasMore, loadingMore, cursorMs, loadMore }
+  ready: llegó la primera página (o falló). cursorMs: hora del mensaje más
+  viejo pedido, para no seguir pidiendo lo que eliminaste (hiddenAt).
+*/
+function useChatMessages(myUid, chatId, captureOlderAnchor) {
+  const key = myUid && chatId ? `${myUid}|${chatId}` : null;
+  const [state, setState] = useState(NO_MESSAGES);
+  const sessionRef = useRef(null);
+
+  useEffect(() => {
+    if (!key) return undefined;
+    const openedAt = Timestamp.now();
+    const byId = new Map();
+    const messagesRef = collection(db, "chats", chatId, "messages");
+    const session = { key, cursors: [], unsubs: [], loading: false };
+    sessionRef.current = session;
+
+    const apply = (snap) => {
+      let changed = false;
+      snap.docChanges().forEach((change) => {
+        if (change.type === "removed") return;
+        const d = change.doc;
+        // "estimate": un mensaje recién enviado ya trae una hora (la local)
+        // mientras el servidor pone la suya (punto 104: hora y día).
+        byId.set(d.id, { id: d.id, ...d.data({ serverTimestamps: "estimate" }) });
+        changed = true;
+      });
+      return changed;
+    };
+
+    const publish = (changed, extra) =>
+      setState((prev) => {
+        const base = prev.key === key ? prev : { ...NO_MESSAGES, key };
+        return { ...base, ...(changed || base.messages === EMPTY_LIST ? { messages: sortMessages(byId) } : null), ...extra };
+      });
+
+    session.openPage = (index, after) => {
+      session.cursors[index] = undefined;
+      const q = query(
+        messagesRef,
+        where("createdAt", "<=", openedAt),
+        orderBy("createdAt", "desc"),
+        ...(after ? [startAfter(after)] : []),
+        limit(MESSAGES_PAGE)
+      );
+      session.unsubs.push(
+        onSnapshot(
+          q,
+          (snap) => {
+            const adds = snap.docChanges().some((c) => c.type === "added");
+            if (index > 0 && adds) captureOlderAnchor();
+            const changed = apply(snap);
+            const extra = {};
+            // Una respuesta vacía de la caché no cuenta: puede que todavía
+            // no sepa nada de esta conversación.
+            if (index === 0 && (!snap.metadata.fromCache || !snap.empty)) extra.ready = true;
+            if (session.cursors[index] === undefined && !snap.metadata.fromCache) {
+              const full = snap.size === MESSAGES_PAGE;
+              const cursor = full ? snap.docs[snap.docs.length - 1] : null;
+              session.cursors[index] = cursor;
+              session.loading = false;
+              extra.hasMore = full;
+              extra.loadingMore = false;
+              extra.cursorMs = cursor ? messageMs(cursor.data({ serverTimestamps: "estimate" })) : 0;
+            }
+            publish(changed, extra);
+          },
+          (err) => {
+            console.error("chat: no se pudieron cargar los mensajes", index, err.code);
+            if (session.cursors[index] === undefined) session.cursors[index] = null;
+            session.loading = false;
+            publish(false, { ready: true, hasMore: false, loadingMore: false });
+          }
+        )
+      );
+    };
+
+    session.openPage(0, null);
+    session.unsubs.push(
+      onSnapshot(
+        query(messagesRef, orderBy("createdAt", "asc"), startAfter(openedAt)),
+        (snap) => publish(apply(snap), null),
+        (err) => console.error("chat: no se pudieron cargar los mensajes nuevos", err.code)
+      )
+    );
+
+    return () => {
+      session.unsubs.forEach((stop) => stop());
+      if (sessionRef.current === session) sessionRef.current = null;
+    };
+  }, [key, chatId, captureOlderAnchor]);
+
+  // Pide la página anterior: solo si la última ya tiene su cursor y venía
+  // llena, y una a la vez.
+  const loadMore = useCallback(() => {
+    const session = sessionRef.current;
+    if (!session || session.loading) return;
+    const last = session.cursors[session.cursors.length - 1];
+    if (!last) return;
+    session.loading = true;
+    setState((prev) => (prev.key === session.key ? { ...prev, loadingMore: true } : prev));
+    session.openPage(session.cursors.length, last);
+  }, []);
+
+  const current = state.key === key && key ? state : NO_MESSAGES;
+  return { ...current, loadMore };
+}
+
+// Burbujas grises mientras llega la primera página (punto 114), en vez de
+// la lista vacía. Abajo, como los mensajes.
+const SKELETON_BUBBLES = [
+  { mine: false, width: "58%", height: 38 },
+  { mine: false, width: "36%", height: 38 },
+  { mine: true, width: "48%", height: 38 },
+  { mine: false, width: "64%", height: 56 },
+  { mine: true, width: "30%", height: 38 },
+  { mine: true, width: "54%", height: 38 },
+];
+
+function MessagesSkeleton() {
+  return (
+    <div style={{ marginTop: "auto" }} aria-hidden="true">
+      {SKELETON_BUBBLES.map((b, i) => (
+        <div key={i} style={styles.bubbleRow(b.mine, i === 0 ? 0 : 10)}>
+          <div className="pt-skeleton" style={{ width: b.width, height: `${b.height}px`, borderRadius: "18px" }} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+const olderLoaderStyle = {
+  display: "flex",
+  justifyContent: "center",
+  padding: "6px 0 10px",
+};
+const olderSpinnerStyle = {
+  width: "18px",
+  height: "18px",
+  borderRadius: "50%",
+  border: "2px solid var(--border)",
+  borderTopColor: "var(--accent2)",
+  display: "inline-block",
+};
+
+// La conversación (punto 114): en React.memo, así escribir en el cuadro de
+// texto, el contador de una grabación o cualquier otro cambio de Chat no la
+// recorren de nuevo. Solo se vuelve a armar cuando cambian sus props
+// (mensajes, notas de voz enviándose, la página anterior cargando...).
+const MessageList = React.memo(function MessageList({
+  messages,
+  sendingNotes,
+  currentUid,
+  chatId,
+  myName,
+  contactName,
+  onOpenPost,
+  onOpenProduct,
+  touch,
+  loadingOlder,
+}) {
+  const { t, language } = useLanguage();
+  const lastMessage = messages.length ? messages[messages.length - 1] : null;
+  return (
+    <>
+      {loadingOlder && (
+        <div style={olderLoaderStyle}>
+          <span className="pt-spin" style={olderSpinnerStyle} />
+        </div>
+      )}
+      {messages.map((m, i) => {
+        // Punto 104: separador al cambiar de día; grupos de mensajes
+        // seguidos (sameGroup); hora en el último.
+        const prev = messages[i - 1];
+        const next = messages[i + 1];
+        const ms = messageMs(m);
+        const newDay = !prev || startOfDay(messageMs(prev)) !== startOfDay(ms);
+        const groupFirst = newDay || !sameGroup(prev, m);
+        const groupLast = !sameGroup(m, next);
+        const mine = m.senderId === currentUid;
+        return (
+          <React.Fragment key={m.id}>
+            {newDay && (
+              <div style={styles.daySeparator}>
+                <span style={styles.daySeparatorLabel}>{formatDayLabel(ms, language, t)}</span>
+              </div>
+            )}
+            <MessageBubble
+              message={m}
+              mine={mine}
+              currentUid={currentUid}
+              chatId={chatId}
+              onOpenPost={onOpenPost}
+              onOpenProduct={onOpenProduct}
+              senderName={mine ? myName : contactName}
+              groupFirst={groupFirst}
+              groupLast={groupLast}
+              marginTop={newDay ? 6 : groupFirst ? 12 : 2}
+              timeLabel={groupLast ? formatMessageTime(ms, language) : null}
+              touch={touch}
+            />
+          </React.Fragment>
+        );
+      })}
+      {sendingNotes.map((n, i) => (
+        <SendingVoiceNote
+          key={n.id}
+          id={n.id}
+          duration={n.duration}
+          groupFirst={i > 0 ? false : !lastMessage || lastMessage.senderId !== currentUid}
+        />
+      ))}
+    </>
+  );
+});
+
 export default function Chat({
   onOpenProfile,
   onOpenPost,
@@ -2241,14 +2537,25 @@ export default function Chat({
   openRequest = null,
   onOpenRequestDone = () => {},
 }) {
-  const { t, language } = useLanguage();
+  const { t } = useLanguage();
   const isMobile = useIsMobile();
   const [touch] = useState(isTouchScreen);
-  const [currentUid, setCurrentUid] = useState(null);
+  // Punto 114: siempre la misma función para MessageList y MessageBubble
+  // (están en memo), aunque App.js pase una nueva en cada render.
+  const openPostRef = useRef(onOpenPost);
+  const openProductRef = useRef(onOpenProduct);
+  useEffect(() => {
+    openPostRef.current = onOpenPost;
+    openProductRef.current = onOpenProduct;
+  });
+  const handleOpenPost = useCallback((...args) => openPostRef.current(...args), []);
+  const handleOpenProduct = useCallback((...args) => openProductRef.current(...args), []);
+  // Punto 114: la sesión ya está lista al abrir el Chat (App.js lo muestra
+  // solo con sesión): se toma de una vez, sin esperar a onAuthStateChanged.
+  const [currentUid, setCurrentUid] = useState(() => auth.currentUser?.uid ?? null);
   // Tu perfil en vivo, de AllUsersContext (punto 70, commit 9c).
   const myProfile = useUserProfile(currentUid);
   const [activeContact, setActiveContact] = useState(null);
-  const [messages, setMessages] = useState([]);
   const [text, setText] = useState("");
   const [search, setSearch] = useState("");
   const [stickerPanelOpen, setStickerPanelOpen] = useState(false);
@@ -2474,6 +2781,7 @@ export default function Chat({
     if (!window.confirm(t("chat.deleteConversationConfirm", { name }))) return;
     try {
       await deleteChatForMe(currentUid, chat.id);
+      forgetSeed(`${currentUid}|${chat.id}`);
       setDeleteError(false);
       if (activeContact?.uid === user.uid) {
         setActiveContact(null);
@@ -2495,33 +2803,51 @@ export default function Chat({
     }
   };
 
-  // Punto 90: si eliminaste esta conversación, para vos empieza desde cero.
-  // Se espera al resumen antes de pedir mensajes para que los viejos no
-  // lleguen a descargarse ni a verse un instante.
+  // Mensajes de la conversación activa, por páginas (punto 114, ver
+  // useChatMessages). Se piden A LA VEZ que el resumen (antes se esperaba
+  // el resumen y recién después se pedían los mensajes: dos esperas).
+  // olderAnchorRef: dónde estaba la lista justo antes de sumar mensajes
+  // viejos arriba (ver el useLayoutEffect de más abajo).
+  const olderAnchorRef = useRef(null);
+  const captureOlderAnchor = useCallback(() => {
+    const area = messagesAreaRef.current;
+    if (area && !olderAnchorRef.current) {
+      olderAnchorRef.current = { height: area.scrollHeight, top: area.scrollTop };
+    }
+  }, []);
+  const live = useChatMessages(currentUid, activeChatId, captureOlderAnchor);
+
+  // Punto 90: si eliminaste esta conversación, para vos empieza desde cero:
+  // se muestra solo lo posterior a hiddenAt. Por eso no se muestra nada
+  // hasta tener también el resumen (llega casi enseguida: la lista de
+  // conversaciones ya lo tiene en memoria). Hasta MESSAGES_PAGE mensajes
+  // anteriores pueden llegar a descargarse (ya eran tuyos), pero no se ven.
   const activeSummaryLoaded = activeSummary !== undefined;
   const activeHiddenMs = activeSummary?.hiddenAt?.[currentUid]?.toMillis() || 0;
+  const liveVisible = useMemo(
+    () => (activeHiddenMs ? live.messages.filter((m) => messageMs(m) > activeHiddenMs) : live.messages),
+    [live.messages, activeHiddenMs]
+  );
+  const liveReady = live.ready && activeSummaryLoaded;
+  const seedKey = currentUid && activeChatId ? `${currentUid}|${activeChatId}` : null;
+  const seed = !liveReady && seedKey ? seedCache.get(seedKey) : null;
+  const messages = liveReady ? liveVisible : seed || EMPTY_LIST;
+  const messagesLoading = !!activeChatId && !liveReady && !seed;
+  // No se piden páginas de antes de que la eliminaras (hiddenAt).
+  const hasOlder = liveReady && live.hasMore && live.cursorMs > activeHiddenMs;
+  const loadOlder = live.loadMore;
 
-  // Mensajes en tiempo real de la conversación activa
+  // Lo último que viste, para la próxima vez que la abras (seedCache).
   useEffect(() => {
-    if (!currentUid || !activeContact || !activeSummaryLoaded) {
-      setMessages([]);
-      return;
-    }
-    const chatId = getChatId(currentUid, activeContact.uid);
-    // startAfter y no where(">"): un where no incluye un mensaje recién
-    // enviado hasta que el servidor le pone la hora, y tardaría en verse.
-    const q = query(
-      collection(db, "chats", chatId, "messages"),
-      orderBy("createdAt", "asc"),
-      ...(activeHiddenMs ? [startAfter(Timestamp.fromMillis(activeHiddenMs))] : [])
-    );
-    const unsub = onSnapshot(q, (snap) => {
-      // "estimate": un mensaje recién enviado ya trae una hora (la local)
-      // mientras el servidor pone la suya (punto 104: hora y día).
-      setMessages(snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) })));
+    if (liveReady && seedKey) rememberSeed(seedKey, liveVisible);
+  }, [liveReady, seedKey, liveVisible]);
+
+  // Al cambiar de cuenta no quedan en memoria mensajes de la anterior.
+  useEffect(() => {
+    Array.from(seedCache.keys()).forEach((k) => {
+      if (!currentUid || !k.startsWith(`${currentUid}|`)) seedCache.delete(k);
     });
-    return unsub;
-  }, [currentUid, activeContact, activeSummaryLoaded, activeHiddenMs]);
+  }, [currentUid]);
 
   // Punto 104: al abrir una conversación se aparece YA en el último mensaje
   // (sin animación, antes de pintar); el desplazamiento suave queda solo
@@ -2536,11 +2862,41 @@ export default function Chat({
   //   despegada (si la persona toca la lista, se corta).
   const scrollStateRef = useRef({ chatKey: null, openedAt: 0, lastKey: null });
   const followingRef = useRef(false);
-  const visibleSendingCount = activeChatId
-    ? sendingVoiceNotes.filter((n) => n.chatId === activeChatId && !messages.some((m) => m.id === n.id)).length
-    : 0;
+  // Notas de voz propias enviándose en esta conversación que todavía no
+  // llegaron como mensaje. Mismo arreglo mientras no cambie (MessageList
+  // está en memo).
+  const visibleSending = useMemo(() => {
+    if (!activeChatId) return EMPTY_LIST;
+    const ids = new Set(messages.map((m) => m.id));
+    const list = sendingVoiceNotes.filter((n) => n.chatId === activeChatId && !ids.has(n.id));
+    return list.length ? list : EMPTY_LIST;
+  }, [sendingVoiceNotes, activeChatId, messages]);
+  const visibleSendingCount = visibleSending.length;
   const lastMessage = messages.length ? messages[messages.length - 1] : null;
   const lastKey = `${lastMessage ? lastMessage.id : ""}|${visibleSendingCount}`;
+
+  // Punto 114: al sumarse mensajes viejos arriba, la lista queda donde
+  // estaba (lo que lees no se mueve): misma distancia al final que antes.
+  // Va antes del efecto de abajo, que tiene la última palabra al abrir.
+  // Si se suman arriba sin haberlos pedido (la primera página llegó
+  // incompleta de la caché y después se completó) y estabas al final,
+  // sigues al final.
+  const firstMessageId = messages.length ? messages[0].id : null;
+  const firstIdRef = useRef(null);
+  useLayoutEffect(() => {
+    const anchor = olderAnchorRef.current;
+    const area = messagesAreaRef.current;
+    const firstChanged = firstIdRef.current !== firstMessageId;
+    firstIdRef.current = firstMessageId;
+    if (!area) return;
+    if (anchor) {
+      olderAnchorRef.current = null;
+      area.scrollTop = anchor.top + (area.scrollHeight - anchor.height);
+    } else if (firstChanged && stuckToEndRef.current) {
+      area.scrollTop = area.scrollHeight;
+    }
+  }, [messages, firstMessageId]);
+
   useLayoutEffect(() => {
     const area = messagesAreaRef.current;
     const state = scrollStateRef.current;
@@ -2548,6 +2904,7 @@ export default function Chat({
       state.chatKey = activeChatId;
       state.openedAt = Date.now();
       state.lastKey = null;
+      olderAnchorRef.current = null;
     }
     if (!area || !lastMessage) return;
     if (state.lastKey === lastKey) return;
@@ -2588,12 +2945,25 @@ export default function Chat({
     return () => observer.disconnect();
   }, [activeContactUid, currentUid, isMobile]);
 
+  // Punto 114: cerca del borde de arriba se pide la página anterior (una a
+  // la vez: loadMore no hace nada mientras otra está cargando).
+  const loadOlderIfNearTop = useCallback(() => {
+    const area = messagesAreaRef.current;
+    if (area && hasOlder && !live.loadingMore && area.scrollTop < LOAD_OLDER_MARGIN_PX) loadOlder();
+  }, [hasOlder, live.loadingMore, loadOlder]);
+  // También sin tocar nada: si los mensajes no llenan la pantalla (o ya
+  // estabas arriba cuando llegó una página), se sigue pidiendo.
+  useEffect(() => {
+    loadOlderIfNearTop();
+  }, [loadOlderIfNearTop, messages]);
+
   const handleMessagesScroll = (e) => {
     const area = e.currentTarget;
     const atEnd = area.scrollHeight - area.scrollTop - area.clientHeight < 40;
     if (atEnd) followingRef.current = false;
     // Durante el desplazamiento suave sigue "al final" (ver followingRef).
     stuckToEndRef.current = atEnd || followingRef.current;
+    loadOlderIfNearTop();
   };
 
   // Cierra el panel de stickers al tocar/clickear afuera, mismo patrón que
@@ -3227,56 +3597,24 @@ export default function Chat({
                   onLoadCapture={handleMessagesMediaLoad}
                   onTouchStart={stopFollowing}
                   onWheel={stopFollowing}
+                  aria-busy={messagesLoading}
                 >
-                  {messages.map((m, i) => {
-                    // Punto 104: separador al cambiar de día; grupos de
-                    // mensajes seguidos (sameGroup); hora en el último.
-                    const prev = messages[i - 1];
-                    const next = messages[i + 1];
-                    const ms = messageMs(m);
-                    const newDay = !prev || startOfDay(messageMs(prev)) !== startOfDay(ms);
-                    const groupFirst = newDay || !sameGroup(prev, m);
-                    const groupLast = !sameGroup(m, next);
-                    return (
-                      <React.Fragment key={m.id}>
-                        {newDay && (
-                          <div style={styles.daySeparator}>
-                            <span style={styles.daySeparatorLabel}>{formatDayLabel(ms, language, t)}</span>
-                          </div>
-                        )}
-                        <MessageBubble
-                          message={m}
-                          mine={m.senderId === currentUid}
-                          currentUid={currentUid}
-                          chatId={getChatId(currentUid, activeContact.uid)}
-                          onOpenPost={onOpenPost}
-                          onOpenProduct={onOpenProduct}
-                          senderName={
-                            m.senderId === currentUid ? myProfile?.displayName : activeContact.displayName
-                          }
-                          groupFirst={groupFirst}
-                          groupLast={groupLast}
-                          marginTop={newDay ? 6 : groupFirst ? 12 : 2}
-                          timeLabel={groupLast ? formatMessageTime(ms, language) : null}
-                          touch={touch}
-                        />
-                      </React.Fragment>
-                    );
-                  })}
-                  {sendingVoiceNotes
-                    .filter(
-                      (n) =>
-                        n.chatId === getChatId(currentUid, activeContact.uid) &&
-                        !messages.some((m) => m.id === n.id)
-                    )
-                    .map((n, i) => (
-                      <SendingVoiceNote
-                        key={n.id}
-                        id={n.id}
-                        duration={n.duration}
-                        groupFirst={i > 0 ? false : !lastMessage || lastMessage.senderId !== currentUid}
-                      />
-                    ))}
+                  {messagesLoading ? (
+                    <MessagesSkeleton />
+                  ) : (
+                    <MessageList
+                      messages={messages}
+                      sendingNotes={visibleSending}
+                      currentUid={currentUid}
+                      chatId={activeChatId}
+                      myName={myProfile?.displayName}
+                      contactName={activeContact.displayName}
+                      onOpenPost={handleOpenPost}
+                      onOpenProduct={handleOpenProduct}
+                      touch={touch}
+                      loadingOlder={live.loadingMore}
+                    />
+                  )}
                 </div>
                 {sendError && activeWriteState === "ok" && (
                   <p style={styles.composerNote} role="alert">
