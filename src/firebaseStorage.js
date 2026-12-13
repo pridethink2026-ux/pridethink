@@ -7,11 +7,13 @@ import { app } from "./firebase";
 export const storage = getStorage(app);
 
 // Punto 116 (paso 2): caché del navegador para las fotos que se suben
-// (perfil, Muro, Tienda, chat, Momentos), igual que los videos
+// (perfil, Muro, Momentos y Tienda), igual que los videos
 // (videoStorage.js): un año. Cada foto tiene su propio nombre y nunca se
 // reescribe, así que no queda una versión vieja guardada. "private": solo
 // el navegador de quien la ve, no cachés intermedias. Sin esto, Storage
 // le dice al navegador que no la guarde y cada apertura la vuelve a pedir.
+// Las fotos del CHAT no lo usan, por privacidad (Chat.jsx): quedan como
+// antes, sin guardarse un año en el teléfono de quien las ve.
 export const IMAGE_UPLOAD_METADATA = {
   contentType: "image/jpeg",
   cacheControl: "private, max-age=31536000, immutable",

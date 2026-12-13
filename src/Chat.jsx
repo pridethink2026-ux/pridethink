@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useId, useLayoutEffect, useState, useRef, useMemo } from "react";
 import { auth, db } from "./firebase";
 import { useUserProfile } from "./AllUsersContext";
-import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
+import { storage } from "./firebaseStorage";
 import { onAuthStateChanged } from "firebase/auth";
 import {
   collection,
@@ -3961,7 +3961,10 @@ export default function Chat({
       const chatId = getChatId(currentUid, activeContact.uid);
       const messageId = newMessageId(chatId);
       const fileRef = ref(storage, `chatImages/${chatId}/${messageId}/img.jpg`);
-      await uploadBytes(fileRef, pendingImage.blob, IMAGE_UPLOAD_METADATA);
+      // Sin cacheControl a propósito (punto 116, privacidad): una foto del
+      // chat no queda guardada un año en el teléfono de quien la ve, a
+      // diferencia de las fotos de perfil, Muro, Momentos y Tienda.
+      await uploadBytes(fileRef, pendingImage.blob, { contentType: "image/jpeg" });
       const imageUrl = await getDownloadURL(fileRef);
 
       // La cita (punto 115) se queda a la vista hasta que la foto salió.
