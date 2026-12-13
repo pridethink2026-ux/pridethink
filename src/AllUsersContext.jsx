@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, onSnapshot } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { syncAvatarMemory } from "./avatarMemory";
 
 /*
   AllUsersContext
@@ -74,7 +75,11 @@ export function AllUsersProvider({ children }) {
     const unsub = onSnapshot(
       collection(db, "users"),
       (snap) => {
-        setUsers(snap.docs.map((d) => ({ uid: d.id, ...d.data() })));
+        const list = snap.docs.map((d) => ({ uid: d.id, ...d.data() }));
+        // Punto 116: olvida las fotos recordadas que ya no son las de
+        // cada perfil (ver avatarMemory.js).
+        syncAvatarMemory(currentUid, list);
+        setUsers(list);
         setReady(true);
       },
       (err) => {

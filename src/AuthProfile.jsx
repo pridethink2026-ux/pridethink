@@ -1,6 +1,7 @@
 import React, { useState, useEffect, Suspense } from "react";
 import { auth, db, clearLocalData } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
+import { clearAvatarMemory } from "./avatarMemory";
 import {
   doc,
   setDoc,
@@ -725,6 +726,8 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     // firebase.js). Firestore queda apagado, así que se recarga la página:
     // abre de nuevo en la pantalla de entrada.
     await clearLocalData();
+    // Punto 116: también las fotos de perfil recordadas (avatarMemory.js).
+    clearAvatarMemory();
     window.location.reload();
   };
 
