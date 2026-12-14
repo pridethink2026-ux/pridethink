@@ -3,6 +3,7 @@ import { auth, db, clearLocalData } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import { clearAvatarImages } from "./avatarImages";
 import { clearChatImages } from "./chatImages";
+import { clearWallImages } from "./wallImages";
 import {
   doc,
   setDoc,
@@ -732,6 +733,8 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     await clearAvatarImages();
     // Y las fotos del chat guardadas en el teléfono (chatImages.js).
     await clearChatImages();
+    // Y las del Muro y la Tienda (wallImages.js).
+    await clearWallImages();
     window.location.reload();
   };
 

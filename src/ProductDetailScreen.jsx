@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { db } from "./firebase";
+import { auth, db } from "./firebase";
 import {
   doc,
   onSnapshot,
@@ -14,6 +14,8 @@ import Avatar from "./Avatar";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
 import { getCategoryEmoji, getCategoryLabelKey, getProductImages } from "./storeData";
+import ProductPhoto from "./ProductPhoto";
+import { productGroup, wallPhotoStore } from "./wallImages";
 import { getReactionEmoji, getReactionSummary, useReactionPicker, ReactionPicker } from "./Reactions";
 import { playReactionSound } from "./sound";
 import { notify } from "./utils";
@@ -374,6 +376,8 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
   const handleDelete = async () => {
     if (!window.confirm(t("store.detail.deleteConfirm"))) return;
     await deleteDoc(doc(db, "products", productId));
+    // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
+    wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(productId));
     onBack();
   };
 
@@ -423,8 +427,10 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {images.length > 0 ? (
           <div style={styles.productImageWrap}>
-            <img
+            <ProductPhoto
+              productId={product.id}
               src={images[0]}
+              allImages={images}
               alt={product.title}
               style={styles.productImage}
               onClick={() => setViewerOpen(true)}

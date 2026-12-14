@@ -61,7 +61,8 @@ import GiftNotification from "./GiftNotification";
 import ImageViewer from "./ImageViewer";
 import ImageEditor from "./ImageEditor";
 import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
-import { hasChatImage, loadChatImage, saveChatImage } from "./chatImages";
+import { chatPhotoStore } from "./chatImages";
+import { useSavedPhoto } from "./photoStore";
 
 /*
   Chat
@@ -1991,39 +1992,20 @@ function TypingBubble({ name }) {
 // se ve el lugar reservado con el brillo de carga, sin empezar a bajarla.
 // Si no está (o no se pudo leer), baja de internet como siempre y, al
 // terminar, se guarda para la próxima vez. Solo fotos: los audios no.
+// La lógica está en useSavedPhoto (photoStore.js), común con el Muro y la
+// Tienda.
 function ChatPhoto({ myUid, chatId, messageId, url, frameStyle, onClick, onSizeChange }) {
-  const [local, setLocal] = useState(() => ({
-    url,
-    state: hasChatImage(myUid, chatId, messageId, url) ? "reading" : "none",
-    src: null,
-  }));
-  // Otra foto en el mismo mensaje (no debería pasar): se decide de nuevo.
-  if (local.url !== url) {
-    setLocal({ url, state: hasChatImage(myUid, chatId, messageId, url) ? "reading" : "none", src: null });
-  }
-
-  useEffect(() => {
-    if (local.state !== "reading") return undefined;
-    let cancelled = false;
-    loadChatImage(myUid, chatId, messageId).then((src) => {
-      if (!cancelled) setLocal((prev) => (prev.url === url ? { url, state: src ? "ready" : "none", src } : prev));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [local.state, myUid, chatId, messageId, url]);
-
-  if (local.state === "reading") {
+  const photo = useSavedPhoto(chatPhotoStore, myUid, chatId, messageId, url);
+  if (photo.reading) {
     return <div className="pt-skeleton" style={{ aspectRatio: "4 / 5", ...frameStyle }} onClick={onClick} />;
   }
-  const fromPhone = local.state === "ready";
   return (
     <PhotoFrame
-      src={fromPhone ? local.src : url}
+      src={photo.src}
       frameStyle={frameStyle}
       onClick={onClick}
       onSizeChange={onSizeChange}
-      onLoaded={fromPhone ? undefined : () => saveChatImage(myUid, chatId, messageId, url)}
+      onLoaded={photo.onLoaded}
     />
   );
 }

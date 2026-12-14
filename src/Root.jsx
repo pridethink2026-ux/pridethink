@@ -7,6 +7,7 @@ import { useLanguage } from "./LanguageContext";
 import { lazyWithReload, LoadErrorBoundary } from "./lazyLoad";
 import { preloadAvatarImages, PRELOAD_WAIT_MS } from "./avatarImages";
 import { preloadChatImages } from "./chatImages";
+import { preloadWallImages } from "./wallImages";
 
 // La app con sesión baja aparte (punto 68, commit 8): la pantalla de
 // entrada no la necesita.
@@ -105,9 +106,9 @@ export default function Root() {
       done = true;
       setAvatarsReadyFor(uid);
     };
-    // También la lista de fotos del chat guardadas (chatImages.js), que
-    // borra las vencidas.
-    Promise.all([preloadAvatarImages(uid), preloadChatImages(uid)]).then(finish);
+    // También la lista de fotos del chat (chatImages.js) y del Muro y la
+    // Tienda (wallImages.js) guardadas, que borra las vencidas.
+    Promise.all([preloadAvatarImages(uid), preloadChatImages(uid), preloadWallImages(uid)]).then(finish);
     const timer = setTimeout(finish, PRELOAD_WAIT_MS);
     return () => {
       done = true;

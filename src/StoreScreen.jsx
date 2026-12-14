@@ -7,6 +7,7 @@ import { useAllUsersContext, useUserProfile } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
 import { useIsMobile } from "./utils";
 import { CATEGORIES, getProductImages } from "./storeData";
+import ProductPhoto from "./ProductPhoto";
 import ProductDetailScreen from "./ProductDetailScreen";
 import CreateProductScreen from "./CreateProductScreen";
 import MyStoreScreen from "./MyStoreScreen";
@@ -311,7 +312,13 @@ function ProductCard({ product, sellerPhotoURL, onOpen, onViewImages }) {
             onViewImages(images, 0);
           }}
         >
-          <img src={images[0]} alt={product.title} style={styles.cardImage} />
+          <ProductPhoto
+            productId={product.id}
+            src={images[0]}
+            allImages={images}
+            alt={product.title}
+            style={styles.cardImage}
+          />
           {images.length > 1 && <span style={styles.photoCountBadge}>📷 {images.length}</span>}
         </div>
       ) : (

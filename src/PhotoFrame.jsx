@@ -56,7 +56,8 @@ export default function PhotoFrame({
   onClick,
   onSizeChange,
   // Punto 116 (opcional): se llama cuando la foto terminó de cargar. Lo usa
-  // el chat para guardarla en el teléfono (chatImages.js); el Muro no.
+  // el chat y el Muro para guardarla en el teléfono (useSavedPhoto en
+  // photoStore.js).
   onLoaded,
 }) {
   const { t } = useLanguage();

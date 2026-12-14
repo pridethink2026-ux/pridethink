@@ -1,8 +1,9 @@
 /*
   imageCopy.js (punto 116, 2026-12-13)
   ------------------------------------
-  Lo que comparten avatarImages.js (fotos de perfil) y chatImages.js (fotos
-  del chat) para guardar una copia de una foto de Storage en el teléfono.
+  Lo que comparten avatarImages.js (fotos de perfil) y photoStore.js (fotos
+  del chat, del Muro y de la Tienda) para guardar una copia de una foto de
+  Storage en el teléfono.
 
   fetchImageCopy: descarga la foto con fetch() pidiendo permiso CORS (el
   bucket lo da solo a pridethink.vercel.app y localhost, ver CONTEXTO.md).

@@ -26,6 +26,8 @@ import { useMoments } from "./MomentsContext";
 import { useSavedPosts } from "./SavedPostsContext";
 import ImageViewer from "./ImageViewer";
 import PhotoFrame from "./PhotoFrame";
+import { useSavedPhoto } from "./photoStore";
+import { postGroup, wallPhotoStore } from "./wallImages";
 import { notify, timeAgo, extractHashtags, splitTextWithHashtags } from "./utils";
 import { useLanguage } from "./LanguageContext";
 import ReportButton from "./ReportButton";
@@ -641,6 +643,17 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
   );
 }
 
+// Punto 116: una foto de un post. Si ya se vio en este teléfono sale de
+// ahí al instante (wallImages.js, useSavedPhoto); si no, baja de internet
+// y al terminar se guarda.
+function PostPhoto({ acc, postId, src, ratio = "4 / 5", frameStyle, ...frameProps }) {
+  const photo = useSavedPhoto(wallPhotoStore, acc, postGroup(postId), src, src);
+  if (photo.reading) {
+    return <div className="pt-skeleton" style={{ aspectRatio: ratio, ...frameStyle }} onClick={frameProps.onClick} />;
+  }
+  return <PhotoFrame src={photo.src} ratio={ratio} frameStyle={frameStyle} onLoaded={photo.onLoaded} {...frameProps} />;
+}
+
 export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtagClick = () => {} }) {
   const { t } = useLanguage();
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -664,6 +677,12 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   // PostView.jsx, GroupView.jsx) lo obtienen gratis, sin tocar ninguno.
   const images = post.imageUrls || [];
   const [viewer, setViewer] = useState(null); // { startIndex } | null
+  // Punto 116: si el autor cambió o quitó fotos, se borran las copias
+  // viejas guardadas en el teléfono (wallImages.js).
+  const imagesKey = images.join("\n");
+  useEffect(() => {
+    wallPhotoStore.keepOnly(currentUid, postGroup(post.id), imagesKey ? imagesKey.split("\n") : []);
+  }, [currentUid, post.id, imagesKey]);
   const { open: pickerOpen, setOpen: setPickerOpen, containerRef: reactionRef, triggerProps: reactionTriggerProps, consumeLongPress } =
     useReactionPicker();
   const allUsers = useAllUsers();
@@ -864,6 +883,8 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const handleDelete = async () => {
     if (!window.confirm(t("feed.deleteConfirm"))) return;
     await deleteDoc(doc(db, "posts", post.id));
+    // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
+    wallPhotoStore.deleteGroup(currentUid, postGroup(post.id));
   };
 
   // Punto 101: un post con video solo se muestra a los demás cuando la
@@ -964,7 +985,9 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               medir y una descarga cortada dejaba un hueco vacío), solo baja
               las que están por verse y deja reintentar si falla. */}
           {images.length === 1 ? (
-            <PhotoFrame
+            <PostPhoto
+              acc={currentUid}
+              postId={post.id}
               src={images[0]}
               frameStyle={styles.postImageSingle}
               onClick={() => setViewer({ startIndex: 0 })}
@@ -973,8 +996,10 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
             images.length > 1 && (
               <div style={styles.postImageGrid}>
                 {images.map((url, i) => (
-                  <PhotoFrame
+                  <PostPhoto
                     key={url + i}
+                    acc={currentUid}
+                    postId={post.id}
                     src={url}
                     ratio="1 / 1"
                     fixedRatio

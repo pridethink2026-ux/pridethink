@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { db } from "./firebase";
+import { auth, db } from "./firebase";
 import {
   addDoc,
   collection,
@@ -14,6 +14,8 @@ import {
 } from "firebase/firestore";
 import { useLanguage } from "./LanguageContext";
 import { getProductImages, notifyFollowersOfNewProduct } from "./storeData";
+import ProductPhoto from "./ProductPhoto";
+import { productGroup, wallPhotoStore } from "./wallImages";
 
 /*
   MyStoreScreen
@@ -220,11 +222,18 @@ function CameraIcon() {
 function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogglePublish }) {
   // getProductImages: retrocompatible con productos de antes del punto 60
   // que solo tenían "imageUrl" — ver storeData.js.
-  const cover = getProductImages(product)[0];
+  const allImages = getProductImages(product);
+  const cover = allImages[0];
   return (
     <div style={styles.productCard}>
       {cover ? (
-        <img src={cover} alt={product.title} style={styles.productThumb} />
+        <ProductPhoto
+          productId={product.id}
+          src={cover}
+          allImages={allImages}
+          alt={product.title}
+          style={styles.productThumb}
+        />
       ) : (
         <div style={styles.productThumbPlaceholder}>
           <CameraIcon />
@@ -338,6 +347,8 @@ export default function MyStoreScreen({ currentUid, myProfile, onBack, onOpenPro
   const handleDelete = async (product) => {
     if (!window.confirm(t("store.mine.deleteConfirm"))) return;
     await deleteDoc(doc(db, "products", product.id));
+    // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
+    wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(product.id));
     if (product.catalogId) {
       await updateDoc(doc(db, "catalogs", product.catalogId), { productCount: increment(-1) });
     }
