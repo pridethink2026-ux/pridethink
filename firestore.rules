@@ -636,28 +636,17 @@ service cloud.firestore {
       );
     }
 
-    // Punto 101: video de un post al CREARLO (ver videoJob.js). Si el post
-    // no trae "video", no se exige nada. Si lo trae:
-    // - nace en "pending" y SOLO con las rutas de los archivos, sin links
-    //   ("url"/"posterUrl"): los escribe la Cloud Function approvePostVideo
-    //   (firebase-admin, no pasa por estas reglas) al aprobarlo. Así nadie
-    //   puede publicar un video "ya aprobado" ni apuntar a un archivo ajeno
-    //   o de otro sitio;
-    // - las rutas son exactamente las de su propia carpeta para ESTE post
-    //   (storage.rules solo deja leerla al dueño);
-    // - un post lleva fotos O un video, no las dos cosas;
-    // - duración hasta 95 s (90 + margen), medidas hasta 1280 y peso hasta
-    //   40 MB, igual que el tope de storage.rules.
     // Punto 116 (paso 9): fotos de un post al EDITARLO (el autor). Hasta 4
     // (como al publicar) y cada una o ya estaba en el post, o es una
-    // dirección de descarga de Storage de SU carpeta para ESTE post
-    // (postImages/{autor}/{postId}/), así nadie apunta a fotos ajenas. Un
-    // post con video no lleva fotos. Las reglas no recorren listas: se
-    // revisan las 4 posiciones una por una.
+    // dirección de descarga de NUESTRO bucket (pridethink-prototipo) de SU
+    // carpeta para ESTE post (postImages/{autor}/{postId}/), así nadie
+    // apunta a fotos ajenas ni de otro sitio. Un post con video no lleva
+    // fotos. Las reglas no recorren listas: se revisan las 4 posiciones una
+    // por una.
     function fotoDePostValida(postId, foto) {
       return foto is string
         && (foto in resource.data.get('imageUrls', [])
-          || foto.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/postImages%2F'
+          || foto.matches('https://firebasestorage[.]googleapis[.]com/v0/b/pridethink-prototipo[.]firebasestorage[.]app/o/postImages%2F'
             + request.auth.uid + '%2F' + postId + '%2F[^/?%]+[?].*'));
     }
 
@@ -672,6 +661,18 @@ service cloud.firestore {
         && (fotos.size() < 4 || fotoDePostValida(postId, fotos[3]));
     }
 
+    // Punto 101: video de un post al CREARLO (ver videoJob.js). Si el post
+    // no trae "video", no se exige nada. Si lo trae:
+    // - nace en "pending" y SOLO con las rutas de los archivos, sin links
+    //   ("url"/"posterUrl"): los escribe la Cloud Function approvePostVideo
+    //   (firebase-admin, no pasa por estas reglas) al aprobarlo. Así nadie
+    //   puede publicar un video "ya aprobado" ni apuntar a un archivo ajeno
+    //   o de otro sitio;
+    // - las rutas son exactamente las de su propia carpeta para ESTE post
+    //   (storage.rules solo deja leerla al dueño);
+    // - un post lleva fotos O un video, no las dos cosas;
+    // - duración hasta 95 s (90 + margen), medidas hasta 1280 y peso hasta
+    //   40 MB, igual que el tope de storage.rules.
     function videoDePostValido(postId) {
       let d = request.resource.data;
       let base = 'postVideos/' + request.auth.uid + '/' + postId + '/';
