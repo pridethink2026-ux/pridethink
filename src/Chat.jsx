@@ -61,6 +61,7 @@ import GiftNotification from "./GiftNotification";
 import ImageViewer from "./ImageViewer";
 import ImageEditor from "./ImageEditor";
 import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
+import { hasChatImage, loadChatImage, saveChatImage } from "./chatImages";
 
 /*
   Chat
@@ -1985,6 +1986,48 @@ function TypingBubble({ name }) {
   );
 }
 
+// Punto 116: la foto de un mensaje. Si está guardada en el teléfono
+// (chatImages.js), sale de ahí, sin internet: mientras se lee (milisegundos)
+// se ve el lugar reservado con el brillo de carga, sin empezar a bajarla.
+// Si no está (o no se pudo leer), baja de internet como siempre y, al
+// terminar, se guarda para la próxima vez. Solo fotos: los audios no.
+function ChatPhoto({ myUid, chatId, messageId, url, frameStyle, onClick, onSizeChange }) {
+  const [local, setLocal] = useState(() => ({
+    url,
+    state: hasChatImage(myUid, chatId, messageId, url) ? "reading" : "none",
+    src: null,
+  }));
+  // Otra foto en el mismo mensaje (no debería pasar): se decide de nuevo.
+  if (local.url !== url) {
+    setLocal({ url, state: hasChatImage(myUid, chatId, messageId, url) ? "reading" : "none", src: null });
+  }
+
+  useEffect(() => {
+    if (local.state !== "reading") return undefined;
+    let cancelled = false;
+    loadChatImage(myUid, chatId, messageId).then((src) => {
+      if (!cancelled) setLocal((prev) => (prev.url === url ? { url, state: src ? "ready" : "none", src } : prev));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [local.state, myUid, chatId, messageId, url]);
+
+  if (local.state === "reading") {
+    return <div className="pt-skeleton" style={{ aspectRatio: "4 / 5", ...frameStyle }} onClick={onClick} />;
+  }
+  const fromPhone = local.state === "ready";
+  return (
+    <PhotoFrame
+      src={fromPhone ? local.src : url}
+      frameStyle={frameStyle}
+      onClick={onClick}
+      onSizeChange={onSizeChange}
+      onLoaded={fromPhone ? undefined : () => saveChatImage(myUid, chatId, messageId, url)}
+    />
+  );
+}
+
 const MessageBubble = React.memo(function MessageBubble({
   message,
   mine,
@@ -2073,8 +2116,11 @@ const MessageBubble = React.memo(function MessageBubble({
         {(message.imageUrl || message.type === "sticker" || message.type === "gift") && renderQuote(false)}
         {message.imageUrl ? (
           <div style={styles.imageBubble}>
-            <PhotoFrame
-              src={message.imageUrl}
+            <ChatPhoto
+              myUid={currentUid}
+              chatId={chatId}
+              messageId={message.id}
+              url={message.imageUrl}
               frameStyle={{ ...styles.imageBubbleImg, ...bubbleCorners(mine, groupFirst, groupLast, 18) }}
               onClick={() => setImageViewerOpen(true)}
               onSizeChange={onMediaResize}

@@ -55,6 +55,9 @@ export default function PhotoFrame({
   imgStyle,
   onClick,
   onSizeChange,
+  // Punto 116 (opcional): se llama cuando la foto terminó de cargar. Lo usa
+  // el chat para guardarla en el teléfono (chatImages.js); el Muro no.
+  onLoaded,
 }) {
   const { t } = useLanguage();
   const [attempt, setAttempt] = useState(0);
@@ -79,6 +82,7 @@ export default function PhotoFrame({
       setNatural({ w: img.naturalWidth, h: img.naturalHeight });
     }
     setStatus("loaded");
+    if (onLoaded) onLoaded();
   };
 
   const handleError = () => {

@@ -2,6 +2,7 @@ import React, { useState, useEffect, Suspense } from "react";
 import { auth, db, clearLocalData } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import { clearAvatarImages } from "./avatarImages";
+import { clearChatImages } from "./chatImages";
 import {
   doc,
   setDoc,
@@ -729,6 +730,8 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     // Punto 116: también las fotos de perfil guardadas en el teléfono
     // (avatarImages.js).
     await clearAvatarImages();
+    // Y las fotos del chat guardadas en el teléfono (chatImages.js).
+    await clearChatImages();
     window.location.reload();
   };
 

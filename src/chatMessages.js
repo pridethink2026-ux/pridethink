@@ -17,6 +17,7 @@ import {
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { getChatId } from "./utils";
+import { deleteChatImages } from "./chatImages";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useMyBlocks, isBlockedEitherWay } from "./Blocks";
 import { useMyFollows } from "./FollowsContext";
@@ -241,6 +242,8 @@ const PURGE_BATCH = 15;
 export async function deleteChatForMe(myUid, chatId) {
   const chatRef = doc(db, "chats", chatId);
   await updateDoc(chatRef, { [`hiddenAt.${myUid}`]: serverTimestamp() });
+  // Punto 116: también sus fotos guardadas en el teléfono (chatImages.js).
+  deleteChatImages(myUid, chatId);
   getDoc(chatRef)
     .then((snap) => (snap.exists() && purgeCutoff(snap.data()) ? purgeUnseenMessages(chatId, snap.data()) : null))
     .catch((err) => console.error("chats: no se pudo completar la limpieza", err.code));

@@ -1,4 +1,5 @@
 import { useCallback, useSyncExternalStore } from "react";
+import { fetchImageCopy, shrinkImage } from "./imageCopy";
 
 /*
   avatarImages.js (punto 116, paso 6, 2026-12-13)
@@ -23,11 +24,12 @@ import { useCallback, useSyncExternalStore } from "react";
   - AllUsersContext.jsx: syncAvatarImages olvida las que ya no son la foto
     de esa persona (la cambió o la quitó).
   - Al cerrar sesión, clearAvatarImages borra la base entera (AuthProfile).
-  Para copiar la foto se usa fetch(): las direcciones de descarga de
-  Firebase ya responden Access-Control-Allow-Origin: * (comprobado el
-  2026-12-13), así que no hace falta configurar CORS en el bucket. Solo
-  fotos de perfil: nunca fotos del chat. Si IndexedDB no está o falla,
-  todo sigue como antes (de internet).
+  Para copiar la foto se usa fetch() (fetchImageCopy en imageCopy.js), que
+  necesita el CORS del bucket (solo GET, solo pridethink.vercel.app y
+  localhost; ver "Notas importantes de configuración" en CONTEXTO.md) y no
+  usa la caché del navegador (en Android fallaba por eso). Las fotos del
+  chat van aparte, en chatImages.js. Si IndexedDB no está o falla, todo
+  sigue como antes (de internet).
 */
 
 const DB_NAME = "pt-avatar-images";
@@ -143,27 +145,6 @@ export function useStoredAvatar(acc, uid) {
   return useSyncExternalStore(subscribe, get, get);
 }
 
-// Achica la foto a SAVED_SIDE px (JPEG). Si el navegador no puede, se
-// guarda tal cual.
-async function shrink(blob) {
-  try {
-    if (typeof createImageBitmap !== "function") return blob;
-    const bitmap = await createImageBitmap(blob);
-    const scale = Math.min(1, SAVED_SIDE / Math.max(bitmap.width, bitmap.height));
-    const w = Math.max(1, Math.round(bitmap.width * scale));
-    const h = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = w;
-    canvas.height = h;
-    canvas.getContext("2d").drawImage(bitmap, 0, 0, w, h);
-    if (bitmap.close) bitmap.close();
-    const small = await new Promise((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.85));
-    return small || blob;
-  } catch {
-    return blob;
-  }
-}
-
 // Guarda en el teléfono la foto "url" de "uid" (en segundo plano, de a una).
 // La imagen en pantalla no cambia: la guardada se usa desde la próxima vez.
 export function saveAvatarImage(acc, uid, url) {
@@ -173,9 +154,8 @@ export function saveAvatarImage(acc, uid, url) {
   saving.add(uid);
   saveQueue = saveQueue
     .then(async () => {
-      const res = await fetch(url, { mode: "cors", credentials: "omit" });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const blob = await shrink(await res.blob());
+      // Sin la caché del navegador (Android): ver imageCopy.js.
+      const blob = await shrinkImage(await fetchImageCopy(url), SAVED_SIDE);
       if (account !== acc) return;
       const savedAt = Date.now();
       await run("readwrite", (store) => store.put({ account: acc, uid, url, blob, savedAt }, keyOf(acc, uid)));
