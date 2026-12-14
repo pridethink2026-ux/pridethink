@@ -24,6 +24,12 @@ import {
     es su propio onSnapshot (reacciones, ediciones y borrados siguen en
     vivo) y su cursor (el último documento) se fija con el primer snapshot
     DEL SERVIDOR — uno del caché podría venir incompleto y dejar huecos.
+    includeMetadataChanges es necesario (mismo error que tuvo el chat,
+    punto 114): con la caché local, si lo del servidor es igual a la
+    caché, Firestore no avisa nada sin él, el cursor nunca se fijaba y el
+    Muro se quedaba en los últimos PAGE_SIZE posts. Seguro extra: si la
+    confirmación no llega en PAGE_CONFIRM_FALLBACK_MS, el cursor sale de
+    lo que trajo la caché.
   - Un listener de "posts nuevos" (createdAt > openedAt) para lo que se
     publica mientras estás en el Muro, incluido lo tuyo.
   - Tus posts con authorIsPrivate == true (no aparecen en las consultas
@@ -43,6 +49,9 @@ import {
 */
 
 export const PAGE_SIZE = 20;
+// Mismo seguro que el chat (Chat.jsx): si el servidor no confirma una
+// página en este tiempo, el cursor sale de lo que trajo la caché.
+const PAGE_CONFIRM_FALLBACK_MS = 4000;
 const EXPLORE_POOL_SIZE = 100;
 const SEARCH_POOL_SIZE = 200;
 
@@ -72,7 +81,9 @@ export function useFeedPosts(uid) {
     }
     setLoading(true);
     const openedAt = Timestamp.now();
-    const session = { openedAt, cursors: [], unsubs: [] };
+    // lastSnap[i]: lo último que trajo la página i (para el seguro de
+    // PAGE_CONFIRM_FALLBACK_MS).
+    const session = { openedAt, cursors: [], lastSnap: [], unsubs: [] };
     sessionRef.current = session;
     const posts = collection(db, "posts");
 
@@ -106,16 +117,29 @@ export function useFeedPosts(uid) {
       if (after) constraints.push(startAfter(after));
       constraints.push(limit(PAGE_SIZE));
       session.cursors[index] = undefined;
+      session.lastSnap[index] = null;
       session.unsubs.push(
         onSnapshot(
           query(posts, ...constraints),
+          // Avisa también cuando el servidor confirma lo mismo que ya tenía
+          // la caché: sin esto el cursor nunca se fijaba y el Muro se
+          // quedaba en la primera página (ver el comentario de arriba).
+          { includeMetadataChanges: true },
           (snap) => {
-            setPages((prev) => {
-              const next = prev.slice();
-              next[index] = snap.docs.map(toPost);
-              return next;
-            });
-            if (index === 0) setLoading(false);
+            const first = !session.lastSnap[index];
+            session.lastSnap[index] = snap;
+            // docChanges() sin opciones deja afuera los cambios que solo
+            // tocan la metadata: esos no redibujan nada.
+            if (first || snap.docChanges().length > 0) {
+              setPages((prev) => {
+                const next = prev.slice();
+                next[index] = snap.docs.map(toPost);
+                return next;
+              });
+            }
+            // Una respuesta vacía de la caché no cuenta: puede que todavía
+            // no sepa nada del Muro.
+            if (index === 0 && (!snap.metadata.fromCache || !snap.empty)) setLoading(false);
             if (session.cursors[index] === undefined && !snap.metadata.fromCache) {
               const full = snap.docs.length === PAGE_SIZE;
               session.cursors[index] = full ? snap.docs[snap.docs.length - 1] : null;
@@ -132,6 +156,23 @@ export function useFeedPosts(uid) {
           }
         )
       );
+
+      // Seguro extra: si el servidor no confirmó la página a tiempo, el
+      // cursor sale de lo que trajo la caché. Puede venir incompleta, así
+      // que con cualquier post se deja seguir pidiendo (si no hay más, la
+      // página siguiente llega vacía y ahí se corta). Cuando el servidor
+      // confirma después, completa la página en vivo como siempre.
+      const timer = setTimeout(() => {
+        if (session.cursors[index] !== undefined) return;
+        const snap = session.lastSnap[index];
+        if (!snap) return;
+        const cursor = snap.empty ? null : snap.docs[snap.docs.length - 1];
+        session.cursors[index] = cursor;
+        setHasMore(!!cursor);
+        setLoadingMore(false);
+        if (index === 0) setLoading(false);
+      }, PAGE_CONFIRM_FALLBACK_MS);
+      session.unsubs.push(() => clearTimeout(timer));
     };
 
     session.openPage(0, null);
