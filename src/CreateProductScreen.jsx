@@ -249,6 +249,9 @@ export default function CreateProductScreen({ productId, currentUid, myProfile, 
   const [newCatalogDescription, setNewCatalogDescription] = useState("");
   const [tier, setTier] = useState("standard");
   const [imageUrls, setImageUrls] = useState([]);
+  // Punto 116: para borrar de Storage las fotos quitadas, recién después
+  // de guardar bien (MultiImageUploader → deleteRemoved).
+  const uploaderRef = useRef(null);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const originalCatalogIdRef = useRef(null);
@@ -368,6 +371,12 @@ export default function CreateProductScreen({ productId, currentUid, myProfile, 
         // mismo id — ver el docstring de arriba.
         await setDoc(doc(db, "products", effectiveProductId), data);
       }
+
+      // Punto 116: el producto ya quedó guardado con "imageUrls": recién
+      // ahora se borran de Storage las fotos quitadas con la ✕ que no
+      // están ahí. Si el guardado de arriba falló, no se llega acá y no se
+      // borra nada (tampoco si se sale sin guardar). En segundo plano.
+      uploaderRef.current?.deleteRemoved(imageUrls);
 
       // Notificar a los seguidores SOLO en la transición borrador ->
       // publicado (punto 60, ver docstring) — nunca al editar algo que
@@ -546,6 +555,7 @@ export default function CreateProductScreen({ productId, currentUid, myProfile, 
         <label style={styles.label}>{t("store.create.imageLabel")}</label>
         <div style={styles.imageUploaderWrap}>
           <MultiImageUploader
+            ref={uploaderRef}
             basePath={`productImages/${currentUid}/${effectiveProductId}`}
             images={imageUrls}
             onChange={setImageUrls}

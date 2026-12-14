@@ -1223,6 +1223,10 @@ export default function Feed({
         authorIsPrivate: myProfile.isPrivate || false,
         authorIsWallPrivate: myProfile.isWallPrivate || false,
       });
+      // Punto 116: el post ya quedó guardado: recién ahora se borran de
+      // Storage las fotos quitadas con la ✕ antes de publicar. Si no se
+      // publica (o falla), no se borra nada. En segundo plano.
+      photoPickerRef.current?.deleteRemoved(composerImages);
       await Promise.all(
         mentionedUids.map((uid) =>
           notify(uid, {

@@ -52,11 +52,16 @@ import ImageEditor from "./ImageEditor";
   el navegador (IMAGE_UPLOAD_METADATA), pisarlo dejaría la foto vieja a la
   vista. Con la hora, cada foto subida es un archivo nuevo.
 
-  Al quitar una foto se intenta borrar el archivo real del bucket
-  (`deleteObject`, construido directo desde la URL de descarga — el SDK
-  de Storage acepta una URL https además de una ruta/gs://) — si falla
-  (por ejemplo porque ya no estaba) se ignora a propósito, mismo criterio
-  que `ProfilePhotoUploader.jsx`.
+  QUITAR UNA FOTO (punto 116, 2026-12-13, pedido de Rorby): la ✕ solo la
+  quita de la pantalla (onChange) y la anota; el archivo NO se borra en
+  ese momento. Antes se borraba al instante, antes de "Guardar": si el
+  vendedor salía sin guardar (o el guardado fallaba), el producto a la
+  venta seguía apuntando a una foto que ya no existía. Ahora quien usa
+  este componente llama a `ref.current.deleteRemoved(fotosGuardadas)`
+  recién DESPUÉS de guardar bien: borra las quitadas que no están en lo
+  guardado y solo dentro de `basePath` (nunca un archivo de otro lado).
+  Si se sale sin guardar o el guardado falla, no se borra nada. Si el
+  borrado falla (por ejemplo porque ya no estaba), se ignora.
 
   Props:
   - `basePath` (string): carpeta del bucket, ej.
@@ -124,9 +129,31 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
     addFiles(picked);
   };
 
+  // Punto 116: fotos quitadas con la ✕ que todavía no se borraron de
+  // Storage (ver "QUITAR UNA FOTO" arriba).
+  const removedRef = useRef(new Set());
+
+  // Después de guardar bien: borra de Storage las fotos quitadas que no
+  // quedaron en lo guardado ("kept"), solo dentro de basePath.
+  async function deleteRemoved(kept) {
+    const keep = new Set(kept || []);
+    const urls = [...removedRef.current].filter((url) => !keep.has(url));
+    removedRef.current = new Set();
+    await Promise.all(
+      urls.map(async (url) => {
+        try {
+          const fileRef = ref(storage, url);
+          if (fileRef.fullPath.startsWith(`${basePath}/`)) await deleteObject(fileRef);
+        } catch (ignored) {
+          /* el archivo ya no estaba, o la URL no se pudo resolver a una ruta */
+        }
+      })
+    );
+  }
+
   // Punto 111: lo mismo que elegir con el "+", pero con archivos que llegan
-  // desde afuera (ver `hideAddButton`).
-  useImperativeHandle(forwardedRef, () => ({ addFiles }));
+  // desde afuera (ver `hideAddButton`). Punto 116: deleteRemoved.
+  useImperativeHandle(forwardedRef, () => ({ addFiles, deleteRemoved }));
 
   function addFiles(picked) {
     if (picked.length === 0 || !basePath) return;
@@ -191,15 +218,12 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
     nextInQueue();
   };
 
-  const handleRemove = async (index) => {
+  // Punto 116: solo la quita de la pantalla y la anota; se borra de
+  // Storage recién después de guardar (deleteRemoved).
+  const handleRemove = (index) => {
     if (busy) return;
     setError("");
-    const url = images[index];
-    try {
-      await deleteObject(ref(storage, url));
-    } catch (ignored) {
-      /* el archivo ya no estaba, o la URL no se pudo resolver a una ruta */
-    }
+    removedRef.current.add(images[index]);
     onChange(images.filter((_, i) => i !== index));
   };
 
