@@ -357,6 +357,7 @@ const styles = {
     marginBottom: "8px",
   },
   editRow: { display: "flex", gap: "8px", marginBottom: "12px" },
+  editError: { margin: "8px 0", fontSize: "13px", color: "var(--danger)" },
   smallBtn: {
     padding: "6px 14px",
     borderRadius: "8px",
@@ -646,7 +647,15 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const [comments, setComments] = useState([]);
   const [commentText, setCommentText] = useState("");
   const [editing, setEditing] = useState(false);
-  const [editText, setEditText] = useState(post.text);
+  const [editText, setEditText] = useState(post.text || "");
+  // Punto 116 (paso 9): al editar se ven y se cambian también las fotos
+  // (como en la Tienda). editImages es lo que se ve en el editor; las
+  // quitadas con la ✕ se borran de Storage recién después de guardar bien
+  // (editUploaderRef → deleteRemoved).
+  const [editImages, setEditImages] = useState([]);
+  const [editSaving, setEditSaving] = useState(false);
+  const [editError, setEditError] = useState("");
+  const editUploaderRef = useRef(null);
   const [likePop, setLikePop] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
   // Punto 61: fotos del post (siempre un array, [] si no tiene ninguna) y
@@ -787,17 +796,56 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
     commentMention.closeMentions();
   };
 
+  // Abrir el editor con el texto y las fotos que el post tiene AHORA.
+  const startEdit = () => {
+    setEditText(post.text || "");
+    setEditImages(post.imageUrls || []);
+    setEditError("");
+    setEditing(true);
+  };
+
+  // Cancelar: todo queda como estaba (no se borra nada de Storage).
+  const cancelEdit = () => {
+    setEditText(post.text || "");
+    setEditImages(post.imageUrls || []);
+    setEditError("");
+    setEditing(false);
+    editMention.closeMentions();
+  };
+
   const handleSaveEdit = async () => {
-    if (!editText.trim()) return;
     const trimmed = editText.trim();
+    // Como al publicar: hace falta texto o alguna foto (o el video, que no
+    // se edita). Con el texto vacío y fotos, se guarda sin texto y las
+    // fotos quedan.
+    if (!trimmed && editImages.length === 0 && !post.video) return;
+    if (editSaving) return;
     const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
     const previouslyMentioned = post.mentionedUids || [];
     const newlyMentioned = mentionedUids.filter((uid) => !previouslyMentioned.includes(uid));
-    await updateDoc(doc(db, "posts", post.id), {
-      text: trimmed,
-      hashtags: extractHashtags(trimmed),
-      mentionedUids,
-    });
+    const oldImages = post.imageUrls || [];
+    const imagesChanged =
+      editImages.length !== oldImages.length || editImages.some((url, i) => url !== oldImages[i]);
+    setEditSaving(true);
+    setEditError("");
+    try {
+      await updateDoc(doc(db, "posts", post.id), {
+        text: trimmed,
+        hashtags: extractHashtags(trimmed),
+        mentionedUids,
+        // Solo si cambiaron (firestore.rules valida las fotos nuevas).
+        ...(imagesChanged ? { imageUrls: editImages } : null),
+      });
+    } catch (err) {
+      // No se guardó: no se borra nada y el editor sigue abierto.
+      console.error("feed: no se pudo guardar la edición", err.code);
+      setEditError(t("feed.saveEditError"));
+      setEditSaving(false);
+      return;
+    }
+    // Ya guardado: recién ahora se borran de Storage las fotos quitadas.
+    editUploaderRef.current?.deleteRemoved(editImages);
+    setEditSaving(false);
     await Promise.all(
       newlyMentioned.map((uid) =>
         notify(uid, {
@@ -849,7 +897,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
         {isMine ? (
           !editing && (
             <div style={styles.headerRight}>
-              <button style={styles.smallLink} onClick={() => setEditing(true)}>
+              <button style={styles.smallLink} onClick={startEdit}>
                 {t("feed.edit")}
               </button>
               <button style={styles.smallLink} onClick={handleDelete}>
@@ -880,18 +928,28 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               />
             )}
           </div>
+          {/* Punto 116 (paso 9): las fotos del post, con la ✕ en cada una
+              y "+" para agregar (hasta 4, como al publicar). Un post con
+              video no lleva fotos: el video se ve igual, sin editarse. */}
+          {post.video ? (
+            <PostVideo postId={post.id} video={post.video} />
+          ) : (
+            <MultiImageUploader
+              ref={editUploaderRef}
+              basePath={`postImages/${currentUid}/${post.id}`}
+              images={editImages}
+              onChange={setEditImages}
+              maxImages={4}
+              maxSize={1024}
+              withFilters
+            />
+          )}
+          {editError && <p style={styles.editError}>{editError}</p>}
           <div style={styles.editRow}>
-            <button className="pt-relief" style={styles.smallBtn} onClick={handleSaveEdit}>
+            <button className="pt-relief" style={styles.smallBtn} onClick={handleSaveEdit} disabled={editSaving}>
               {t("feed.save")}
             </button>
-            <button
-              style={styles.smallBtnGhost}
-              onClick={() => {
-                setEditText(post.text);
-                setEditing(false);
-                editMention.closeMentions();
-              }}
-            >
+            <button style={styles.smallBtnGhost} onClick={cancelEdit} disabled={editSaving}>
               {t("feed.cancelEdit")}
             </button>
           </div>

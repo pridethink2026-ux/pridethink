@@ -648,6 +648,30 @@ service cloud.firestore {
     // - un post lleva fotos O un video, no las dos cosas;
     // - duración hasta 95 s (90 + margen), medidas hasta 1280 y peso hasta
     //   40 MB, igual que el tope de storage.rules.
+    // Punto 116 (paso 9): fotos de un post al EDITARLO (el autor). Hasta 4
+    // (como al publicar) y cada una o ya estaba en el post, o es una
+    // dirección de descarga de Storage de SU carpeta para ESTE post
+    // (postImages/{autor}/{postId}/), así nadie apunta a fotos ajenas. Un
+    // post con video no lleva fotos. Las reglas no recorren listas: se
+    // revisan las 4 posiciones una por una.
+    function fotoDePostValida(postId, foto) {
+      return foto is string
+        && (foto in resource.data.get('imageUrls', [])
+          || foto.matches('https://firebasestorage[.]googleapis[.]com/v0/b/[^/]+/o/postImages%2F'
+            + request.auth.uid + '%2F' + postId + '%2F[^/?%]+[?].*'));
+    }
+
+    function fotosDePostValidas(postId) {
+      let fotos = request.resource.data.get('imageUrls', []);
+      return fotos is list
+        && fotos.size() <= 4
+        && (fotos.size() == 0 || !('video' in resource.data))
+        && (fotos.size() < 1 || fotoDePostValida(postId, fotos[0]))
+        && (fotos.size() < 2 || fotoDePostValida(postId, fotos[1]))
+        && (fotos.size() < 3 || fotoDePostValida(postId, fotos[2]))
+        && (fotos.size() < 4 || fotoDePostValida(postId, fotos[3]));
+    }
+
     function videoDePostValido(postId) {
       let d = request.resource.data;
       let base = 'postVideos/' + request.auth.uid + '/' + postId + '/';
@@ -738,8 +762,12 @@ service cloud.firestore {
           (
             resource.data.authorId == request.auth.uid
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
-              ['text', 'hashtags', 'mentionedUids', 'authorIsPrivate', 'authorIsWallPrivate'])
+              ['text', 'hashtags', 'mentionedUids', 'authorIsPrivate', 'authorIsWallPrivate', 'imageUrls'])
             && textoValido(request.resource.data.text, 5000)
+            // Punto 116 (paso 9): al editar, también las fotos (ver
+            // fotosDePostValidas). Sin cambios en "imageUrls" no se mira.
+            && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(['imageUrls'])
+              || fotosDePostValidas(postId))
           )
           ||
           // 2) Cualquier persona autenticada puede reaccionar: solo se
