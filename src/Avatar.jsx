@@ -191,10 +191,23 @@ export default function Avatar({
   // mientras no llegan los perfiles.
   const url = photoURL || (!profilesReady && stored ? stored.url : null) || null;
 
-  // Qué imagen se pone y si va sin fundido: se decide UNA vez por foto (si
+  // Qué imagen se pone y si va sin fundido: se decide una vez por foto (si
   // se guarda mientras está en pantalla, no se cambia la que ya se ve).
+  // Excepción: si la guardada llega del teléfono DESPUÉS de decidir (al
+  // abrir en frío IndexedDB puede tardar más que PRELOAD_WAIT_MS) y la de
+  // internet todavía no terminó de bajar, se pasa a la guardada.
   const sourceRef = useRef({ url: null, src: null, local: false, instant: false });
-  if (sourceRef.current.url !== url) {
+  const lateStored =
+    sourceRef.current.url === url &&
+    !sourceRef.current.local &&
+    !sourceRef.current.localFailed &&
+    !!url &&
+    !!stored &&
+    stored.url === url &&
+    loadedPhoto !== sourceRef.current.src;
+  if (lateStored) {
+    sourceRef.current = { url, src: stored.src, local: true, instant: true };
+  } else if (sourceRef.current.url !== url) {
     const local = !!url && !!stored && stored.url === url;
     sourceRef.current = {
       url,
@@ -220,7 +233,7 @@ export default function Avatar({
   const handleError = () => {
     if (local) {
       // La guardada no abre: se baja de internet como la primera vez.
-      sourceRef.current = { url, src: url, local: false, instant: false };
+      sourceRef.current = { url, src: url, local: false, instant: false, localFailed: true };
       setLoadedPhoto(null);
       setRetries((n) => n + 1);
       return;
