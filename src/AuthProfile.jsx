@@ -19,6 +19,7 @@ import {
 } from "firebase/firestore";
 import Avatar from "./Avatar";
 import ProfilePhotoUploader from "./ProfilePhotoUploader";
+import ImageViewer from "./ImageViewer";
 import { PostCard } from "./Feed";
 import FollowListModal from "./FollowListModal";
 import ProfileAbout from "./ProfileAbout";
@@ -185,6 +186,7 @@ function ProfileView({
   const { following: myFollowing, followers: myFollowers } = useMyFollows();
   const followersCount = myFollowers.length;
   const [followModal, setFollowModal] = useState(null); // null | "followers" | "following"
+  const [photoViewerOpen, setPhotoViewerOpen] = useState(false);
   const [profileTab, setProfileTab] = useState("info"); // "info" | "posts"
   const [myPosts, setMyPosts] = useState([]);
   const followingCount = myFollowing.length;
@@ -226,6 +228,11 @@ function ProfileView({
               identity={user.identity}
               photoURL={user.photoURL}
               size="lg"
+              // Tocar la foto la abre en grande (como en UserProfile.jsx,
+              // punto 63). Cambiarla sigue siendo solo el botón de abajo
+              // (ProfilePhotoUploader): tocar la foto nunca la cambia. Sin
+              // foto (o si no cargó) Avatar no llama a onPhotoClick.
+              onPhotoClick={() => setPhotoViewerOpen(true)}
             />
             <div>
               <h1 style={{ ...styles.title, fontSize: "20px", margin: 0, display: "flex", alignItems: "center", gap: "6px" }}>
@@ -262,6 +269,14 @@ function ProfileView({
               myProfile={user}
               onClose={() => setFollowModal(null)}
               onOpenProfile={onOpenProfile}
+            />
+          )}
+
+          {photoViewerOpen && user.photoURL && (
+            <ImageViewer
+              images={[user.photoURL]}
+              alt={user.displayName || ""}
+              onClose={() => setPhotoViewerOpen(false)}
             />
           )}
 

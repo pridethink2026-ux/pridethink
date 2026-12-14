@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 
 /*
@@ -9,14 +9,16 @@ import { useLanguage } from "./LanguageContext";
   producto tiene más de una foto, permite navegar entre todas con flechas
   (circular: después de la última vuelve a la primera) además de con las
   flechas del teclado. Se cierra con el botón ✕, tocando fuera de la
-  imagen, o con Escape.
+  imagen, con Escape o deslizando hacia abajo con un dedo (2026-12-14:
+  la foto sigue al dedo y el fondo se aclara; pasando SWIPE_CLOSE_PX se
+  cierra, si no vuelve a su lugar). Un deslizamiento más horizontal que
+  vertical, o con dos dedos (pellizcar para hacer zoom), no cuenta.
 
   Genérico a propósito (no sabe nada de "producto"): recibe el array de
   URLs y el índice inicial, y solo avisa "cerrar" hacia arriba — quien lo
   usa (ProductDetailScreen.jsx, StoreScreen.jsx) decide de dónde salieron
-  esas URLs. Si en el futuro se necesita un visor para otras imágenes de
-  la app (fotos de perfil, por ejemplo), este componente ya sirve tal
-  cual.
+  esas URLs. También lo usan las fotos del Muro (Feed.jsx), del chat
+  (Chat.jsx) y la foto de perfil (UserProfile.jsx y AuthProfile.jsx).
 
   Props:
   - `images` (array de strings, obligatoria): las URLs a mostrar.
@@ -50,6 +52,10 @@ const styles = {
     padding: "24px",
     zIndex: 60,
     boxSizing: "border-box",
+    // Solo pellizcar (zoom) queda en manos del navegador: así deslizar
+    // hacia abajo no mueve la página de atrás ni la recarga.
+    touchAction: "pinch-zoom",
+    overscrollBehavior: "contain",
   },
   image: {
     maxWidth: "90vw",
@@ -108,10 +114,67 @@ const styles = {
   },
 };
 
+// Cuánto hay que bajar la foto (px) para que se cierre al soltar.
+const SWIPE_CLOSE_PX = 100;
+
 export default function ImageViewer({ images, startIndex = 0, onClose, alt = "", preventSave = false }) {
   const { t } = useLanguage();
   const [index, setIndex] = useState(startIndex);
   const count = images.length;
+  // Deslizar hacia abajo: dónde empezó el dedo y cuánto bajó.
+  const touchRef = useRef(null); // null | { x, y, vertical: null | true | false }
+  const [dragY, setDragY] = useState(0);
+
+  const cancelSwipe = () => {
+    touchRef.current = null;
+    setDragY(0);
+  };
+
+  const handleTouchStart = (e) => {
+    if (e.touches.length !== 1) {
+      cancelSwipe();
+      return;
+    }
+    const touch = e.touches[0];
+    touchRef.current = { x: touch.clientX, y: touch.clientY, vertical: null };
+  };
+
+  const handleTouchMove = (e) => {
+    const start = touchRef.current;
+    if (!start) return;
+    if (e.touches.length !== 1) {
+      cancelSwipe();
+      return;
+    }
+    const dx = e.touches[0].clientX - start.x;
+    const dy = e.touches[0].clientY - start.y;
+    // Se decide una sola vez, con los primeros 10 px de movimiento.
+    if (start.vertical === null) {
+      if (Math.abs(dx) < 10 && Math.abs(dy) < 10) return;
+      start.vertical = Math.abs(dy) > Math.abs(dx);
+    }
+    if (start.vertical) setDragY(Math.max(0, dy));
+  };
+
+  const handleTouchEnd = () => {
+    if (!touchRef.current) return;
+    const close = dragY > SWIPE_CLOSE_PX;
+    cancelSwipe();
+    if (close) onClose();
+  };
+
+  const dragging = dragY > 0;
+  // El fondo se aclara mientras baja la foto (hasta un 60%).
+  const overlayStyle = dragging
+    ? { ...styles.overlay, background: `rgba(0,0,0,${0.85 * (1 - Math.min(dragY / 400, 0.6))})` }
+    : styles.overlay;
+  const imageStyle = {
+    ...styles.image,
+    ...(preventSave ? { WebkitTouchCallout: "none" } : null),
+    transform: dragging ? `translateY(${dragY}px)` : undefined,
+    // Mientras sigue al dedo, sin animación; al soltar, vuelve suave.
+    transition: touchRef.current ? "none" : "transform 0.2s ease",
+  };
 
   const goPrev = () => setIndex((i) => (i - 1 + count) % count);
   const goNext = () => setIndex((i) => (i + 1) % count);
@@ -132,11 +195,18 @@ export default function ImageViewer({ images, startIndex = 0, onClose, alt = "",
   if (count === 0) return null;
 
   return (
-    <div style={styles.overlay} onClick={onClose}>
+    <div
+      style={overlayStyle}
+      onClick={onClose}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={cancelSwipe}
+    >
       <img
         src={images[index]}
         alt={alt}
-        style={preventSave ? { ...styles.image, WebkitTouchCallout: "none" } : styles.image}
+        style={imageStyle}
         onClick={(e) => e.stopPropagation()}
         draggable={preventSave ? false : undefined}
         onDragStart={preventSave ? (e) => e.preventDefault() : undefined}
