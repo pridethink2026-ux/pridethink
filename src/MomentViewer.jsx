@@ -11,7 +11,7 @@ import { isBlockedEitherWay } from "./Blocks";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
-import { musicCredit } from "./musicLibrary";
+import { musicChanges, musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
 import { useMomentMusic } from "./useMomentMusic";
 import {
@@ -386,6 +386,19 @@ const styles = {
     fontWeight: 600,
     cursor: "pointer",
   }),
+  // "♪ Usar esta canción" en la tarjeta de música: el botón principal, con
+  // el acento del tema.
+  useSongBtn: (hover) => ({
+    flex: 1,
+    padding: "10px",
+    borderRadius: "12px",
+    border: "none",
+    background: hover ? "var(--accent2)" : "var(--accent)",
+    color: "var(--bg)",
+    fontSize: "14px",
+    fontWeight: 700,
+    cursor: "pointer",
+  }),
 };
 
 export default function MomentViewer({
@@ -396,6 +409,7 @@ export default function MomentViewer({
   starRainOnOpen = false,
   onClose,
   onUnavailable,
+  onUseSong,
 }) {
   const { t, language } = useLanguage();
   const {
@@ -432,7 +446,7 @@ export default function MomentViewer({
   const [noticeHover, setNoticeHover] = useState(false);
   // Tarjeta del crédito de la música (punto 119).
   const [creditOpen, setCreditOpen] = useState(false);
-  const [creditHover, setCreditHover] = useState(null); // "label" | "close"
+  const [creditHover, setCreditHover] = useState(null); // "label" | "use" | "close"
   const [myView, setMyView] = useState(undefined); // mi documento de momentViewers: undefined = cargando, null = no existe
   const [likeBusy, setLikeBusy] = useState(false);
   const [likeHover, setLikeHover] = useState(false);
@@ -1392,10 +1406,24 @@ export default function MomentViewer({
               </a>
             </p>
             <p style={styles.creditSmall}>
-              {t("music.cardChanges")} {music.track.changes || t("musicCredits.changesMusopen")}
+              {t("music.cardChanges")} {musicChanges(music.track, t)}
             </p>
             <p style={styles.creditSmall}>{t("music.cardAllCredits")}</p>
             <div style={styles.confirmRow}>
+              {onUseSong && music.track.active && (
+                // Abre la creación de un momento con esta canción y este
+                // tramo ya elegidos. Se llama dentro del toque: MomentsStrip
+                // abre ahí mismo el selector de fotos (iOS lo exige).
+                <button
+                  type="button"
+                  style={styles.useSongBtn(creditHover === "use")}
+                  onClick={() => onUseSong(music.track, current?.music?.startSec || 0)}
+                  onMouseEnter={() => setCreditHover("use")}
+                  onMouseLeave={() => setCreditHover(null)}
+                >
+                  {t("music.cardUseSong")}
+                </button>
+              )}
               <button
                 type="button"
                 style={styles.confirmBtn(false, creditHover === "close")}

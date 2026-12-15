@@ -33,9 +33,11 @@ import { isSoundMuted } from "./sound";
   La música NUNCA se mezcla en la foto: onPublish recibe { trackId,
   startSec } (o null) y el momento guarda solo eso.
 
-  Props: `blob` (la foto ya con el texto), `publishing`, `onPublish(music)`,
-  `onCancel()`. Fondo negro fijo como los otros pasos (ImageEditor,
-  MomentTextEditor); botones y tarjetas con las variables del tema.
+  Props: `blob` (la foto ya con el texto), `initialMusic` ({ track,
+  startSec } ya elegida, desde "Usar esta canción" del visor; opcional),
+  `publishing`, `onPublish(music)`, `onCancel()`. Fondo negro fijo como
+  los otros pasos (ImageEditor, MomentTextEditor); botones y tarjetas con
+  las variables del tema.
 */
 
 const SEGMENT_SEC = MOMENT_DURATION_MS / 1000;
@@ -193,12 +195,12 @@ function TrackRow({ track, language, playing, onPlay, onPick, t }) {
   );
 }
 
-export default function MomentMusicStep({ blob, publishing = false, onPublish, onCancel }) {
+export default function MomentMusicStep({ blob, initialMusic = null, publishing = false, onPublish, onCancel }) {
   const { t, language } = useLanguage();
   const viewport = useViewport();
   const [view, setView] = useState("main"); // "main" | "list" | "trim"
   const [wantLibrary, setWantLibrary] = useState(false);
-  const [music, setMusic] = useState(null); // { track, startSec } elegida
+  const [music, setMusic] = useState(initialMusic); // { track, startSec } elegida
   const [draft, setDraft] = useState(null); // { track, startSec } en "trim"
   const [playing, setPlaying] = useState(null); // "track:{id}" | "segment"
   const [styleFilter, setStyleFilter] = useState(null); // null = todas

@@ -12,6 +12,7 @@ import { useLanguage } from "./LanguageContext";
 import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
+import { maxStartSec } from "./musicLibrary";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
@@ -38,6 +39,11 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
   de fondo opcional, punto 79; en su propio archivo) → publishMoment
   (moments.js). Con 30 momentos activos se
   avisa en vez de intentar.
+
+  "Usar esta canción" (tarjeta de música de MomentViewer, solo el visor
+  abierto desde esta tira): cierra el visor y abre el selector solo de
+  fotos; el paso de música trae esa canción y ese tramo ya elegidos
+  (initialMusic). Se puede cambiar el tramo o la canción, o quitarla.
 
   Video (punto 102, parte 4): el mismo "+" acepta foto o video. Un video
   abre el editor de recorte (VideoTrimmer.jsx, máximo 77 s) y con "Listo"
@@ -157,7 +163,11 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const fileInputRef = useRef(null);
   const [editingFile, setEditingFile] = useState(null);
   const [textBlob, setTextBlob] = useState(null); // foto ya recortada, esperando el paso de texto
-  const [musicStep, setMusicStep] = useState(null); // { blob, caption }: esperando el paso de música
+  const [musicStep, setMusicStep] = useState(null); // { blob, caption, initialMusic }: esperando el paso de música
+  // "Usar esta canción" (tarjeta de música del visor): { track, startSec }
+  // que el paso de música trae ya elegida. Solo fotos (los videos no llevan
+  // música, punto 102).
+  const [songToUse, setSongToUse] = useState(null);
   const [publishing, setPublishing] = useState(false);
   const [message, setMessage] = useState(null); // { text, isError }
   const [viewer, setViewer] = useState(null); // { authorUids, startIndex }
@@ -205,14 +215,25 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const hasMine = myMoments.length > 0;
   const queue = [...(hasMine ? [currentUid] : []), ...authors.map((a) => a.uid)];
 
-  const startAdd = () => {
+  // `song`: { track, startSec } desde "Usar esta canción", o nada con el "+".
+  // Tiene que correr dentro del toque: iOS solo abre el selector así.
+  const startAdd = (song = null) => {
     if (publishing) return;
     if (myMoments.length >= MAX_ACTIVE_MOMENTS) {
       setMessage({ text: t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS }), isError: true });
       return;
     }
     setMessage(null);
-    fileInputRef.current?.click();
+    setSongToUse(song);
+    const input = fileInputRef.current;
+    if (!input) return;
+    input.accept = song ? "image/*" : "image/*,video/*";
+    input.click();
+  };
+
+  const handleUseSong = (track, startSec) => {
+    setViewer(null);
+    startAdd({ track, startSec: Math.min(Math.max(0, startSec), maxStartSec(track)) });
   };
 
   const handleFile = (e) => {
@@ -244,7 +265,8 @@ export default function MomentsStrip({ currentUid, myProfile }) {
 
   const handleTextDone = (blob, caption) => {
     setTextBlob(null);
-    setMusicStep({ blob, caption });
+    setMusicStep({ blob, caption, initialMusic: songToUse });
+    setSongToUse(null);
   };
 
   const handlePublish = async (music) => {
@@ -318,7 +340,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         <div style={styles.item}>
           <div
             style={styles.avatarWrap}
-            onClick={hasMine ? () => openViewer(currentUid) : startAdd}
+            onClick={hasMine ? () => openViewer(currentUid) : () => startAdd()}
             role="button"
             aria-label={hasMine ? t("moments.viewMine") : t("moments.add")}
           >
@@ -438,6 +460,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         <Suspense fallback={<div style={styles.stepLoading}>{t("moments.loading")}</div>}>
           <MomentMusicStep
             blob={musicStep.blob}
+            initialMusic={musicStep.initialMusic}
             publishing={publishing}
             onPublish={handlePublish}
             onCancel={() => setMusicStep(null)}
@@ -451,6 +474,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           startIndex={viewer.startIndex}
           continueToNext
           onClose={() => setViewer(null)}
+          onUseSong={handleUseSong}
         />
       )}
     </div>

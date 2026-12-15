@@ -244,6 +244,22 @@ export const tracksOfStyle = (library, style) =>
 // (musicaDeMomentoValida).
 export const maxStartSec = (track) => Math.max(0, Math.floor(track.duration) - SEGMENT_SEC);
 
+// La línea "Cambios:" en el idioma activo. Las fichas del catálogo traen
+// `changes` en español, escrito por scripts/cut-music-cc.js con una de dos
+// frases; esas se reconocen y se traducen. Otro texto (una ficha cargada a
+// mano) se muestra tal cual. Musopen: musicCredits.changesMusopen.
+const CHANGES_EXCERPT =
+  /^Tramo de (\d+:\d\d) \(de (\d+:\d\d), desde (\d+:\d\d)\), volumen igualado y fundido al inicio y al final\.?$/;
+const CHANGES_FULL = /^Canción completa, volumen igualado\.?$/;
+
+export function musicChanges(track, t) {
+  if (!track.changes) return t("musicCredits.changesMusopen");
+  const excerpt = track.changes.match(CHANGES_EXCERPT);
+  if (excerpt) return t("music.changesExcerpt", { length: excerpt[1], total: excerpt[2], from: excerpt[3] });
+  if (CHANGES_FULL.test(track.changes)) return t("music.changesFull");
+  return track.changes;
+}
+
 // "Música: "Canción" – Autor (CC BY 4.0) · fragmento editado". Lo arma
 // siempre la app desde la ficha: el momento guarda solo el id, así que
 // nadie lo puede quitar ni cambiar. Todas las pistas son un tramo

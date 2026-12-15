@@ -573,6 +573,10 @@ export const translations = {
     "music.cardChanges": "Cambios:",
     "music.cardAllCredits": "Todas las canciones y sus licencias: tu perfil → Créditos de música.",
     "music.cardClose": "Cerrar",
+    "music.cardUseSong": "♪ Usar esta canción",
+    "music.changesExcerpt":
+      "tramo de {length} (de {total}, desde {from}), volumen igualado y fundido al inicio y al final.",
+    "music.changesFull": "canción completa, volumen igualado.",
     "musicCredits.openButton": "Créditos de música",
     "musicCredits.title": "Créditos de música",
     "musicCredits.intro":
@@ -1493,6 +1497,9 @@ export const translations = {
     "music.cardChanges": "Changes:",
     "music.cardAllCredits": "All songs and their licenses: your profile → Music credits.",
     "music.cardClose": "Close",
+    "music.cardUseSong": "♪ Use this song",
+    "music.changesExcerpt": "{length} excerpt (of {total}, from {from}), volume evened out, fade in and fade out.",
+    "music.changesFull": "full song, volume evened out.",
     "musicCredits.openButton": "Music credits",
     "musicCredits.title": "Music credits",
     "musicCredits.intro":

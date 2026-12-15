@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { isSoundMuted } from "./sound";
-import { MUSIC_STYLES, localized, tracksOfStyle, useMusicLibrary } from "./musicLibrary";
+import { MUSIC_STYLES, localized, musicChanges, tracksOfStyle, useMusicLibrary } from "./musicLibrary";
 
 /*
   MusicCredits
@@ -147,7 +147,7 @@ function TrackRow({ track, language, playing, onToggle, t }) {
           {track.downloaded ? ` · ${t("musicCredits.downloaded", { date: track.downloaded })}` : ""}
         </p>
         <p style={styles.trackMeta}>
-          {t("music.cardChanges")} {track.changes || t("musicCredits.changesMusopen")}
+          {t("music.cardChanges")} {musicChanges(track, t)}
         </p>
       </div>
     </div>
