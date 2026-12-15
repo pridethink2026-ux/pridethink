@@ -12,8 +12,11 @@ import { fetchImageCopy, shrinkImage } from "./imageCopy";
   - Base "pt-avatar-images", almacén "images": clave "{tu uid}|{uid}" →
     { account, uid, url, blob, savedAt }. Una lista por cuenta, hasta
     AVATAR_IMAGES_MAX personas (se borran las guardadas hace más tiempo).
-  - Se guarda achicada a SAVED_SIDE px en JPEG (el avatar más grande mide
-    72 px; con pantallas 2x alcanza), unos 5-10 KB cada una.
+  - Se guarda achicada a SAVED_SIDE px en JPEG, unos 15-25 KB cada una.
+    Punto 118 (2026-12-14): 256, igual que la foto chica que se sube
+    (ProfilePhotoUploader.jsx), así el avatar más grande (72 puntos, unos
+    216 px en un iPhone) se ve nítido también desde el teléfono. Antes era
+    160; las ya guardadas se quedan así hasta que la persona cambie de foto.
   - preloadAvatarImages(cuenta): Root.jsx la llama apenas sabe quién
     entró; lee todo y deja cada imagen lista en memoria (URL de objeto).
     Root espera hasta PRELOAD_WAIT_MS a que termine antes de mostrar la app.
@@ -35,7 +38,7 @@ import { fetchImageCopy, shrinkImage } from "./imageCopy";
 const DB_NAME = "pt-avatar-images";
 const STORE = "images";
 const AVATAR_IMAGES_MAX = 300;
-const SAVED_SIDE = 160;
+const SAVED_SIDE = 256;
 export const PRELOAD_WAIT_MS = 400;
 // avatarMemory.js (paso 5) guardaba direcciones en localStorage con esta
 // clave: se limpian al pasar a este archivo.

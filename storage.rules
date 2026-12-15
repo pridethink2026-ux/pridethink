@@ -8,7 +8,8 @@ rules_version = '2';
 // (Storage -> Rules -> Publish). Ver la regla 7 de CONTEXTO.md.
 //
 // El bucket guarda: la foto de perfil de cada persona
-// (`profilePhotos/{uid}/avatar-{hora}.jpg`, ver ProfilePhotoUploader.jsx), la
+// (`profilePhotos/{uid}/avatar-{hora}.jpg` y su versión grande
+// `avatar-{hora}-large.jpg`, ver ProfilePhotoUploader.jsx), la
 // imagen de cada producto de la Tienda (`productImages/{userId}/
 // {productId}/{fileName}`, ver MultiImageUploader.jsx + CreateProductScreen.jsx,
 // punto 59-60), las fotos de un post del muro (`postImages/{userId}/
@@ -44,18 +45,21 @@ service firebase.storage {
     // no hay "update": un archivo subido nunca se reescribe. La app borra
     // la foto anterior al cambiarla (ProfilePhotoUploader.jsx). El
     // "avatar.jpg" de antes se puede leer y borrar, pero ya no escribir.
+    // Punto 118 (2026-12-14): cada foto se sube en dos tamaños con la misma
+    // hora, "avatar-{hora}.jpg" (chica, para los círculos) y
+    // "avatar-{hora}-large.jpg" (grande, para verla en pantalla completa).
     match /profilePhotos/{uid}/{fileName} {
       allow read: if request.auth != null;
 
-      // El cliente ya redimensiona a 512x512 y exporta a JPEG antes de
-      // subir (ProfilePhotoUploader.jsx), así que el resultado real pesa
-      // decenas de KB. El tope de 2 MB acá es el respaldo del lado del
+      // El cliente ya redimensiona (256 y 1080 px de lado) y exporta a
+      // JPEG antes de subir (ProfilePhotoUploader.jsx), así que el
+      // resultado real pesa de decenas a unos cientos de KB. El tope de 2 MB acá es el respaldo del lado del
       // servidor, para alguien que llame al SDK directo salteándose la
       // interfaz — misma lógica que el resto de las validaciones de
       // firestore.rules: la interfaz propone, las reglas disponen.
       allow create: if request.auth != null
         && request.auth.uid == uid
-        && fileName.matches('avatar-[0-9]+[.]jpg')
+        && fileName.matches('avatar-[0-9]+(-large)?[.]jpg')
         && request.resource.size < 2 * 1024 * 1024
         && request.resource.contentType == 'image/jpeg';
 

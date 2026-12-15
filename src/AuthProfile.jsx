@@ -247,7 +247,7 @@ function ProfileView({
           {/* Punto 58: único lugar de la app donde se cambia la foto de
               perfil — siempre la propia (el uploader recibe TU uid). */}
           <div style={styles.photoUploaderRow}>
-            <ProfilePhotoUploader uid={uid} photoURL={user.photoURL} />
+            <ProfilePhotoUploader uid={uid} photoURL={user.photoURL} photoLargeURL={user.photoLargeURL} />
           </div>
 
           <div style={styles.countsRow}>
@@ -274,7 +274,8 @@ function ProfileView({
 
           {photoViewerOpen && user.photoURL && (
             <ImageViewer
-              images={[user.photoURL]}
+              // Punto 118: la grande (1080 px); una foto de antes solo tiene photoURL.
+              images={[user.photoLargeURL || user.photoURL]}
               alt={user.displayName || ""}
               onClose={() => setPhotoViewerOpen(false)}
             />

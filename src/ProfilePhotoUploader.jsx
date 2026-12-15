@@ -5,6 +5,7 @@ import { db } from "./firebase";
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
+import { shrinkImage } from "./imageCopy";
 
 /*
   ProfilePhotoUploader
@@ -41,8 +42,20 @@ import ImageEditor from "./ImageEditor";
      de cada pantalla), la foto aparece sola en el muro, el chat, la
      búsqueda y las notificaciones sin ningún refresco manual.
 
-  "Quitar foto" borra el archivo del bucket (el de la URL actual, sea
-  `avatar.jpg` de antes o `avatar-{hora}.jpg`) Y vacía el campo. Si el archivo
+  6. Punto 118 (2026-12-14): DOS tamaños de cada foto nueva. La grande
+     (LARGE_SIDE, `avatar-{hora}-large.jpg`, campo `photoLargeURL`) solo
+     para verla en pantalla completa (ImageViewer en UserProfile.jsx y
+     AuthProfile.jsx). La chica (SMALL_SIDE, `avatar-{hora}.jpg`, campo
+     `photoURL` de siempre) para todos los círculos de la app: como el
+     campo no cambió de nombre, Avatar.jsx y los ~20 archivos que leen
+     photoURL ya usan la chica sin tocarlos. La chica sale de la grande
+     (shrinkImage); si el navegador no puede achicarla, se sube igual la
+     grande en su lugar. Fotos de antes: solo tienen photoURL (512 px) y
+     el visor la usa a ella.
+
+  "Quitar foto" borra los archivos del bucket (los de las URLs actuales,
+  sea `avatar.jpg` de antes, `avatar-{hora}.jpg` o la grande) Y vacía los
+  campos. Si el archivo
   ya no estaba (por ejemplo lo borró Rorby a mano desde la consola), el
   error de borrado se ignora a propósito: lo que de verdad importa para la
   interfaz es que `photoURL` quede vacío.
@@ -53,10 +66,13 @@ import ImageEditor from "./ImageEditor";
   las animaciones del proyecto (pt-shimmer, pt-mic-pulse, etc.).
 */
 
-// Lado máximo de la imagen guardada. 512 es de sobra: el avatar más grande
-// de la app (`Avatar.jsx`, size "lg") mide 72px, así que incluso en una
-// pantalla con densidad 3x sobra resolución.
-const MAX_SIDE = 512;
+// Punto 118: lado máximo de cada tamaño guardado. La grande, para verla
+// en pantalla completa con buena calidad. La chica, para los círculos: el
+// avatar más grande de la app (`Avatar.jsx`, size "lg") mide 72 puntos,
+// unos 216 px en un iPhone (3 px por punto), así que 256 se ve nítido en
+// todos (decisión de Rorby, 2026-12-14).
+const LARGE_SIDE = 1080;
+const SMALL_SIDE = 256;
 
 // Tope del archivo ORIGINAL que se acepta procesar (el resultado subido
 // siempre pesa muchísimo menos). Evita que alguien intente cargar en
@@ -65,7 +81,7 @@ const MAX_INPUT_MB = 10;
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
-export default function ProfilePhotoUploader({ uid, photoURL }) {
+export default function ProfilePhotoUploader({ uid, photoURL, photoLargeURL }) {
   const { t } = useLanguage();
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
@@ -108,22 +124,27 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
   };
 
   // "Usar foto" en ImageEditor: el Blob ya viene girado, recortado al
-  // cuadrado, reducido a MAX_SIDE y en JPEG 0.85.
+  // cuadrado, reducido a LARGE_SIDE y en JPEG 0.85. La chica sale de él.
   const handleEdited = async (blob) => {
     setEditingFile(null);
     setBusy(true);
-    const oldURL = photoURL;
-    const newRef = ref(storage, `profilePhotos/${uid}/avatar-${Date.now()}.jpg`);
-    let uploaded = false;
+    const oldURLs = [photoURL, photoLargeURL];
+    const stamp = Date.now();
+    const smallRef = ref(storage, `profilePhotos/${uid}/avatar-${stamp}.jpg`);
+    const largeRef = ref(storage, `profilePhotos/${uid}/avatar-${stamp}-large.jpg`);
+    const uploaded = [];
     try {
-      await uploadBytes(newRef, blob, IMAGE_UPLOAD_METADATA);
-      uploaded = true;
-      const url = await getDownloadURL(newRef);
-      await updateDoc(doc(db, "users", uid), { photoURL: url });
-      await deleteOldPhoto(oldURL);
+      const small = await shrinkImage(blob, SMALL_SIDE);
+      await Promise.all([
+        uploadBytes(smallRef, small, IMAGE_UPLOAD_METADATA).then(() => uploaded.push(smallRef)),
+        uploadBytes(largeRef, blob, IMAGE_UPLOAD_METADATA).then(() => uploaded.push(largeRef)),
+      ]);
+      const [smallURL, largeURL] = await Promise.all([getDownloadURL(smallRef), getDownloadURL(largeRef)]);
+      await updateDoc(doc(db, "users", uid), { photoURL: smallURL, photoLargeURL: largeURL });
+      await Promise.all(oldURLs.map(deleteOldPhoto));
     } catch (err) {
       // La foto nueva no quedó guardada en el perfil: no se deja suelta.
-      if (uploaded) await deleteObject(newRef).catch(() => {});
+      await Promise.all(uploaded.map((r) => deleteObject(r).catch(() => {})));
       // Fallo de red, de permisos de Storage o de Firestore (los errores
       // de "no se pudo abrir la imagen" llegan por handleEditorError).
       setError(t("photo.errorUpload"));
@@ -147,8 +168,8 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
       // Si el archivo ya no existe en el bucket, no es un problema: lo que
       // importa es dejar el campo vacío. Por eso el borrado va en su
       // propio try, separado del updateDoc de abajo.
-      await deleteOldPhoto(photoURL);
-      await updateDoc(doc(db, "users", uid), { photoURL: "" });
+      await Promise.all([deleteOldPhoto(photoURL), deleteOldPhoto(photoLargeURL)]);
+      await updateDoc(doc(db, "users", uid), { photoURL: "", photoLargeURL: "" });
     } catch (err) {
       setError(t("photo.errorRemove"));
     } finally {
@@ -250,7 +271,7 @@ export default function ProfilePhotoUploader({ uid, photoURL }) {
           file={editingFile}
           squareOnly
           circleGuide
-          maxSize={MAX_SIDE}
+          maxSize={LARGE_SIDE}
           onConfirm={handleEdited}
           onCancel={() => setEditingFile(null)}
           onError={handleEditorError}

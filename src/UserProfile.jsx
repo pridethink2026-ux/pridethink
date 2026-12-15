@@ -454,7 +454,8 @@ export default function UserProfile({ uid, onBack, onOpenProfile }) {
 
       {photoViewerOpen && profileUser.photoURL && !isPrivateForMe && (
         <ImageViewer
-          images={[profileUser.photoURL]}
+          // Punto 118: la grande (1080 px); una foto de antes solo tiene photoURL.
+          images={[profileUser.photoLargeURL || profileUser.photoURL]}
           alt={profileUser.displayName || ""}
           preventSave
           onClose={() => setPhotoViewerOpen(false)}
