@@ -8,11 +8,12 @@ import { loadMusicLibrary } from "./musicLibrary";
   --------------
   Música de fondo en el visor de Momentos (punto 79, commit C). El momento
   guarda solo music: { trackId, startSec }; la foto no tiene sonido, así
-  que acá se reproduce la pista de public/music/ sincronizada con los 17 s
-  del momento (MOMENT_DURATION_MS).
+  que acá se reproduce la pista (public/music/ las de Musopen, Storage las
+  del catálogo CC BY del punto 119: track.file es siempre la dirección)
+  sincronizada con los 17 s del momento (MOMENT_DURATION_MS).
 
-  - La ficha (musicLibrary.json) se pide recién cuando el momento actual o
-    el siguiente tienen música.
+  - La biblioteca (musicLibrary.js) se pide recién cuando el momento actual
+    o el siguiente tienen música.
   - Un solo <audio> para todo el visor, con preload "auto" para la pista
     del momento actual (empieza a bajarla apenas se abre el momento, sin
     esperar a que corra el tiempo). Reutilizarlo es lo que deja que en

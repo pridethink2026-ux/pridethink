@@ -1,8 +1,8 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { buttonStyle, useViewport } from "./ImageEditor";
 import { useLanguage } from "./LanguageContext";
-import { MOMENT_DURATION_MS, MUSIC_MAX_START_SEC } from "./moments";
-import { localized, useMusicLibrary } from "./musicLibrary";
+import { MOMENT_DURATION_MS } from "./moments";
+import { MUSIC_STYLES, localized, maxStartSec, tracksOfStyle, useMusicLibrary } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
 
 /*
@@ -10,17 +10,20 @@ import { isSoundMuted } from "./sound";
   ---------------
   Tercer paso al publicar un Momento (punto 79, commit B), después de
   MomentTextEditor: música de fondo opcional y el botón "Publicar". Se
-  carga en su propio archivo (lazy, MomentsStrip.jsx), y la ficha de pistas
-  (musicLibrary.json) recién al tocar "Agregar música".
+  carga en su propio archivo (lazy, MomentsStrip.jsx), y la biblioteca
+  (musicLibrary.js: Musopen + catálogo CC BY) recién al tocar "Agregar
+  música".
 
   Tres vistas en el mismo overlay:
   - "main": la foto, la pista elegida (o "🎵 Agregar música"), Cancelar y
     Publicar.
-  - "list": las pistas agrupadas por ánimo; ▶ escucha el fragmento y
-    tocar la fila la elige.
-  - "trim": el tramo de MOMENT_DURATION_MS (17 s) dentro del fragmento de
-    60: barra de 0 a MUSIC_MAX_START_SEC (43) en segundos enteros; al
-    soltarla suena ese tramo. "Usar este tramo" vuelve a "main".
+  - "list": botones de estilo arriba (punto 119: "Todas" o uno solo) y las
+    pistas agrupadas por estilo; ▶ escucha la canción y tocar la fila la
+    elige.
+  - "trim": el tramo de MOMENT_DURATION_MS (17 s) dentro de la canción:
+    barra de 0 a maxStartSec(pista) (43 en las de Musopen, que duran 60)
+    en segundos enteros; al soltarla suena ese tramo. "Usar este tramo"
+    vuelve a "main".
 
   Una sola pista suena a la vez (un solo <audio>, preload none). Respeta
   "Silenciar sonidos" del perfil: con los sonidos silenciados no suena y
@@ -129,6 +132,18 @@ const styles = {
     fontSize: "13px",
     cursor: "pointer",
   }),
+  chips: { display: "flex", flexWrap: "wrap", gap: "6px", justifyContent: "center", width: "100%", maxWidth: "520px" },
+  chip: (active, hover) => ({
+    padding: "6px 12px",
+    borderRadius: "999px",
+    border: "1px solid var(--border)",
+    background: active ? "var(--gradient-primary)" : hover ? "var(--surface-alt)" : "var(--surface)",
+    color: active ? "var(--on-primary)" : "var(--text)",
+    fontFamily: "var(--font-body)",
+    fontSize: "12px",
+    fontWeight: 600,
+    cursor: "pointer",
+  }),
   slider: { width: "100%", accentColor: "var(--accent)" },
   rangeLabel: { margin: 0, color: "#fff", fontFamily: "var(--font-body)", fontSize: "14px", textAlign: "center" },
   link: { background: "none", border: "none", padding: 0, color: "var(--accent)", fontWeight: 600, cursor: "pointer" },
@@ -169,7 +184,10 @@ function TrackRow({ track, language, playing, onPlay, onPick, t }) {
       </button>
       <div style={{ minWidth: 0 }}>
         <p style={styles.trackTitle}>{title}</p>
-        <p style={styles.trackMeta}>{localized(track.composer, language)}</p>
+        <p style={styles.trackMeta}>
+          {localized(track.author, language)}
+          {track.mood ? ` · ${t(`music.mood.${track.mood}`)}` : ""}
+        </p>
       </div>
     </div>
   );
@@ -183,6 +201,7 @@ export default function MomentMusicStep({ blob, publishing = false, onPublish, o
   const [music, setMusic] = useState(null); // { track, startSec } elegida
   const [draft, setDraft] = useState(null); // { track, startSec } en "trim"
   const [playing, setPlaying] = useState(null); // "track:{id}" | "segment"
+  const [styleFilter, setStyleFilter] = useState(null); // null = todas
   const [mutedNotice, setMutedNotice] = useState(false);
   const [hovered, setHovered] = useState(null);
   const audioRef = useRef(null);
@@ -309,13 +328,32 @@ export default function MomentMusicStep({ blob, publishing = false, onPublish, o
         )}
         {!library && !error && <p style={styles.hint}>{t("common.loading")}</p>}
         {library && (
+          <div style={styles.chips} role="group" aria-label={t("momentMusic.styleFilter")}>
+            {[null, ...MUSIC_STYLES.filter((s) => tracksOfStyle(library, s).length > 0)].map((style) => {
+              const key = `chip:${style || "all"}`;
+              return (
+                <button
+                  key={key}
+                  type="button"
+                  style={styles.chip(styleFilter === style, hovered === key)}
+                  aria-pressed={styleFilter === style}
+                  onClick={() => setStyleFilter(style)}
+                  {...hoverProps(key)}
+                >
+                  {style ? t(`music.style.${style}`) : t("momentMusic.allStyles")}
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {library && (
           <div style={styles.list}>
-            {library.moods.map((mood) => {
-              const tracks = library.tracks.filter((tr) => tr.mood === mood);
+            {MUSIC_STYLES.filter((s) => !styleFilter || s === styleFilter).map((style) => {
+              const tracks = tracksOfStyle(library, style);
               if (tracks.length === 0) return null;
               return (
-                <React.Fragment key={mood}>
-                  <p style={styles.moodTitle}>{t(`music.mood.${mood}`)}</p>
+                <React.Fragment key={style}>
+                  <p style={styles.moodTitle}>{t(`music.style.${style}`)}</p>
                   {tracks.map((track) => (
                     <TrackRow
                       key={track.id}
@@ -358,7 +396,7 @@ export default function MomentMusicStep({ blob, publishing = false, onPublish, o
           <div style={styles.chosen}>
             <div style={styles.chosenText}>
               <p style={styles.trackTitle}>{title}</p>
-              <p style={styles.trackMeta}>{localized(draft.track.composer, language)}</p>
+              <p style={styles.trackMeta}>{localized(draft.track.author, language)}</p>
             </div>
           </div>
           <p style={styles.rangeLabel}>
@@ -371,7 +409,7 @@ export default function MomentMusicStep({ blob, publishing = false, onPublish, o
             type="range"
             style={styles.slider}
             min={0}
-            max={MUSIC_MAX_START_SEC}
+            max={maxStartSec(draft.track)}
             step={1}
             value={draft.startSec}
             aria-label={t("momentMusic.startLabel")}
@@ -439,7 +477,7 @@ export default function MomentMusicStep({ blob, publishing = false, onPublish, o
             <span aria-hidden="true">♪</span>
             <div style={styles.chosenText}>
               <p style={styles.trackTitle}>
-                {localized(music.track.title, language)} · {localized(music.track.composer, language)}
+                {localized(music.track.title, language)} · {localized(music.track.author, language)}
               </p>
               <p style={styles.trackMeta}>
                 {t("momentMusic.range", {

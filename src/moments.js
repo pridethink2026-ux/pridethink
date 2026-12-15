@@ -42,12 +42,13 @@ import { deleteVideoFiles, momentVideoPaths } from "./videoStorage";
 
 export const MOMENT_TTL_MS = 24 * 60 * 60 * 1000;
 export const MOMENT_DURATION_MS = 17 * 1000;
-// Música (punto 79): cada pista es un fragmento de MUSIC_CLIP_SEC y el
-// momento suena desde music.startSec (entero) durante MOMENT_DURATION_MS,
-// así que startSec va de 0 a MUSIC_MAX_START_SEC (mismo tope que
-// firestore.rules, musicaDeMomentoValida).
-export const MUSIC_CLIP_SEC = 60;
-export const MUSIC_MAX_START_SEC = MUSIC_CLIP_SEC - MOMENT_DURATION_MS / 1000;
+// Música (punto 79): el momento suena desde music.startSec (entero)
+// durante MOMENT_DURATION_MS. En las pistas de Musopen (fragmentos de 60 s)
+// va de 0 a 43; en las del catálogo CC BY (punto 119) hasta el largo de la
+// canción menos 17 (maxStartSec en musicLibrary.js). Acá solo se pone un
+// tope general: el exacto lo revisa firestore.rules (musicaDeMomentoValida),
+// que lee la ficha de la canción.
+const MUSIC_START_LIMIT_SEC = 1800;
 const MUSIC_TRACK_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 export const MAX_ACTIVE_MOMENTS = 30;
 const MAX_CAPTION_LENGTH = 600; // mismo tope que firestore.rules
@@ -180,7 +181,7 @@ export async function publishMoment(uid, blob, myIndex, caption = "", music = nu
       MUSIC_TRACK_ID.test(music.trackId) &&
       Number.isInteger(music.startSec) &&
       music.startSec >= 0 &&
-      music.startSec <= MUSIC_MAX_START_SEC
+      music.startSec <= MUSIC_START_LIMIT_SEC
     )
   ) {
     throw new Error("moment music inválida");

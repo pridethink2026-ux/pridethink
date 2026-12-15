@@ -1,22 +1,24 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { isSoundMuted } from "./sound";
-import { localized, useMusicLibrary } from "./musicLibrary";
+import { MUSIC_STYLES, localized, tracksOfStyle, useMusicLibrary } from "./musicLibrary";
 
 /*
   MusicCredits
   ------------
   Pantalla "Créditos de música" (punto 79), desde tu perfil
   (AuthProfile.jsx -> ProfileView -> "Créditos de música"). Se carga en su
-  propio archivo (lazy) junto con la ficha de pistas (musicLibrary.json).
+  propio archivo (lazy) junto con la biblioteca (musicLibrary.js: Musopen
+  + catálogo CC BY, punto 119).
 
-  Lista cada pista agrupada por ánimo: título, compositor, intérprete,
-  licencia exacta (con enlace al texto de la licencia), su página en
-  Musopen y de dónde se descargó. Arriba, el correo para reclamos.
+  Lista cada pista que se ofrece hoy, agrupada por estilo: título, autor
+  (y el intérprete en las de Musopen), licencia exacta (con enlace al
+  texto de la licencia), su página de origen (y el archivo de donde se
+  bajó, en las de Musopen), fecha de descarga y qué se le cambió. Arriba,
+  el correo para reclamos.
 
-  ▶ escucha el fragmento de 60 s (una sola pista a la vez). Respeta
-  "Silenciar sonidos" del perfil: con los sonidos silenciados no suena y
-  lo avisa.
+  ▶ escucha la pista (una sola a la vez). Respeta "Silenciar sonidos" del
+  perfil: con los sonidos silenciados no suena y lo avisa.
 */
 
 const styles = {
@@ -120,7 +122,9 @@ function TrackRow({ track, language, playing, onToggle, t }) {
       <div style={{ minWidth: 0 }}>
         <p style={styles.trackTitle}>{title}</p>
         <p style={styles.trackMeta}>
-          {localized(track.composer, language)} · {track.performer}
+          {localized(track.author, language)}
+          {track.performer ? ` · ${track.performer}` : ""}
+          {track.creditExtra ? ` (${track.creditExtra})` : ""}
         </p>
         <p style={styles.trackMeta}>
           {t("musicCredits.license")}{" "}
@@ -129,15 +133,21 @@ function TrackRow({ track, language, playing, onToggle, t }) {
           </a>
         </p>
         <p style={styles.trackMeta}>
-          <a href={track.musopenUrl} target="_blank" rel="noopener noreferrer" style={styles.link}>
-            {t("musicCredits.musopenPage")}
+          <a href={track.sourceUrl} target="_blank" rel="noopener noreferrer" style={styles.link}>
+            {t("musicCredits.sourcePage", { site: track.sourceName || t("music.cardSourceLink") })}
           </a>
-          {" · "}
-          <a href={track.downloadUrl} target="_blank" rel="noopener noreferrer" style={styles.link}>
-            {t("musicCredits.source")}
-          </a>
-          {" · "}
-          {t("musicCredits.downloaded", { date: track.downloaded })}
+          {track.downloadUrl && (
+            <>
+              {" · "}
+              <a href={track.downloadUrl} target="_blank" rel="noopener noreferrer" style={styles.link}>
+                {t("musicCredits.source")}
+              </a>
+            </>
+          )}
+          {track.downloaded ? ` · ${t("musicCredits.downloaded", { date: track.downloaded })}` : ""}
+        </p>
+        <p style={styles.trackMeta}>
+          {t("music.cardChanges")} {track.changes || t("musicCredits.changesMusopen")}
         </p>
       </div>
     </div>
@@ -224,12 +234,12 @@ export default function MusicCredits({ onBack }) {
         {!library && !error && <p style={styles.intro}>{t("common.loading")}</p>}
 
         {library &&
-          library.moods.map((mood) => {
-            const tracks = library.tracks.filter((tr) => tr.mood === mood);
+          MUSIC_STYLES.map((style) => {
+            const tracks = tracksOfStyle(library, style);
             if (tracks.length === 0) return null;
             return (
-              <section key={mood}>
-                <h2 style={styles.sectionTitle}>{t(`music.mood.${mood}`)}</h2>
+              <section key={style}>
+                <h2 style={styles.sectionTitle}>{t(`music.style.${style}`)}</h2>
                 {tracks.map((track) => (
                   <TrackRow
                     key={track.id}

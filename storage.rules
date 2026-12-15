@@ -242,6 +242,21 @@ service firebase.storage {
     }
 
     // ------------------------------------------------------------------
+    // music/{trackId}/{fileName} — canciones del catálogo CC BY (punto 119)
+    // ------------------------------------------------------------------
+    // alta.mp3, media.mp3 y baja.mp3 de cada canción (su ficha está en
+    // musicTracks/{trackId} de Firestore). Leer: cualquiera, sin sesión,
+    // porque el reproductor (<audio>) pide el archivo por su dirección, sin
+    // token; es música con licencia libre, pensada para compartirse con su
+    // crédito. Escribir: NADIE desde la app; solo los administradores
+    // (Rorby y Ernesto) los suben desde la consola de Firebase, que no pasa
+    // por estas reglas.
+    match /music/{trackId}/{fileName} {
+      allow read: if true;
+      allow write: if false;
+    }
+
+    // ------------------------------------------------------------------
     // Todo lo demás: cerrado
     // ------------------------------------------------------------------
     match /{allPaths=**} {

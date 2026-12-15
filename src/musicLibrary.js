@@ -1,35 +1,205 @@
 import { useEffect, useState } from "react";
+import { collection, getDocs } from "firebase/firestore";
+import { app, db } from "./firebase";
 
 /*
   musicLibrary
   ------------
-  Biblioteca de música de los Momentos (punto 79). La fuente de verdad es
-  musicLibrary.json: la ficha de cada pista (id, título y compositor en
-  es/en, intérprete, ánimo, duración, archivo en public/music/, página de
-  Musopen, de dónde se descargó, licencia exacta, fecha de descarga,
-  archivo original y desde qué segundo se cortó). La lee también
-  scripts/cut-music.js, que genera los MP3.
+  Biblioteca de música de los Momentos. Junta dos fuentes en una sola
+  lista, con la misma forma para todas las pistas (ver normalize* abajo):
 
-  Solo grabaciones de dominio público (Public Domain Mark o CC0) del
-  proyecto Musopen. Nadie sube música propia.
+  1. Las 27 grabaciones de Musopen (punto 79), de dominio público (CC0),
+     en musicLibrary.json (dentro de la app) y public/music/. La lee
+     también scripts/cut-music.js, que genera esos MP3.
+  2. El catálogo CC BY (punto 119): colección musicTracks/{id} de
+     Firestore, con los MP3 en Storage (music/{id}/alta.mp3, media.mp3 y
+     baja.mp3). Se agregan canciones sin publicar una versión nueva de la
+     app. Solo los administradores (Rorby y Ernesto) las cargan, desde la
+     consola: firestore.rules y storage.rules no dejan escribir a nadie
+     desde la app. Mientras las reglas nuevas no estén publicadas, leer
+     musicTracks da "permiso denegado" y la biblioteca queda solo con
+     Musopen, como antes.
 
-  La ficha se baja recién cuando hace falta (créditos, selector, un
-  momento con música): import() dinámico, en su propio archivo, fuera del
-  bundle principal. La promesa se guarda para pedirla una sola vez; si
-  falla (sin red), el próximo intento la vuelve a pedir.
+  Ficha de una canción del catálogo (musicTracks/{id}; el id, en
+  minúsculas con guiones, no cambia nunca porque los momentos lo guardan):
+    title, author          texto
+    style                  una de MUSIC_STYLES (sin "clasica")
+    duration               segundos (número), al menos 17
+    license                "CC BY 4.0" o "CC BY 3.0" (nada de NC, ND ni SA:
+                           una ficha con otra licencia se ignora)
+    licenseUrl, sourceUrl  enlaces https (texto de la licencia y página de
+                           la canción)
+    sourceName             "Incompetech", "Free Music Archive", "ccMixter"
+    downloaded             fecha de descarga ("2026-12-15")
+    changes                qué se le cambió ("Recortada, volumen igualado…")
+    creditExtra            opcional ("incompetech.com", lo pide Kevin MacLeod)
+    active                 true para ofrecerla; false la deja de ofrecer sin
+                           borrarla (los momentos de las últimas 24 h la
+                           siguen acreditando)
+    fileVersion            opcional: 2, 3… si se volvió a cortar (los
+                           archivos pasan a alta-v2.mp3, etc.)
+
+  Todo se baja recién cuando hace falta (créditos, selector, un momento
+  con música). La promesa se guarda para pedirla una sola vez; si falla
+  algo que no sea "permiso denegado", el próximo pedido lo reintenta.
 */
+
+// Estilos, en el orden en que se muestran. "clasica" son las de Musopen.
+export const MUSIC_STYLES = [
+  "pop",
+  "dance",
+  "chill",
+  "acustica",
+  "romantica",
+  "hiphop",
+  "epica",
+  "divertida",
+  "clasica",
+];
+
+// Volúmenes del catálogo (un archivo por nivel: en iPhone el volumen no se
+// puede cambiar por código). Hoy suena siempre "alta"; elegir el nivel
+// llega con la música en los videos (fase 2), donde se mezcla con el
+// sonido original.
+export const MUSIC_LEVELS = ["alta", "media", "baja"];
+
+// Mismo tramo que el visor (MOMENT_DURATION_MS de moments.js); se repite
+// acá para no traer moments.js a los archivos que solo leen la ficha.
+const SEGMENT_SEC = 17;
+const TRACK_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const CC_BY = /^CC BY [34]\.0$/;
 
 let libraryPromise = null;
 
+const both = (text) => ({ es: text, en: text });
+
+function cleanText(value, max) {
+  return typeof value === "string" && value.trim() && value.length <= max ? value.trim() : null;
+}
+
+function cleanUrl(value) {
+  const text = cleanText(value, 500);
+  return text && /^https:\/\//.test(text) ? text : null;
+}
+
+function storageUrl(path) {
+  const bucket = app.options.storageBucket;
+  return `https://firebasestorage.googleapis.com/v0/b/${bucket}/o/${encodeURIComponent(path)}?alt=media`;
+}
+
+function normalizeMusopen(track) {
+  return {
+    id: track.id,
+    origin: "musopen",
+    style: "clasica",
+    mood: track.mood,
+    title: track.title,
+    author: track.composer,
+    performer: track.performer,
+    duration: track.duration,
+    file: track.file,
+    files: null,
+    license: track.license,
+    licenseUrl: track.licenseUrl,
+    sourceUrl: track.musopenUrl,
+    sourceName: "Musopen",
+    downloadUrl: track.downloadUrl,
+    downloaded: track.downloaded,
+    changes: null, // el texto traducido lo pone la pantalla (musicCredits.changesMusopen)
+    creditExtra: null,
+    active: true,
+  };
+}
+
+// null si a la ficha le falta algo o la licencia no es CC BY.
+function normalizeCatalog(snap) {
+  const d = snap.data();
+  const id = snap.id;
+  const title = cleanText(d.title, 120);
+  const author = cleanText(d.author, 120);
+  const license = cleanText(d.license, 20);
+  const licenseUrl = cleanUrl(d.licenseUrl);
+  const sourceUrl = cleanUrl(d.sourceUrl);
+  const duration = typeof d.duration === "number" ? Math.floor(d.duration) : 0;
+  const ok =
+    id.length <= 48 &&
+    TRACK_ID.test(id) &&
+    title &&
+    author &&
+    license &&
+    CC_BY.test(license) &&
+    licenseUrl &&
+    sourceUrl &&
+    duration >= SEGMENT_SEC &&
+    MUSIC_STYLES.includes(d.style) &&
+    d.style !== "clasica";
+  if (!ok) {
+    console.warn(`Música: la ficha "${id}" está incompleta o su licencia no es CC BY; no se usa.`);
+    return null;
+  }
+  const suffix = Number.isInteger(d.fileVersion) && d.fileVersion > 1 ? `-v${d.fileVersion}` : "";
+  const files = {};
+  MUSIC_LEVELS.forEach((level) => {
+    files[level] = storageUrl(`music/${id}/${level}${suffix}.mp3`);
+  });
+  return {
+    id,
+    origin: "catalog",
+    style: d.style,
+    mood: null,
+    title: both(title),
+    author: both(author),
+    performer: null,
+    duration,
+    file: files.alta,
+    files,
+    license,
+    licenseUrl,
+    sourceUrl,
+    sourceName: cleanText(d.sourceName, 60) || "",
+    downloadUrl: null,
+    downloaded: cleanText(d.downloaded, 20) || "",
+    changes: cleanText(d.changes, 300),
+    creditExtra: cleanText(d.creditExtra, 80),
+    active: d.active === true,
+  };
+}
+
+// { tracks, failed }: failed = no se pudo leer por algo que se puede
+// reintentar (sin red). "Permiso denegado" (reglas sin publicar) no es
+// falla: simplemente todavía no hay catálogo.
+async function loadCatalog() {
+  try {
+    const snap = await getDocs(collection(db, "musicTracks"));
+    return { tracks: snap.docs.map(normalizeCatalog).filter(Boolean), failed: false };
+  } catch (err) {
+    if (err && err.code === "permission-denied") return { tracks: [], failed: false };
+    console.error("Música: no se pudo leer el catálogo", err);
+    return { tracks: [], failed: true };
+  }
+}
+
 export function loadMusicLibrary() {
   if (!libraryPromise) {
-    libraryPromise = import(/* webpackChunkName: "music-library" */ "./musicLibrary.json").then(
-      (mod) => mod.default,
+    const promise = Promise.all([
+      import(/* webpackChunkName: "music-library" */ "./musicLibrary.json"),
+      loadCatalog(),
+    ]).then(
+      ([mod, catalog]) => {
+        const json = mod.default;
+        const musopen = json.tracks.map(normalizeMusopen);
+        const taken = new Set(musopen.map((tr) => tr.id));
+        // Un id del catálogo nunca puede pisar uno de Musopen.
+        const extra = catalog.tracks.filter((tr) => !taken.has(tr.id));
+        if (catalog.failed && libraryPromise === promise) libraryPromise = null;
+        return { contact: json.contact, moods: json.moods, tracks: [...extra, ...musopen] };
+      },
       (err) => {
         libraryPromise = null;
         throw err;
       }
     );
+    libraryPromise = promise;
   }
   return libraryPromise;
 }
@@ -64,3 +234,24 @@ export function useMusicLibrary(enabled = true) {
 
 // Texto en el idioma activo de un campo { es, en } de la ficha.
 export const localized = (field, language) => field?.[language] || field?.es || "";
+
+// Las pistas de un estilo, en orden (las que se ofrecen hoy).
+export const tracksOfStyle = (library, style) =>
+  library.tracks.filter((tr) => tr.active && tr.style === style);
+
+// Último segundo en que puede empezar el tramo de 17 s (43 en las de
+// Musopen, que duran 60). Mismo cálculo que firestore.rules
+// (musicaDeMomentoValida).
+export const maxStartSec = (track) => Math.max(0, Math.floor(track.duration) - SEGMENT_SEC);
+
+// "Música: "Canción" – Autor (CC BY 4.0) · fragmento editado". Lo arma
+// siempre la app desde la ficha: el momento guarda solo el id, así que
+// nadie lo puede quitar ni cambiar. Todas las pistas son un tramo
+// recortado y con el volumen igualado, por eso siempre dice "editado"
+// (CC BY pide indicar si hubo cambios).
+export const musicCredit = (track, language, t) =>
+  t("music.credit", {
+    title: localized(track.title, language),
+    author: localized(track.author, language),
+    license: track.license,
+  });

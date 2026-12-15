@@ -11,7 +11,7 @@ import { isBlockedEitherWay } from "./Blocks";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
-import { localized } from "./musicLibrary";
+import { musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
 import { useMomentMusic } from "./useMomentMusic";
 import {
@@ -189,14 +189,28 @@ const styles = {
     whiteSpace: "nowrap",
   },
   time: { margin: 0, fontSize: "12px", color: "rgba(255,255,255,0.7)" },
-  musicLabel: {
+  // El crédito de la música (punto 119) es un botón: abre la tarjeta con
+  // los enlaces de la canción y su licencia.
+  musicLabel: (hover) => ({
+    display: "block",
+    maxWidth: "100%",
     margin: "1px 0 0",
+    padding: 0,
+    border: "none",
+    background: "none",
+    fontFamily: "inherit",
     fontSize: "12px",
-    color: "rgba(255,255,255,0.85)",
+    textAlign: "left",
+    color: hover ? "#fff" : "rgba(255,255,255,0.85)",
+    textDecoration: hover ? "underline" : "none",
     overflow: "hidden",
     textOverflow: "ellipsis",
     whiteSpace: "nowrap",
-  },
+    cursor: "pointer",
+  }),
+  creditLine: { margin: "0 0 8px", fontSize: "13px", lineHeight: 1.45, textAlign: "left" },
+  creditSmall: { margin: "0 0 8px", fontSize: "12px", lineHeight: 1.45, textAlign: "left", color: "rgba(255,255,255,0.75)" },
+  creditLink: { color: "#fff", fontWeight: 600, textDecoration: "underline", wordBreak: "break-word" },
   tapToListen: (hover) => ({
     position: "absolute",
     top: "84px",
@@ -416,6 +430,9 @@ export default function MomentViewer({
   const [viewersHover, setViewersHover] = useState(false);
   const [noticeOpen, setNoticeOpen] = useState(false);
   const [noticeHover, setNoticeHover] = useState(false);
+  // Tarjeta del crédito de la música (punto 119).
+  const [creditOpen, setCreditOpen] = useState(false);
+  const [creditHover, setCreditHover] = useState(null); // "label" | "close"
   const [myView, setMyView] = useState(undefined); // mi documento de momentViewers: undefined = cargando, null = no existe
   const [likeBusy, setLikeBusy] = useState(false);
   const [likeHover, setLikeHover] = useState(false);
@@ -506,8 +523,10 @@ export default function MomentViewer({
   }
   const me = allUsers.find((u) => u.uid === currentUid);
   // Con la confirmación de borrar, el reporte, la lista de quién vio, el
-  // aviso abiertos, o mientras escribes una respuesta, todo se detiene.
-  const dialogOpen = reportOpen || confirmDelete || viewersOpen || noticeOpen || replyFocused || replySending;
+  // aviso o el crédito de la música abiertos, o mientras escribes una
+  // respuesta, todo se detiene.
+  const dialogOpen =
+    reportOpen || confirmDelete || viewersOpen || noticeOpen || creditOpen || replyFocused || replySending;
 
   // La lista de quién vio, con el mismo filtro que el número del botón:
   // solo personas que existen y sin bloqueo en ninguna dirección.
@@ -563,9 +582,9 @@ export default function MomentViewer({
     elapsedRef,
     muted: musicMuted,
   });
-  const musicTitle = music.track
-    ? `${localized(music.track.title, language)} · ${localized(music.track.composer, language)}`
-    : "";
+  // El crédito lo arma la app desde la ficha (el momento guarda solo el id):
+  // nadie lo puede quitar ni cambiar.
+  const musicTitle = music.track ? musicCredit(music.track, language, t) : "";
 
   // Al cambiar de autor: leer sus momentos de a uno por id. Se toma la
   // lista de ids de ESE momento (no se sigue en vivo) para que la
@@ -1074,9 +1093,17 @@ export default function MomentViewer({
             <p style={styles.name}>{author?.displayName || ""}</p>
             {current && <p style={styles.time}>{timeAgo(current.createdAt, t)}</p>}
             {current && music.track && (
-              <p style={styles.musicLabel} aria-label={t("moments.musicLabel", { track: musicTitle })}>
+              <button
+                type="button"
+                style={styles.musicLabel(creditHover === "label")}
+                onClick={() => setCreditOpen(true)}
+                onMouseEnter={() => setCreditHover("label")}
+                onMouseLeave={() => setCreditHover(null)}
+                aria-haspopup="dialog"
+                title={t("music.cardOpen")}
+              >
                 ♪ {musicTitle}
-              </p>
+              </button>
             )}
           </div>
           {current && music.track && (
@@ -1331,6 +1358,7 @@ export default function MomentViewer({
               confirmDelete,
               viewersOpen,
               noticeOpen,
+              creditOpen,
               replyFocused,
               replySending,
               noticeSeen: viewersNoticeSeen() ? "sí" : "no",
@@ -1346,6 +1374,40 @@ export default function MomentViewer({
         )}
 
         {viewersOpen && <MomentViewersSheet viewers={viewers} onClose={() => setViewersOpen(false)} />}
+
+        {creditOpen && music.track && (
+          <div style={styles.confirm} role="dialog" aria-label={t("music.cardTitle")}>
+            <p style={styles.creditLine}>♪ {musicTitle}</p>
+            <p style={styles.creditLine}>
+              {t("music.cardSource")}{" "}
+              <a href={music.track.sourceUrl} target="_blank" rel="noopener noreferrer" style={styles.creditLink}>
+                {music.track.sourceName || t("music.cardSourceLink")}
+              </a>
+              {music.track.creditExtra ? ` (${music.track.creditExtra})` : ""}
+            </p>
+            <p style={styles.creditLine}>
+              {t("musicCredits.license")}{" "}
+              <a href={music.track.licenseUrl} target="_blank" rel="noopener noreferrer" style={styles.creditLink}>
+                {music.track.license}
+              </a>
+            </p>
+            <p style={styles.creditSmall}>
+              {t("music.cardChanges")} {music.track.changes || t("musicCredits.changesMusopen")}
+            </p>
+            <p style={styles.creditSmall}>{t("music.cardAllCredits")}</p>
+            <div style={styles.confirmRow}>
+              <button
+                type="button"
+                style={styles.confirmBtn(false, creditHover === "close")}
+                onClick={() => setCreditOpen(false)}
+                onMouseEnter={() => setCreditHover("close")}
+                onMouseLeave={() => setCreditHover(null)}
+              >
+                {t("music.cardClose")}
+              </button>
+            </div>
+          </div>
+        )}
 
         {noticeOpen && (
           <div style={styles.confirm} role="alertdialog" aria-label={t("moments.viewersNoticeTitle")}>

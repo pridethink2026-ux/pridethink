@@ -1399,12 +1399,25 @@ service cloud.firestore {
     }
 
     // Música de un momento (punto 79): campo opcional
-    // music: { trackId, startSec }. trackId es el id de una pista de
-    // src/musicLibrary.json (minúsculas, números y guiones, hasta 48
-    // caracteres; las reglas no pueden leer la ficha, así que una pista que
-    // no existe simplemente no suena). startSec es el segundo, entero, en
-    // que empieza el tramo de 17 s dentro del fragmento de 60 (0 a 43).
+    // music: { trackId, startSec }. trackId es el id de una pista
+    // (minúsculas, números y guiones, hasta 48 caracteres). startSec es el
+    // segundo, entero, en que empieza el tramo de 17 s.
+    // - Pista del catálogo CC BY (punto 119, musicTracks/{trackId}): tiene
+    //   que estar activa y el tramo tiene que entrar en la canción
+    //   (startSec + 17 <= duration).
+    // - Pista de Musopen (src/musicLibrary.json, dentro de la app; las
+    //   reglas no la pueden leer): fragmento de 60 s, así que de 0 a 43. Una
+    //   pista que no existe simplemente no suena.
     // La música nunca se mezcla en la foto: el visor reproduce las dos.
+    function inicioDeMusicaValido(trackId, startSec) {
+      let ruta = /databases/$(database)/documents/musicTracks/$(trackId);
+      return exists(ruta)
+        ? (get(ruta).data.get('active', false) == true
+          && get(ruta).data.get('duration', 0) is number
+          && startSec + 17 <= get(ruta).data.get('duration', 0))
+        : startSec <= 43;
+    }
+
     function musicaDeMomentoValida(datos) {
       return !('music' in datos) || (
         datos.music is map
@@ -1415,8 +1428,23 @@ service cloud.firestore {
         && datos.music.trackId.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
         && datos.music.startSec is int
         && datos.music.startSec >= 0
-        && datos.music.startSec <= 43
+        && inicioDeMusicaValido(datos.music.trackId, datos.music.startSec)
       );
+    }
+
+    // ----------------------------------------------------------------------
+    // Catálogo de música CC BY (punto 119): musicTracks/{trackId}, la ficha
+    // de cada canción (título, autor, estilo, duración, licencia, enlaces,
+    // fecha de descarga, cambios, active). Los MP3 están en Storage
+    // (music/{trackId}/, ver storage.rules). Lo lee cualquiera con sesión
+    // (el selector, el visor y los créditos). NADIE lo escribe desde la app:
+    // solo los administradores (Rorby y Ernesto) desde la consola de
+    // Firebase, que no pasa por estas reglas. Una canción no se borra: se
+    // pone active: false.
+    // ----------------------------------------------------------------------
+    match /musicTracks/{trackId} {
+      allow read: if estaAutenticado();
+      allow write: if false;
     }
 
     // Momento con VIDEO (punto 102): nace en "pending", con las rutas de su
