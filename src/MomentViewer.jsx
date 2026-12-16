@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { collection, doc, getDoc, onSnapshot } from "firebase/firestore";
+import { collection, doc, onSnapshot } from "firebase/firestore";
 import { db } from "./firebase";
 import Avatar from "./Avatar";
 import { DEBUG } from "./debug";
@@ -13,7 +13,17 @@ import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
 import { musicChanges, musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
-import { useMomentMusic } from "./useMomentMusic";
+import { unlockMomentAudio, useMomentMusic } from "./useMomentMusic";
+import {
+  ensureMomentPhoto,
+  momentPhotoComing,
+  peekMomentPhoto,
+  prefetchMoment,
+  prefetchMomentData,
+  preloadMomentMedia,
+  readMoment,
+  saveMomentPhoto,
+} from "./momentMedia";
 import {
   MAX_REPLY_LENGTH,
   MOMENT_DURATION_MS,
@@ -69,13 +79,22 @@ import { momentTextStyle } from "./MomentTextEditor";
     privado, el autor puede contestarte: al responder quedás en `writers`
     del chat (punto 84, commit 4), así que la conversación le aparece en
     la lista.
-  - Música (punto 79, commit C): si el momento tiene `music`, suena ese
-    tramo sincronizado con el tiempo del momento (useMomentMusic.js): se
-    pausa con todo lo que pausa el tiempo y se detiene al avanzar o
+  - Al instante (punto 121, momentMedia.js): la foto y la canción se
+    precargan antes de abrir el momento (la tira del Muro, y acá el
+    siguiente momento y el primero de la persona siguiente) y salen del
+    teléfono. Si la foto está guardada o bajándose, se espera esa (sin
+    pedirla otra vez); si no, se muestra de internet y se guarda al
+    terminar.
+  - Música (punto 79, commit C; punto 121): si el momento tiene `music`,
+    LA MÚSICA MANDA EL RELOJ (useMomentMusic.js, `clock`): la foto se ve
+    al instante, pero la barra espera quieta hasta que la música suena
+    desde el inicio de su tramo, y después corre con ella. Nunca corrida.
+    Se pausa con todo lo que pausa el tiempo y se detiene al avanzar o
     cerrar. Arriba se ve "♪ Título · Compositor" y un botón 🔊/🔇 que
     silencia solo la música de este visor (empieza silenciado si
     "Silenciar sonidos" está activo en el perfil). Si el navegador no deja
-    reproducir solo, aparece "Toca para escuchar".
+    reproducir solo, el momento corre sin música y aparece "Toca para
+    escuchar", que lo vuelve a empezar desde 0 con la música.
   - Diagnóstico: con ?debug=1 en la URL (debug.js) se ve encima de la
     foto MomentDebugPanel.jsx, con la carga de la foto, cada motivo de
     pausa, el tiempo y el estado del audio. Sin ese parámetro no cambia
@@ -100,7 +119,8 @@ import { momentTextStyle } from "./MomentTextEditor";
   - `onClose()` (obligatoria).
 
   Los ids salen de MomentsContext (momentIndex) y cada momento se lee de a
-  uno por id (getDoc) — nunca con una consulta, ver firestore.rules. Si un
+  uno por id (readMoment de momentMedia.js: getDoc, o lo ya leído al
+  precargar) — nunca con una consulta, ver firestore.rules. Si un
   momento ya no se puede leer (venció, se borró, o cambió la privacidad
   o el bloqueo en el medio), simplemente se salta.
 
@@ -118,6 +138,9 @@ const LOAD_CHECK_MS = 500;
 const LOAD_RESCUE_MS = 1500;
 const LOAD_GIVE_UP_MS = 10000;
 const PREV_ZONE = 1 / 3;
+// Punto 121: cuánto se espera la foto del teléfono (guardada o bajándose
+// en la precarga) antes de pedirla a internet.
+const PHOTO_WAIT_MS = 4000;
 const VIEWERS_NOTICE_KEY = "pt-moment-viewers-notice";
 
 // El aviso de "el autor ve quién vio" se muestra una vez por dispositivo.
@@ -447,6 +470,10 @@ export default function MomentViewer({
   // Tarjeta del crédito de la música (punto 119).
   const [creditOpen, setCreditOpen] = useState(false);
   const [creditHover, setCreditHover] = useState(null); // "label" | "use" | "close"
+  // Punto 121: la foto del teléfono ya leída ({ id, src }) y el momento
+  // cuya copia del teléfono falló (se muestra la de internet).
+  const [localPhoto, setLocalPhoto] = useState({ id: null, src: null });
+  const [netPhotoId, setNetPhotoId] = useState(null);
   const [myView, setMyView] = useState(undefined); // mi documento de momentViewers: undefined = cargando, null = no existe
   const [likeBusy, setLikeBusy] = useState(false);
   const [likeHover, setLikeHover] = useState(false);
@@ -517,6 +544,19 @@ export default function MomentViewer({
   const currentId = current ? current.id : null;
   const isMine = authorUid === currentUid;
   const imgLoaded = !!currentId && loadedId === currentId;
+  // Punto 121: de dónde sale la foto. Ya abierta en esta sesión → al
+  // instante; guardada o bajándose (precarga) → se espera esa (ms si está
+  // guardada); si no, de internet, y se guarda al terminar de cargar.
+  // netPhotoId: la copia del teléfono falló, se usa la de internet.
+  const peekedPhoto = current && netPhotoId !== current.id ? peekMomentPhoto(currentUid, current) : null;
+  const photoComing = !!current && !peekedPhoto && netPhotoId !== current.id && momentPhotoComing(currentUid, current);
+  let photoSrc = null;
+  if (current) {
+    if (peekedPhoto) photoSrc = peekedPhoto;
+    else if (localPhoto.id === current.id && localPhoto.src) photoSrc = localPhoto.src;
+    else if (!photoComing) photoSrc = current.imageURL;
+  }
+  const photoFromNet = !!current && photoSrc === current.imageURL;
   // Punto 102: momento con video todavía sin aprobar (o rechazado): un
   // aviso (solo lo ve su autor). Aprobado: se reproduce (parte 5) y el
   // tiempo lo marca el video, no el temporizador de 17 s.
@@ -586,12 +626,11 @@ export default function MomentViewer({
   const actionsRef = useRef({ next, prev, onClose, dialogOpen });
   actionsRef.current = { next, prev, onClose, dialogOpen };
 
-  const nextMoment = moments ? moments[momentPos + 1] : null;
   const musicRunning = !!current && imgLoaded && !paused && !dialogOpen;
   const music = useMomentMusic({
+    acc: currentUid,
     momentId: currentId,
     music: current?.music,
-    nextMusic: nextMoment?.music,
     running: musicRunning,
     elapsedRef,
     muted: musicMuted,
@@ -613,8 +652,8 @@ export default function MomentViewer({
     const entries = getVisibleMoments(authorUid);
     Promise.all(
       entries.map((e) =>
-        getDoc(doc(db, "moments", e.id))
-          .then((snap) => (snap.exists() ? { id: snap.id, ...snap.data(), indexCreatedAt: e.createdAt } : null))
+        readMoment(currentUid, e.id)
+          .then((data) => (data ? { ...data, indexCreatedAt: e.createdAt } : null))
           .catch(() => null)
       )
     ).then((docs) => {
@@ -746,10 +785,50 @@ export default function MomentViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imgLoaded, currentId]);
 
-  // Precarga la foto siguiente para que no haya espera al avanzar.
+  // Punto 121: lo guardado en el teléfono (para saber al instante qué foto
+  // y qué canción ya están), aunque el visor se abra sin pasar por la tira.
   useEffect(() => {
-    const following = moments && moments[momentPos + 1];
-    if (following && following.imageURL) new Image().src = following.imageURL;
+    if (currentUid) preloadMomentMedia(currentUid);
+  }, [currentUid]);
+
+  // Punto 121: la foto guardada o bajándose se espera (sin pedirla otra
+  // vez a internet). Si falla, o tarda más de PHOTO_WAIT_MS, la de internet.
+  useEffect(() => {
+    if (!current || peekedPhoto || !photoComing) return undefined;
+    let cancelled = false;
+    const id = current.id;
+    ensureMomentPhoto(currentUid, current).then((src) => {
+      if (cancelled) return;
+      if (src) setLocalPhoto({ id, src });
+      else setNetPhotoId(id);
+    });
+    const timer = setTimeout(() => {
+      if (!cancelled) setNetPhotoId(id);
+    }, PHOTO_WAIT_MS);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+    // Solo importa al cambiar de momento o cuando empieza a esperarse.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentId, photoComing]);
+
+  // Precarga (punto 121, momentMedia.js), de a uno y por detrás: la foto y
+  // la canción del momento siguiente y del primero sin ver de la persona
+  // siguiente, para que al avanzar salgan al instante.
+  useEffect(() => {
+    if (!moments || !currentUid) return;
+    const following = moments[momentPos + 1];
+    if (following) prefetchMomentData(currentUid, following);
+    if (!continueToNext) return;
+    const nextPos = authorUids.findIndex((uid, i) => i > authorPos && getMomentState(uid) === "unseen");
+    if (nextPos === -1) return;
+    const nextUid = authorUids[nextPos];
+    const entries = getVisibleMoments(nextUid);
+    const entry = entries[getFirstUnseenIndex(nextUid, entries)];
+    if (entry) prefetchMoment(currentUid, entry.id);
+    // Solo al cambiar de momento; lo demás se lee en ese instante.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moments, momentPos]);
 
   // Punto 102: un momento con video sin aprobar no tiene foto que esperar;
@@ -760,16 +839,29 @@ export default function MomentViewer({
 
   // Temporizador: corre solo con la foto cargada y sin pausa. En un momento
   // con video no se usa: el tiempo lo marca el video (ver abajo).
+  // Punto 121: con música, la música manda (music.clock): "wait" = la
+  // barra espera quieta a que suene; "audio" = el tiempo es el de la
+  // música desde el inicio de su tramo (nunca corrida); "free" = corre
+  // solo, como siempre.
+  const musicClock = music.clock;
+  const musicClockMs = music.clockMs;
   useEffect(() => {
     if (!current || !imgLoaded || paused || dialogOpen || isVideoMoment) return;
+    if (musicClock === "wait") return;
     if (DEBUG) {
       timerRunningRef.current = true;
-      debugLog("temporizador arranca");
+      debugLog(`temporizador arranca (${musicClock})`);
     }
     let frame;
-    const start = performance.now() - elapsedRef.current;
+    let last = null;
     const tick = (time) => {
-      elapsedRef.current = time - start;
+      if (musicClock === "audio") {
+        const ms = musicClockMs();
+        if (ms !== null) elapsedRef.current = Math.max(elapsedRef.current, ms);
+      } else if (last !== null) {
+        elapsedRef.current += time - last;
+      }
+      last = time;
       if (elapsedRef.current >= MOMENT_DURATION_MS) {
         actionsRef.current.next();
         return;
@@ -785,7 +877,7 @@ export default function MomentViewer({
         debugLog("temporizador se detiene");
       }
     };
-  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, debugLog]);
+  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, debugLog, musicClock, musicClockMs]);
 
   // ---------------------------------------------------------------------
   // Video (punto 102, parte 5)
@@ -802,6 +894,9 @@ export default function MomentViewer({
   // con un play() dentro de un toque). Si no llega a tiempo, queda el
   // botón "Toca para escuchar".
   useLayoutEffect(() => {
+    // Punto 121: lo mismo para la música (un solo <audio> para toda la
+    // app, useMomentMusic.js), así suena sola sin "Toca para escuchar".
+    unlockMomentAudio();
     const video = videoRef.current;
     if (!video) return;
     try {
@@ -1258,22 +1353,29 @@ export default function MomentViewer({
               🎥 {current.video.status === "rejected" ? t("video.rejected") : t("video.processing")}
             </span>
           ) : current ? (
-            <img
-              key={current.id}
-              ref={imgRef}
-              src={current.imageURL}
-              alt={current.caption || t("moments.imageAlt", { name: author?.displayName || "" })}
-              style={styles.image}
-              draggable={false}
-              onLoad={() => {
-                debugLog("onLoad");
-                setLoadedId(current.id);
-              }}
-              onError={() => {
-                debugLog("onError");
-                next();
-              }}
-            />
+            // Punto 121: sin photoSrc todavía (se está leyendo del teléfono,
+            // milisegundos) no se dibuja nada, para no pedirla a internet.
+            photoSrc && (
+              <img
+                key={current.id}
+                ref={imgRef}
+                src={photoSrc}
+                alt={current.caption || t("moments.imageAlt", { name: author?.displayName || "" })}
+                style={styles.image}
+                draggable={false}
+                onLoad={() => {
+                  debugLog(photoFromNet ? "onLoad (internet)" : "onLoad (teléfono)");
+                  setLoadedId(current.id);
+                  if (photoFromNet) saveMomentPhoto(currentUid, current);
+                }}
+                onError={() => {
+                  debugLog("onError");
+                  // La copia del teléfono falló: la de internet.
+                  if (!photoFromNet) setNetPhotoId(current.id);
+                  else next();
+                }}
+              />
+            )
           ) : (
             <span style={styles.status}>{unavailable ? t("moments.unavailable") : t("moments.loading")}</span>
           )}

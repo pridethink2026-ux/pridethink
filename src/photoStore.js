@@ -10,6 +10,10 @@ import { fetchImageCopy, shrinkImage } from "./imageCopy";
     - chatImages.js: fotos del chat (base "pt-chat-images", 40 MB, 720 px).
     - wallImages.js: fotos del Muro y de la Tienda ("pt-wall-images",
       150 MB, sin achicar).
+    - momentMedia.js (punto 121): fotos de los Momentos
+      ("pt-moment-images") y sus canciones ("pt-moment-music"), que se
+      precargan antes de abrirlos con ensure(); peek() y pending() dicen
+      al instante si ya están.
   Las fotos de perfil van aparte (avatarImages.js), porque se leen todas
   enteras al abrir la app.
 
@@ -80,6 +84,7 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
   let preloadPromise = null;
   const open = new Map(); // clave → URL de objeto (ya abiertas en esta sesión)
   const saving = new Set();
+  const ensuring = new Map(); // clave → promesa de ensure() en curso
   let queue = Promise.resolve();
 
   function openDb() {
@@ -164,7 +169,13 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
     run("readwrite", (meta) => meta.put(m, key)).catch(() => {});
   }
 
-  return {
+  function remember(key, src) {
+    open.set(key, src);
+    // No se revoca la que sale: puede seguir en pantalla.
+    if (open.size > openMax) open.delete(open.keys().next().value);
+  }
+
+  const api = {
     // Al abrir la app (Root.jsx): qué fotos hay guardadas de esta cuenta,
     // y borra las vencidas. Nunca falla.
     preload(acc) {
@@ -206,14 +217,70 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
         const blob = await run("readonly", (meta, blobs) => blobs.get(key));
         if (!blob || account !== acc) return null;
         const src = URL.createObjectURL(blob);
-        open.set(key, src);
-        // No se revoca la que sale: puede seguir en pantalla.
-        if (open.size > openMax) open.delete(open.keys().next().value);
+        remember(key, src);
         touch(key);
         return src;
       } catch {
         return null;
       }
+    },
+
+    // --- Punto 121 (Momentos al instante, momentMedia.js) ---
+
+    // La URL de objeto si ya se abrió en esta sesión (y es la misma
+    // dirección): al instante, sin esperar. Si no, null.
+    peek(acc, group, id, url) {
+      if (!api.has(acc, group, id, url)) return null;
+      return open.get(keyOf(acc, group, id)) || null;
+    },
+
+    // ¿Se está bajando ahora con ensure()?
+    pending(acc, group, id) {
+      return ensuring.has(keyOf(acc, group, id));
+    },
+
+    // La guardada, o la baja de internet, la guarda y la devuelve (URL de
+    // objeto). Sirve para precargar antes de mostrar. null si falla la
+    // descarga; si falla solo IndexedDB, la devuelve igual (sin guardar).
+    // Un solo pedido por clave a la vez.
+    ensure(acc, group, id, url) {
+      if (!acc || !group || !id || !url) return Promise.resolve(null);
+      const key = keyOf(acc, group, id);
+      if (ensuring.has(key)) return ensuring.get(key);
+      const promise = (async () => {
+        await api.preload(acc);
+        if (account !== acc) return null;
+        if (api.has(acc, group, id, url)) {
+          const src = await api.load(acc, group, id);
+          if (src) return src;
+        }
+        const copy = await fetchImageCopy(url);
+        const blob = side ? await shrinkImage(copy, side, quality) : copy;
+        if (account !== acc) return null;
+        const m = { key, url, size: blob.size, seenAt: Date.now() };
+        try {
+          await run("readwrite", (meta, blobs) => {
+            meta.put(m, key);
+            blobs.put(blob, key);
+          });
+          if (account === acc) {
+            index.set(key, m);
+            enforceLimit();
+          }
+        } catch (err) {
+          console.warn(`${label}: no se pudo guardar`, err && err.name);
+        }
+        const src = URL.createObjectURL(blob);
+        remember(key, src);
+        return src;
+      })()
+        .catch((err) => {
+          console.warn(`${label}: no se pudo bajar`, err && (err.name || err.message));
+          return null;
+        })
+        .finally(() => ensuring.delete(key));
+      ensuring.set(key, promise);
+      return promise;
     },
 
     // Guarda una foto que se acaba de ver (en segundo plano, de a una). La
@@ -289,4 +356,5 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
       ]);
     },
   };
+  return api;
 }
