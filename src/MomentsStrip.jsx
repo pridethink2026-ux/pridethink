@@ -13,7 +13,6 @@ import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
 import { maxStartSec } from "./musicLibrary";
-import { unlockMomentAudio } from "./useMomentMusic";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
@@ -333,12 +332,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     clearVideoJob(VIDEO_DEST_MOMENT);
   };
 
-  const openViewer = (uid) => {
-    // Punto 124: dentro del mismo toque, para que el iPhone dé permiso de
-    // sonar a la música de los Momentos (useMomentMusic.js).
-    unlockMomentAudio();
-    setViewer({ authorUids: queue, startIndex: queue.indexOf(uid) });
-  };
+  const openViewer = (uid) => setViewer({ authorUids: queue, startIndex: queue.indexOf(uid) });
 
   return (
     <div style={styles.card}>

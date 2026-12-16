@@ -9,7 +9,6 @@ import { preloadAvatarImages, PRELOAD_WAIT_MS } from "./avatarImages";
 import { preloadChatImages } from "./chatImages";
 import { preloadWallImages } from "./wallImages";
 import { preloadMomentImages } from "./momentImages";
-import { preloadMomentMusic } from "./momentMusic";
 
 // La app con sesión baja aparte (punto 68, commit 8): la pantalla de
 // entrada no la necesita.
@@ -110,14 +109,12 @@ export default function Root() {
     };
     // También la lista de fotos del chat (chatImages.js), del Muro y la
     // Tienda (wallImages.js) y de los Momentos (momentImages.js, punto 123)
-    // guardadas, y las canciones de los Momentos (momentMusic.js, punto
-    // 124), que borra las vencidas.
+    // guardadas, que borra las vencidas.
     Promise.all([
       preloadAvatarImages(uid),
       preloadChatImages(uid),
       preloadWallImages(uid),
       preloadMomentImages(uid),
-      preloadMomentMusic(uid),
     ]).then(finish);
     const timer = setTimeout(finish, PRELOAD_WAIT_MS);
     return () => {

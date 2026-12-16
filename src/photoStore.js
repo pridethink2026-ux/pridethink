@@ -10,10 +10,6 @@ import { fetchImageCopy, shrinkImage } from "./imageCopy";
     - chatImages.js: fotos del chat (base "pt-chat-images", 40 MB, 720 px).
     - wallImages.js: fotos del Muro y de la Tienda ("pt-wall-images",
       150 MB, sin achicar).
-    - momentImages.js: fotos de los Momentos ("pt-moment-images", punto
-      123).
-    - momentMusic.js: canciones de los Momentos ("pt-moment-music", punto
-      124; no son fotos, pero se guardan igual). Usa ensure().
   Las fotos de perfil van aparte (avatarImages.js), porque se leen todas
   enteras al abrir la app.
 
@@ -84,7 +80,6 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
   let preloadPromise = null;
   const open = new Map(); // clave → URL de objeto (ya abiertas en esta sesión)
   const saving = new Set();
-  const ensuring = new Map(); // clave → promesa de ensure() en curso (punto 124)
   let queue = Promise.resolve();
 
   function openDb() {
@@ -169,7 +164,7 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
     run("readwrite", (meta) => meta.put(m, key)).catch(() => {});
   }
 
-  const api = {
+  return {
     // Al abrir la app (Root.jsx): qué fotos hay guardadas de esta cuenta,
     // y borra las vencidas. Nunca falla.
     preload(acc) {
@@ -247,51 +242,6 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
         .finally(() => saving.delete(key));
     },
 
-    // Punto 124 (música de los Momentos, momentMusic.js): la guardada, o la
-    // baja de internet, la guarda y la devuelve (URL de objeto). null si
-    // falla la descarga; si falla solo IndexedDB, la devuelve igual (sin
-    // guardar). Un solo pedido por clave a la vez. Lo de arriba no cambia.
-    ensure(acc, group, id, url) {
-      if (!acc || !group || !id || !url) return Promise.resolve(null);
-      const key = keyOf(acc, group, id);
-      if (ensuring.has(key)) return ensuring.get(key);
-      const promise = (async () => {
-        await api.preload(acc);
-        if (account !== acc) return null;
-        if (api.has(acc, group, id, url)) {
-          const src = await api.load(acc, group, id);
-          if (src) return src;
-        }
-        const copy = await fetchImageCopy(url);
-        const blob = side ? await shrinkImage(copy, side, quality) : copy;
-        if (account !== acc) return null;
-        const m = { key, url, size: blob.size, seenAt: Date.now() };
-        try {
-          await run("readwrite", (meta, blobs) => {
-            meta.put(m, key);
-            blobs.put(blob, key);
-          });
-          if (account === acc) {
-            index.set(key, m);
-            enforceLimit();
-          }
-        } catch (err) {
-          console.warn(`${label}: no se pudo guardar`, err && err.name);
-        }
-        const src = URL.createObjectURL(blob);
-        open.set(key, src);
-        if (open.size > openMax) open.delete(open.keys().next().value);
-        return src;
-      })()
-        .catch((err) => {
-          console.warn(`${label}: no se pudo bajar`, err && (err.name || err.message));
-          return null;
-        })
-        .finally(() => ensuring.delete(key));
-      ensuring.set(key, promise);
-      return promise;
-    },
-
     // Borra todas las de un grupo (por ejemplo, una conversación eliminada).
     deleteGroup(acc, group) {
       if (!acc || !group) return Promise.resolve();
@@ -339,5 +289,4 @@ export function createPhotoStore({ dbName, maxBytes, maxUnseenMs = 30 * DAY_MS, 
       ]);
     },
   };
-  return api;
 }
