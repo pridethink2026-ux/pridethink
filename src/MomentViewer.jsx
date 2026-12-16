@@ -44,6 +44,13 @@ import { momentTextStyle } from "./MomentTextEditor";
     onLoad llegaba antes que ese reinicio y el visor quedaba congelado).
     Además se mira img.complete al montar la foto y hay una red de
     seguridad (LOAD_RESCUE_MS / LOAD_GIVE_UP_MS).
+  - Sin hueco al pasar de foto (punto 122): la última foto mostrada
+    (shownPhoto) queda debajo, quieta, y la nueva va encima, invisible
+    hasta que terminó de cargar y está decodificada (img.decode()); recién
+    ahí aparece de golpe y corre el tiempo. También al pasar a la persona
+    siguiente (en vez de "Cargando…"). La foto siguiente se precarga
+    decodificada. Sin resaltado al tocar (WebkitTapHighlightColor): en
+    Android se veía un destello azul sobre la foto al tocar para avanzar.
   - Si la pestaña pierde el foco o se oculta con la foto presionada, se
     suelta igual (iOS no siempre manda pointercancel).
   - En tus momentos, 🗑 los borra (pide confirmar, moments.js →
@@ -146,6 +153,9 @@ const styles = {
     zIndex: 60,
     display: "flex",
     justifyContent: "center",
+    // Sin el resaltado al tocar: Chrome en Android pintaba un destello azul
+    // sobre toda la foto al tocar para avanzar. Se hereda a todo el visor.
+    WebkitTapHighlightColor: "transparent",
   },
   column: {
     position: "relative",
@@ -253,6 +263,7 @@ const styles = {
     userSelect: "none",
     WebkitUserSelect: "none",
     WebkitTouchCallout: "none",
+    WebkitTapHighlightColor: "transparent",
     cursor: "pointer",
   },
   image: {
@@ -260,6 +271,27 @@ const styles = {
     maxHeight: "100%",
     objectFit: "contain",
     display: "block",
+    pointerEvents: "none",
+  },
+  // La foto que llega: encima de la anterior, invisible hasta estar lista
+  // para dibujarse (ver "Sin hueco al pasar de foto").
+  incomingImage: (ready) => ({
+    maxWidth: "100%",
+    maxHeight: "100%",
+    objectFit: "contain",
+    display: "block",
+    pointerEvents: "none",
+    position: "relative",
+    zIndex: 1,
+    opacity: ready ? 1 : 0,
+  }),
+  // La foto anterior, quieta debajo, mientras la nueva se prepara.
+  previousLayer: {
+    position: "absolute",
+    inset: 0,
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "center",
     pointerEvents: "none",
   },
   status: { color: "rgba(255,255,255,0.7)", fontSize: "14px" },
@@ -429,6 +461,9 @@ export default function MomentViewer({
   const [moments, setMoments] = useState(null); // null = cargando
   const [momentPos, setMomentPos] = useState(0);
   const [loadedId, setLoadedId] = useState(null); // id del momento cuya foto terminó de cargar
+  // La última foto que se terminó de mostrar ({ id, src }): queda debajo
+  // mientras la siguiente se prepara (sin hueco al pasar de foto).
+  const [shownPhoto, setShownPhoto] = useState(null);
   const [paused, setPaused] = useState(false);
   const [progress, setProgress] = useState(0);
   const [closeHover, setCloseHover] = useState(false);
@@ -523,6 +558,14 @@ export default function MomentViewer({
   const videoNotReady = !!current?.video && current.video.status !== "approved";
   const videoUrls = current?.video && !videoNotReady ? videoPlaybackUrls(current.video) : null;
   const isVideoMoment = !!videoUrls;
+  // Sin hueco al pasar de foto: mientras la foto nueva no está lista (o
+  // mientras se leen los momentos de la persona siguiente), la anterior
+  // sigue a la vista debajo. No con video ni con el aviso de "ya no está".
+  const showPrevious =
+    !!shownPhoto &&
+    shownPhoto.id !== currentId &&
+    !unavailable &&
+    !(current && (isVideoMoment || videoNotReady || imgLoaded));
   // Texto encima del video (parte 6): el recuadro donde se ve el video. El
   // <video> se achica para entrar (maxWidth/maxHeight 100 %) pero no se
   // agranda, igual que la foto; las medidas son las del video publicado.
@@ -746,11 +789,27 @@ export default function MomentViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imgLoaded, currentId]);
 
-  // Precarga la foto siguiente para que no haya espera al avanzar.
+  // Precarga la foto siguiente para que no haya espera al avanzar. Se
+  // guarda la referencia (si no, el navegador puede cortar la descarga) y
+  // se deja decodificada, lista para dibujarse.
+  const preparedRef = useRef(null);
   useEffect(() => {
     const following = moments && moments[momentPos + 1];
-    if (following && following.imageURL) new Image().src = following.imageURL;
+    if (!following || !following.imageURL || following.video) return;
+    const img = new Image();
+    img.src = following.imageURL;
+    if (img.decode) img.decode().catch(() => {});
+    preparedRef.current = img;
   }, [moments, momentPos]);
+
+  // Sin hueco al pasar de foto: la foto que ya se mostró queda guardada
+  // para seguir debajo mientras la siguiente se prepara.
+  useEffect(() => {
+    if (imgLoaded && current && current.imageURL && !current.video) {
+      setShownPhoto({ id: current.id, src: current.imageURL });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [imgLoaded, currentId]);
 
   // Punto 102: un momento con video sin aprobar no tiene foto que esperar;
   // el aviso cuenta como "cargado" para que el tiempo corra igual.
@@ -1251,6 +1310,13 @@ export default function MomentViewer({
               ))}
             </div>
           )}
+          {showPrevious && (
+            // Sin hueco al pasar de foto: la anterior sigue a la vista hasta
+            // que la nueva está lista para dibujarse.
+            <div style={styles.previousLayer} aria-hidden="true">
+              <img src={shownPhoto.src} alt="" style={styles.image} draggable={false} />
+            </div>
+          )}
           {current && isVideoMoment ? null : current && videoNotReady ? (
             // Punto 102: un momento con video pendiente o rechazado (solo lo
             // lee su autor): aviso en lugar de la foto.
@@ -1263,18 +1329,24 @@ export default function MomentViewer({
               ref={imgRef}
               src={current.imageURL}
               alt={current.caption || t("moments.imageAlt", { name: author?.displayName || "" })}
-              style={styles.image}
+              style={styles.incomingImage(imgLoaded || !showPrevious)}
               draggable={false}
-              onLoad={() => {
+              onLoad={(e) => {
                 debugLog("onLoad");
-                setLoadedId(current.id);
+                // Se muestra recién decodificada (lista para dibujarse), así
+                // no aparece a medias ni deja un cuadro vacío.
+                const id = current.id;
+                const img = e.currentTarget;
+                const done = () => setLoadedId(id);
+                if (img.decode) img.decode().then(done, done);
+                else done();
               }}
               onError={() => {
                 debugLog("onError");
                 next();
               }}
             />
-          ) : (
+          ) : showPrevious ? null : (
             <span style={styles.status}>{unavailable ? t("moments.unavailable") : t("moments.loading")}</span>
           )}
         </div>
