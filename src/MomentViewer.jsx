@@ -13,7 +13,8 @@ import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
 import { musicChanges, musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
-import { useMomentMusic } from "./useMomentMusic";
+import { unlockMomentAudio, useMomentMusic } from "./useMomentMusic";
+import { prefetchMomentMusic } from "./momentMusic";
 import { useSavedPhoto } from "./photoStore";
 import { MOMENT_PHOTO_GROUP, momentPhotoStore, prepareMomentPhoto } from "./momentImages";
 import {
@@ -83,10 +84,13 @@ import { momentTextStyle } from "./MomentTextEditor";
     privado, el autor puede contestarte: al responder quedás en `writers`
     del chat (punto 84, commit 4), así que la conversación le aparece en
     la lista.
-  - Música (punto 79, commit C): si el momento tiene `music`, suena ese
-    tramo sincronizado con el tiempo del momento (useMomentMusic.js): se
-    pausa con todo lo que pausa el tiempo y se detiene al avanzar o
-    cerrar. Arriba se ve "♪ Título · Compositor" y un botón 🔊/🔇 que
+  - Música (punto 79, commit C; punto 124): si el momento tiene `music`,
+    suena ese tramo (useMomentMusic.js), desde el teléfono (momentMusic.js;
+    la del momento siguiente se precarga). La barra espera a que la música
+    suene, como mucho 1 s (holdBar), así arrancan juntas desde el inicio
+    del tramo; si tarda, la barra arranca igual y la música entra desde el
+    inicio de su tramo cuando llega. Se pausa con todo lo que pausa el
+    tiempo y se detiene al avanzar o cerrar. Arriba se ve "♪ Título · Compositor" y un botón 🔊/🔇 que
     silencia solo la música de este visor (empieza silenciado si
     "Silenciar sonidos" está activo en el perfil). Si el navegador no deja
     reproducir solo, aparece "Toca para escuchar".
@@ -632,6 +636,8 @@ export default function MomentViewer({
     else {
       elapsedRef.current = 0;
       setProgress(0);
+      // Punto 124: la música, al inicio de su tramo.
+      musicRestartRef.current();
       // Momento con video (punto 102): vuelve al principio.
       if (videoRef.current && videoRef.current.getAttribute("src")) videoRef.current.currentTime = 0;
     }
@@ -645,13 +651,25 @@ export default function MomentViewer({
   const nextMoment = moments ? moments[momentPos + 1] : null;
   const musicRunning = !!current && imgLoaded && !paused && !dialogOpen;
   const music = useMomentMusic({
+    acc: currentUid,
     momentId: currentId,
     music: current?.music,
-    nextMusic: nextMoment?.music,
     running: musicRunning,
     elapsedRef,
     muted: musicMuted,
   });
+  const musicRestartRef = useRef(music.restart);
+  musicRestartRef.current = music.restart;
+  const musicHold = music.holdBar;
+
+  // Punto 124: la canción del momento siguiente se baja y se guarda en el
+  // teléfono por detrás (momentMusic.js), para que al avanzar ya esté.
+  const nextTrackId = nextMoment?.music?.trackId || null;
+  useEffect(() => {
+    if (nextTrackId && nextMoment && !nextMoment.video) prefetchMomentMusic(currentUid, nextMoment.music);
+    // Solo importa cuándo cambia la pista siguiente.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentUid, nextTrackId]);
   // El crédito lo arma la app desde la ficha (el momento guarda solo el id):
   // nadie lo puede quitar ni cambiar.
   const musicTitle = music.track ? musicCredit(music.track, language, t) : "";
@@ -840,6 +858,10 @@ export default function MomentViewer({
   // con video no se usa: el tiempo lo marca el video (ver abajo).
   useEffect(() => {
     if (!current || !imgLoaded || paused || dialogOpen || isVideoMoment) return;
+    // Punto 124: con música, la barra espera a que suene, como mucho 1 s
+    // (useMomentMusic.js, holdBar: el tope no depende del audio). Así
+    // arrancan juntas; si la música tarda, la barra arranca igual.
+    if (musicHold) return;
     if (DEBUG) {
       timerRunningRef.current = true;
       debugLog("temporizador arranca");
@@ -863,7 +885,7 @@ export default function MomentViewer({
         debugLog("temporizador se detiene");
       }
     };
-  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, debugLog]);
+  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, debugLog, musicHold]);
 
   // ---------------------------------------------------------------------
   // Video (punto 102, parte 5)
@@ -880,6 +902,9 @@ export default function MomentViewer({
   // con un play() dentro de un toque). Si no llega a tiempo, queda el
   // botón "Toca para escuchar".
   useLayoutEffect(() => {
+    // Punto 124: lo mismo para la música (un solo <audio> para toda la
+    // app, useMomentMusic.js). Desde la tira ya se pidió en el toque.
+    unlockMomentAudio();
     const video = videoRef.current;
     if (!video) return;
     try {

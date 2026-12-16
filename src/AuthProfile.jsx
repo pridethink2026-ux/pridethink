@@ -5,6 +5,7 @@ import { clearAvatarImages } from "./avatarImages";
 import { clearChatImages } from "./chatImages";
 import { clearWallImages } from "./wallImages";
 import { clearMomentImages } from "./momentImages";
+import { clearMomentMusic } from "./momentMusic";
 import {
   doc,
   setDoc,
@@ -754,6 +755,8 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     await clearWallImages();
     // Y las de los Momentos (momentImages.js, punto 123).
     await clearMomentImages();
+    // Y las canciones de los Momentos (momentMusic.js, punto 124).
+    await clearMomentMusic();
     window.location.reload();
   };
 
