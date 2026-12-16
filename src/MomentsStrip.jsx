@@ -13,7 +13,6 @@ import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
 import { maxStartSec } from "./musicLibrary";
-import { prefetchMoment, preloadMomentMedia } from "./momentMedia";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
@@ -32,9 +31,6 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
     fino), y en cada grupo la más reciente primero. Tocar una abre
     MomentViewer en esa persona y, al terminar, sigue con la siguiente de
     la tira que tenga algo sin ver.
-  - Punto 121: se precargan por detrás la foto y la canción del próximo
-    momento sin ver de las primeras personas (momentMedia.js), para que al
-    abrirlos salgan al instante.
 
   Publicar: elegir foto (misma validación de tipo y 10 MB que
   MultiImageUploader.jsx) → ImageEditor (girar/recortar, 1080 px de lado
@@ -64,13 +60,6 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
 */
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
-
-// Punto 121 (momentMedia.js): al ver el Muro se precargan la foto y la
-// canción del próximo momento sin ver de las primeras PREFETCH_AUTHORS
-// personas de la tira, de a uno, después de PREFETCH_DELAY_MS (para que
-// primero cargue el Muro).
-const PREFETCH_AUTHORS = 3;
-const PREFETCH_DELAY_MS = 1200;
 
 // De qué cuenta es el video de momento en curso: si entra otra cuenta en
 // la misma pestaña, se descarta (igual que el borrador del Muro).
@@ -169,7 +158,7 @@ const styles = {
 
 export default function MomentsStrip({ currentUid, myProfile }) {
   const { t } = useLanguage();
-  const { myIndex, myMoments, authors, getFirstUnseenIndex } = useMoments();
+  const { myIndex, myMoments, authors } = useMoments();
   const allUsers = useAllUsersContext();
   const fileInputRef = useRef(null);
   const [editingFile, setEditingFile] = useState(null);
@@ -220,27 +209,6 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   }, [publishedVideoId]);
 
   const handleTrimCancel = useCallback(() => setTrimVideo(null), []);
-
-  // Punto 121: qué precargar (los ids, en texto, para no repetir el efecto
-  // cada vez que la lista se vuelve a armar).
-  const prefetchIds = authors
-    .filter((a) => a.state === "unseen")
-    .slice(0, PREFETCH_AUTHORS)
-    .map((a) => {
-      const entry = a.entries[getFirstUnseenIndex(a.uid, a.entries)];
-      return entry ? entry.id : null;
-    })
-    .filter(Boolean)
-    .join(",");
-  useEffect(() => {
-    if (!currentUid) return undefined;
-    preloadMomentMedia(currentUid);
-    if (!prefetchIds) return undefined;
-    const timer = setTimeout(() => {
-      prefetchIds.split(",").forEach((id) => prefetchMoment(currentUid, id));
-    }, PREFETCH_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [currentUid, prefetchIds]);
 
   if (!currentUid) return null;
 

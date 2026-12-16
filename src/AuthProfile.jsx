@@ -4,7 +4,6 @@ import { signOut, onAuthStateChanged } from "firebase/auth";
 import { clearAvatarImages } from "./avatarImages";
 import { clearChatImages } from "./chatImages";
 import { clearWallImages } from "./wallImages";
-import { clearMomentMedia } from "./momentMedia";
 import {
   doc,
   setDoc,
@@ -752,8 +751,6 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     await clearChatImages();
     // Y las del Muro y la Tienda (wallImages.js).
     await clearWallImages();
-    // Y las fotos y canciones de los Momentos (momentMedia.js, punto 121).
-    await clearMomentMedia();
     window.location.reload();
   };
 
