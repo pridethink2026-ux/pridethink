@@ -13,6 +13,7 @@ import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
 import { maxStartSec } from "./musicLibrary";
+import { unlockMomentMusic } from "./useMomentMusic";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
@@ -332,7 +333,12 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     clearVideoJob(VIDEO_DEST_MOMENT);
   };
 
-  const openViewer = (uid) => setViewer({ authorUids: queue, startIndex: queue.indexOf(uid) });
+  // unlockMomentMusic: play() de la música en este mismo toque, que es lo
+  // que el iPhone exige para que después suene sola (punto 125).
+  const openViewer = (uid) => {
+    unlockMomentMusic();
+    setViewer({ authorUids: queue, startIndex: queue.indexOf(uid) });
+  };
 
   return (
     <div style={styles.card}>

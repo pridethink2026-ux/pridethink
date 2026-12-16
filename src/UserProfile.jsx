@@ -19,6 +19,7 @@ import ProfileAbout from "./ProfileAbout";
 import ReportButton from "./ReportButton";
 import ImageViewer from "./ImageViewer";
 import MomentViewer from "./MomentViewer";
+import { unlockMomentMusic } from "./useMomentMusic";
 import { useMoments } from "./MomentsContext";
 import VerifiedBadge from "./VerifiedBadge";
 import { isEffectivelyOnline, canSeeOnlineStatus, usePresence } from "./presence";
@@ -372,7 +373,14 @@ export default function UserProfile({ uid, onBack, onOpenProfile }) {
               // (destello si hay alguno sin ver) y la foto en grande pasa
               // al botón de abajo.
               momentRing={momentState}
-              onClick={momentState ? () => setMomentsOpen(true) : undefined}
+              onClick={
+                momentState
+                  ? () => {
+                      unlockMomentMusic(); // punto 125: en el mismo toque (iPhone)
+                      setMomentsOpen(true);
+                    }
+                  : undefined
+              }
               // Punto 63: tocar la foto la abre en grande — salvo perfil
               // privado ajeno (isPrivateForMe). Con bloqueo este avatar ni
               // se dibuja (return temprano de arriba), y sin foto (o si no

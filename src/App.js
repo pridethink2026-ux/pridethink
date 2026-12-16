@@ -6,6 +6,7 @@ import AuthProfile from "./AuthProfile";
 import Feed from "./Feed";
 import Notifications, { useNotifications, NotificationsScreen } from "./Notifications";
 import MomentViewer from "./MomentViewer";
+import { unlockMomentMusic } from "./useMomentMusic";
 import { StarRainHost } from "./StarRain";
 import VideoJobBadge from "./VideoJobBadge";
 import { getVideoJobState, VIDEO_DEST_FEED } from "./videoJob";
@@ -1207,8 +1208,12 @@ function App() {
   // dentro del momento); openedAt hace que cada apertura monte el visor
   // de cero.
   const [momentToOpen, setMomentToOpen] = useState(null);
-  const openMoment = (id, { starRain = false } = {}) =>
+  // unlockMomentMusic: play() de la música en el mismo toque que abre el
+  // momento, que es lo que el iPhone exige (punto 125).
+  const openMoment = (id, { starRain = false } = {}) => {
+    unlockMomentMusic();
     setMomentToOpen({ id, starRain, openedAt: Date.now() });
+  };
   // Aviso corto "Este momento ya no está disponible" cuando el visor falla
   // (ver su LoadErrorBoundary abajo): se cierra el visor y se queda donde
   // estabas (Avisos), sin tumbar la app.

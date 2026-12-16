@@ -838,8 +838,11 @@ export default function MomentViewer({
 
   // Temporizador: corre solo con la foto cargada y sin pausa. En un momento
   // con video no se usa: el tiempo lo marca el video (ver abajo).
+  // Con música (punto 125), espera a que suene ("playing") o 2 s como mucho
+  // (music.ready, useMomentMusic.js).
+  const musicReady = music.ready;
   useEffect(() => {
-    if (!current || !imgLoaded || paused || dialogOpen || isVideoMoment) return;
+    if (!current || !imgLoaded || paused || dialogOpen || isVideoMoment || !musicReady) return;
     if (DEBUG) {
       timerRunningRef.current = true;
       debugLog("temporizador arranca");
@@ -863,7 +866,7 @@ export default function MomentViewer({
         debugLog("temporizador se detiene");
       }
     };
-  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, debugLog]);
+  }, [current, imgLoaded, paused, dialogOpen, isVideoMoment, musicReady, debugLog]);
 
   // ---------------------------------------------------------------------
   // Video (punto 102, parte 5)
@@ -1087,7 +1090,11 @@ export default function MomentViewer({
     }
     const rect = e.currentTarget.getBoundingClientRect();
     if (e.clientX - rect.left < rect.width * PREV_ZONE) prev();
-    else next();
+    else {
+      // Punto 125: play() en este mismo toque (el iPhone lo exige).
+      music.primeNext();
+      next();
+    }
   };
 
   const handlePointerCancel = (e) => {
