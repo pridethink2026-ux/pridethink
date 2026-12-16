@@ -14,6 +14,8 @@ import { useMoments } from "./MomentsContext";
 import { musicChanges, musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
 import { useMomentMusic } from "./useMomentMusic";
+import { useSavedPhoto } from "./photoStore";
+import { MOMENT_PHOTO_GROUP, momentPhotoStore, prepareMomentPhoto } from "./momentImages";
 import {
   MAX_REPLY_LENGTH,
   MOMENT_DURATION_MS,
@@ -51,6 +53,11 @@ import { momentTextStyle } from "./MomentTextEditor";
     siguiente (en vez de "Cargando…"). La foto siguiente se precarga
     decodificada. Sin resaltado al tocar (WebkitTapHighlightColor): en
     Android se veía un destello azul sobre la foto al tocar para avanzar.
+  - Fotos en el teléfono (punto 123, momentImages.js, igual que el Muro):
+    la foto de un momento ya visto o precargado sale de IndexedDB y no se
+    vuelve a descargar; la de internet se guarda al terminar de cargar. La
+    siguiente se precarga: si ya está guardada se abre y se decodifica; si
+    no, se baja y se guarda por detrás.
   - Si la pestaña pierde el foco o se oculta con la foto presionada, se
     suelta igual (iOS no siempre manda pointercancel).
   - En tus momentos, 🗑 los borra (pide confirmar, moments.js →
@@ -552,6 +559,12 @@ export default function MomentViewer({
   const currentId = current ? current.id : null;
   const isMine = authorUid === currentUid;
   const imgLoaded = !!currentId && loadedId === currentId;
+  // Punto 123: la foto sale del teléfono si ya está guardada
+  // (momentImages.js); mientras se lee (milisegundos) "reading" es true y
+  // sigue a la vista la foto anterior. Si no está, de internet, y al
+  // terminar de cargar se guarda (onLoaded).
+  const momentPhotoURL = current && !current.video ? current.imageURL : null;
+  const photo = useSavedPhoto(momentPhotoStore, currentUid, MOMENT_PHOTO_GROUP, currentId, momentPhotoURL);
   // Punto 102: momento con video todavía sin aprobar (o rechazado): un
   // aviso (solo lo ve su autor). Aprobado: se reproduce (parte 5) y el
   // tiempo lo marca el video, no el temporizador de 17 s.
@@ -789,24 +802,30 @@ export default function MomentViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imgLoaded, currentId]);
 
-  // Precarga la foto siguiente para que no haya espera al avanzar. Se
-  // guarda la referencia (si no, el navegador puede cortar la descarga) y
-  // se deja decodificada, lista para dibujarse.
+  // Precarga la foto siguiente para que no haya espera al avanzar (punto
+  // 123, momentImages.js): si ya está en el teléfono, se abre y se deja
+  // decodificada (se guarda la referencia, para que el navegador no la
+  // suelte); si no, se baja y se guarda en el teléfono, por detrás.
   const preparedRef = useRef(null);
   useEffect(() => {
     const following = moments && moments[momentPos + 1];
-    if (!following || !following.imageURL || following.video) return;
-    const img = new Image();
-    img.src = following.imageURL;
-    if (img.decode) img.decode().catch(() => {});
-    preparedRef.current = img;
+    if (!following || !currentUid) return undefined;
+    let cancelled = false;
+    prepareMomentPhoto(currentUid, following).then((img) => {
+      if (!cancelled && img) preparedRef.current = img;
+    });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [moments, momentPos]);
 
   // Sin hueco al pasar de foto: la foto que ya se mostró queda guardada
-  // para seguir debajo mientras la siguiente se prepara.
+  // para seguir debajo mientras la siguiente se prepara (la misma
+  // dirección con la que se mostró: del teléfono o de internet).
   useEffect(() => {
-    if (imgLoaded && current && current.imageURL && !current.video) {
-      setShownPhoto({ id: current.id, src: current.imageURL });
+    if (imgLoaded && current && momentPhotoURL && photo.src) {
+      setShownPhoto({ id: current.id, src: photo.src });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [imgLoaded, currentId]);
@@ -1324,28 +1343,35 @@ export default function MomentViewer({
               🎥 {current.video.status === "rejected" ? t("video.rejected") : t("video.processing")}
             </span>
           ) : current ? (
-            <img
-              key={current.id}
-              ref={imgRef}
-              src={current.imageURL}
-              alt={current.caption || t("moments.imageAlt", { name: author?.displayName || "" })}
-              style={styles.incomingImage(imgLoaded || !showPrevious)}
-              draggable={false}
-              onLoad={(e) => {
-                debugLog("onLoad");
-                // Se muestra recién decodificada (lista para dibujarse), así
-                // no aparece a medias ni deja un cuadro vacío.
-                const id = current.id;
-                const img = e.currentTarget;
-                const done = () => setLoadedId(id);
-                if (img.decode) img.decode().then(done, done);
-                else done();
-              }}
-              onError={() => {
-                debugLog("onError");
-                next();
-              }}
-            />
+            // Punto 123: mientras se lee del teléfono (milisegundos) no se
+            // dibuja la nueva (así no se pide a internet); sigue la anterior.
+            photo.reading ? null : (
+              <img
+                key={current.id}
+                ref={imgRef}
+                src={photo.src}
+                alt={current.caption || t("moments.imageAlt", { name: author?.displayName || "" })}
+                style={styles.incomingImage(imgLoaded || !showPrevious)}
+                draggable={false}
+                onLoad={(e) => {
+                  debugLog(photo.onLoaded ? "onLoad (internet)" : "onLoad (teléfono)");
+                  // Bajada de internet: se guarda en el teléfono para la
+                  // próxima vez (punto 123).
+                  if (photo.onLoaded) photo.onLoaded();
+                  // Se muestra recién decodificada (lista para dibujarse), así
+                  // no aparece a medias ni deja un cuadro vacío.
+                  const id = current.id;
+                  const img = e.currentTarget;
+                  const done = () => setLoadedId(id);
+                  if (img.decode) img.decode().then(done, done);
+                  else done();
+                }}
+                onError={() => {
+                  debugLog("onError");
+                  next();
+                }}
+              />
+            )
           ) : showPrevious ? null : (
             <span style={styles.status}>{unavailable ? t("moments.unavailable") : t("moments.loading")}</span>
           )}
