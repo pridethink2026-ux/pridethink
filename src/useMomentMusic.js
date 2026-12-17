@@ -114,6 +114,10 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
   const track = findTrack(music);
   const nextTrack = findTrack(nextMusic);
   const file = track ? track.file : null;
+  // Sonidos de naturaleza (punto 127): `loop` como seguro. Duran al menos
+  // 17 s y empiezan a más tardar en duración − 17, así que en un Momento no
+  // llegan a repetirse; las canciones siguen sin loop, como siempre.
+  const loop = !!(track && track.loop);
   const startSec = music ? music.startSec : 0;
   // Sin música, o con la biblioteca ya leída y la pista que no existe: la
   // barra no espera nada.
@@ -143,6 +147,7 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
       audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("stalled", onStalled);
       audio.pause();
+      audio.loop = false;
       audio.removeAttribute("src");
     };
   }, []);
@@ -155,13 +160,14 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
     audio.pause();
     startedRef.current = null;
     playForRef.current = null;
+    audio.loop = loop;
     if (!file) return;
     const url = absoluteUrl(file);
     if (audio.src !== url) {
       bufferingRef.current = false;
       audio.src = url;
     }
-  }, [momentId, file]);
+  }, [momentId, file, loop]);
 
   useEffect(() => {
     getAudio().muted = muted;

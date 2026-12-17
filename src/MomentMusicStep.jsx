@@ -189,6 +189,7 @@ function TrackRow({ track, language, playing, onPlay, onPick, t }) {
         <p style={styles.trackMeta}>
           {localized(track.author, language)}
           {track.mood ? ` · ${t(`music.mood.${track.mood}`)}` : ""}
+          {track.kind ? ` · ${t(`music.kind.${track.kind}`)}` : ""}
         </p>
       </div>
     </div>

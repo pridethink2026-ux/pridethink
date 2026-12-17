@@ -23,14 +23,19 @@ import { app, db } from "./firebase";
   Ficha de una canción del catálogo (musicTracks/{id}; el id, en
   minúsculas con guiones, no cambia nunca porque los momentos lo guardan):
     title, author          texto
-    style                  una de MUSIC_STYLES. "clasica" solo con CC0.
+    style                  una de MUSIC_STYLES. "clasica" y "naturaleza"
+                           solo con CC0.
     duration               segundos (número), al menos 17
     license                "CC BY 4.0" o "CC BY 3.0" (nada de NC, ND ni SA:
                            una ficha con otra licencia se ignora), o
                            "CC0 1.0" solo en las clásicas (punto 126:
-                           grabaciones de Musopen, dominio público)
+                           grabaciones de Musopen, dominio público) y en
+                           naturaleza (punto 127: sonidos de Freesound)
     performer, mood        opcionales, solo en las clásicas CC0, como en
                            las de Musopen (mood: una de MUSIC_MOODS)
+    kind                   solo en naturaleza: una de NATURE_KINDS (textos
+                           music.kind.*). Los sonidos de naturaleza suenan
+                           con loop (track.loop = true)
     licenseUrl, sourceUrl  enlaces https (texto de la licencia y página de
                            la canción)
     sourceName             "Incompetech", "Free Music Archive", "ccMixter"
@@ -61,11 +66,18 @@ export const MUSIC_STYLES = [
   "divertida",
   "rock",
   "clasica",
+  "naturaleza",
 ];
 
 // Ánimos de las clásicas (los mismos de musicLibrary.json, textos
 // music.mood.*).
 const MUSIC_MOODS = ["alegre", "tranquila", "romantica", "epica", "misteriosa", "ritmo"];
+
+// Tipos de sonido de naturaleza (punto 127, textos music.kind.*).
+const NATURE_KINDS = ["lluvia", "rio", "olas", "pajaros", "bosque", "viento", "grillos", "fogata"];
+
+// Estilos que solo aceptan CC0 1.0 (los demás, solo CC BY).
+const CC0_STYLES = ["clasica", "naturaleza"];
 
 // Volúmenes del catálogo (un archivo por nivel: en iPhone el volumen no se
 // puede cambiar por código). Hoy suena siempre "alta"; elegir el nivel
@@ -107,6 +119,8 @@ function normalizeMusopen(track) {
     title: track.title,
     author: track.composer,
     performer: track.performer,
+    kind: null,
+    loop: false,
     duration: track.duration,
     file: track.file,
     files: null,
@@ -123,7 +137,7 @@ function normalizeMusopen(track) {
 }
 
 // null si a la ficha le falta algo o la licencia no es la que corresponde:
-// CC BY en los estilos de siempre; CC0 1.0 solo en "clasica".
+// CC BY en los estilos de siempre; CC0 1.0 solo en "clasica" y "naturaleza".
 function normalizeCatalog(snap) {
   const d = snap.data();
   const id = snap.id;
@@ -134,7 +148,8 @@ function normalizeCatalog(snap) {
   const sourceUrl = cleanUrl(d.sourceUrl);
   const duration = typeof d.duration === "number" ? Math.floor(d.duration) : 0;
   const classical = d.style === "clasica";
-  const licenseOk = classical ? license === CC0 : CC_BY.test(license || "");
+  const nature = d.style === "naturaleza";
+  const licenseOk = CC0_STYLES.includes(d.style) ? license === CC0 : CC_BY.test(license || "");
   const ok =
     id.length <= 48 &&
     TRACK_ID.test(id) &&
@@ -145,10 +160,11 @@ function normalizeCatalog(snap) {
     licenseUrl &&
     sourceUrl &&
     duration >= SEGMENT_SEC &&
-    MUSIC_STYLES.includes(d.style);
+    MUSIC_STYLES.includes(d.style) &&
+    (!nature || NATURE_KINDS.includes(d.kind));
   if (!ok) {
     console.warn(
-      `Música: la ficha "${id}" está incompleta o su licencia no corresponde (CC BY, o CC0 1.0 en clásica); no se usa.`
+      `Música: la ficha "${id}" está incompleta o su licencia no corresponde (CC BY, o CC0 1.0 en clásica y naturaleza); no se usa.`
     );
     return null;
   }
@@ -165,6 +181,8 @@ function normalizeCatalog(snap) {
     title: both(title),
     author: both(author),
     performer: classical ? cleanText(d.performer, 120) : null,
+    kind: nature ? d.kind : null,
+    loop: nature,
     duration,
     file: files.alta,
     files,
@@ -206,7 +224,8 @@ export function loadMusicLibrary() {
         const taken = new Set(musopen.map((tr) => tr.id));
         // Un id del catálogo nunca puede pisar uno de Musopen.
         const extra = catalog.tracks.filter((tr) => !taken.has(tr.id));
-        // Las clásicas del catálogo van después de las 27 de Musopen.
+        // Las clásicas del catálogo van después de las 27 de Musopen (el
+        // orden de la lista solo importa dentro de cada estilo).
         const extraClassical = extra.filter((tr) => tr.style === "clasica");
         const extraOther = extra.filter((tr) => tr.style !== "clasica");
         if (catalog.failed && libraryPromise === promise) libraryPromise = null;
@@ -273,22 +292,33 @@ export const maxStartSec = (track) => Math.max(0, Math.floor(track.duration) - S
 const CHANGES_EXCERPT =
   /^Tramo de (\d+:\d\d) \(de (\d+:\d\d), desde (\d+:\d\d)\), volumen igualado y fundido al inicio y al final\.?$/;
 const CHANGES_FULL = /^Canción completa, volumen igualado\.?$/;
+// Sonidos de naturaleza (scripts/cut-music-cc0.js, punto 127).
+const CHANGES_SOUND_FULL = /^Sonido completo, volumen igualado\.?$/;
+const CHANGES_SOUND_TRIMMED =
+  /^Sonido completo sin el silencio del final \(de (\d+:\d\d) a (\d+:\d\d)\), volumen igualado\.?$/;
+const CHANGES_SOUND_REPEATED =
+  /^Sonido completo repetido (\d+) veces \(de (\d+:\d\d) a (\d+:\d\d)\), volumen igualado\.?$/;
 
 export function musicChanges(track, t) {
   if (!track.changes) return t("musicCredits.changesMusopen");
   const excerpt = track.changes.match(CHANGES_EXCERPT);
   if (excerpt) return t("music.changesExcerpt", { length: excerpt[1], total: excerpt[2], from: excerpt[3] });
   if (CHANGES_FULL.test(track.changes)) return t("music.changesFull");
+  if (CHANGES_SOUND_FULL.test(track.changes)) return t("music.changesSoundFull");
+  const trimmed = track.changes.match(CHANGES_SOUND_TRIMMED);
+  if (trimmed) return t("music.changesSoundTrimmed", { total: trimmed[1], length: trimmed[2] });
+  const repeated = track.changes.match(CHANGES_SOUND_REPEATED);
+  if (repeated) return t("music.changesSoundRepeated", { times: repeated[1], total: repeated[2], length: repeated[3] });
   return track.changes;
 }
 
-// "Música: "Canción" – Autor (CC BY 4.0) · fragmento editado". Lo arma
-// siempre la app desde la ficha: el momento guarda solo el id, así que
-// nadie lo puede quitar ni cambiar. Todas las pistas son un tramo
-// recortado y con el volumen igualado, por eso siempre dice "editado"
-// (CC BY pide indicar si hubo cambios).
+// "Música: "Canción" – Autor (CC BY 4.0) · fragmento editado" ("Sonido:"
+// en los de naturaleza). Lo arma siempre la app desde la ficha: el momento
+// guarda solo el id, así que nadie lo puede quitar ni cambiar. Todas las
+// pistas son un tramo recortado y con el volumen igualado, por eso siempre
+// dice "editado" (CC BY pide indicar si hubo cambios).
 export const musicCredit = (track, language, t) =>
-  t("music.credit", {
+  t(track.style === "naturaleza" ? "music.creditSound" : "music.credit", {
     title: localized(track.title, language),
     author: localized(track.author, language),
     license: track.license,

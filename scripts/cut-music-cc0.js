@@ -13,15 +13,16 @@
 // pico real de -1,5 dB; "alta", "media" (-6 dB) y "baja" (-12 dB); MP3
 // 96 kbps, 44,1 kHz, estéreo, sin metadatos.
 //
-// ⚠️ La app todavía no puede usar nada de esto: el catálogo (musicLibrary.js)
-// solo acepta fichas "CC BY 3.0/4.0" y no tiene la categoría naturaleza.
-// Las fichas quedan listas para cuando se decida cómo cargarlas.
+// El catálogo (musicLibrary.js) acepta CC0 1.0 en "clasica" (punto 126) y
+// "naturaleza" (punto 127). Todo sonido de naturaleza tiene que durar al
+// menos 17 s (un Momento): los más cortos van con `repeat`.
 //
 // Entrada: C:\Users\1\Documents\Musica-Pridethink (o MUSIC_CC_ROOT), carpetas
 // clasica\ y naturaleza\ con sus ficha.txt.
 // Salida: _para-subir-2026-12-16\clasica\{id}\ y \naturaleza\{id}\
 // (alta.mp3, media.mp3, baja.mp3), más fichas-cc0.json y fichas-cc0.txt.
-// Uso: node scripts/cut-music-cc0.js
+// Uso: node scripts/cut-music-cc0.js [clasica|naturaleza]
+//   (con un grupo, corta solo ese y conserva las otras fichas)
 
 const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
@@ -52,7 +53,8 @@ const CLASSICAL = [
 const NATURE = [
   { id: "lluvia-slowly-raining", dir: "Lluvia - Slowly Raining Loop", kind: "lluvia" },
   { id: "lluvia-rain-from-indoors", dir: "Lluvia - Rain from Indoors", kind: "lluvia" },
-  { id: "lluvia-rain-indoor-cabin", dir: "Lluvia - Rain Indoor Cabin", kind: "lluvia" },
+  // Dura 16 s y la app pide al menos 17 (un Momento): va repetido 2 veces.
+  { id: "lluvia-rain-indoor-cabin", dir: "Lluvia - Rain Indoor Cabin", kind: "lluvia", repeat: 2 },
   { id: "rio-creek-06", dir: "Rio - Creek 06", kind: "rio" },
   { id: "rio-stream-calm", dir: "Rio - Stream Calm", kind: "rio" },
   { id: "olas-calm-ocean-waves", dir: "Olas - Calm ocean waves", kind: "olas" },
@@ -123,8 +125,11 @@ function trailingSilence(file, total) {
   return null;
 }
 
-function prepare(src, dir, start, length, fades) {
-  const input = ["-ss", String(start), "-t", String(length), "-i", src];
+// `repeat` > 1: el original se toca varias veces seguidas (solo para bucles
+// cortos; como es un bucle, el empalme no se nota).
+function prepare(src, dir, start, length, fades, repeat = 1) {
+  const loops = repeat > 1 ? ["-stream_loop", String(repeat - 1)] : [];
+  const input = [...loops, "-ss", String(start), "-t", String(length), "-i", src];
   const measured = ffmpeg([...input, "-af", `loudnorm=${LOUDNORM}:print_format=json`, "-f", "null", "-"]);
   const json = JSON.parse(measured.slice(measured.lastIndexOf("{"), measured.lastIndexOf("}") + 1));
   const loudnorm =
@@ -153,16 +158,27 @@ const audioIn = (dir) => {
   return path.join(dir, f);
 };
 const fichaField = (dir, label) => {
-  const txt = fs.readFileSync(path.join(dir, "ficha.txt"), "utf8");
+  // ficha.txt empieza con BOM: sin quitarlo, "^Sonido" no coincide en la
+  // primera línea (así salieron los títulos "Rio - Stream Calm" la primera vez).
+  const txt = fs.readFileSync(path.join(dir, "ficha.txt"), "utf8").replace(/^﻿/, "");
   const m = new RegExp(`^${label}: (.*)$`, "m").exec(txt);
   return m ? m[1].trim() : null;
 };
 const sizeMb = (dir) => LEVELS.map(([l]) => fs.statSync(path.join(dir, `${l}.mp3`)).size).reduce((a, b) => a + b, 0) / 1048576;
 
 function main() {
+  // Sin argumento: todo. "clasica" o "naturaleza": solo ese grupo, y las
+  // fichas del otro grupo se conservan de fichas-cc0.json.
+  const only = process.argv[2] || null;
+  if (only && only !== "clasica" && only !== "naturaleza") throw new Error(`Grupo desconocido: ${only}`);
+  const fichasFile = path.join(OUT, "fichas-cc0.json");
+  const previous = only && fs.existsSync(fichasFile) ? JSON.parse(fs.readFileSync(fichasFile, "utf8")) : {};
   const fichas = {};
+  Object.entries(previous).forEach(([id, f]) => {
+    if (f.style !== only) fichas[id] = f;
+  });
 
-  for (const c of CLASSICAL) {
+  for (const c of only === "naturaleza" ? [] : CLASSICAL) {
     const src = audioIn(path.join(ROOT, "clasica", c.dir));
     const total = duration(src);
     const cut = total > MAX_SEC + 5;
@@ -191,19 +207,24 @@ function main() {
     console.log(`${c.id}: ${cut ? `corte desde ${fmt(start)}` : "entera"} -> ${fmt(finalSec)} · ${sizeMb(outDir).toFixed(1)} MB (3 archivos)`);
   }
 
-  for (const n of NATURE) {
+  for (const n of only === "clasica" ? [] : NATURE) {
     const srcDir = path.join(ROOT, "naturaleza", n.dir);
     const src = audioIn(srcDir);
     const total = duration(src);
     const silence = n.trimEnd ? trailingSilence(src, total) : null;
     if (n.trimEnd && silence === null) throw new Error(`No encontré el silencio final de ${n.dir}`);
-    const length = silence !== null ? silence : total;
+    const repeat = n.repeat || 1;
+    const length = (silence !== null ? silence : total) * repeat;
     const outDir = path.join(OUT, "naturaleza", n.id);
-    prepare(src, outDir, 0, length, false);
+    prepare(src, outDir, 0, length, false, repeat);
     const finalSec = Math.floor(duration(path.join(outDir, "alta.mp3")));
+    if (finalSec < 17) throw new Error(`${n.id} dura menos de 17 s: la app y las reglas no lo aceptan (usar repeat)`);
     const user = fichaField(srcDir, "Autor \\(usuario de Freesound\\)");
     const page = fichaField(srcDir, "Página");
-    const title = (fichaField(srcDir, "Sonido") || n.dir).replace(/\.(wav|flac|mp3|aiff?)$/i, "");
+    const sound = fichaField(srcDir, "Sonido");
+    if (!sound || !user || !page) throw new Error(`Faltan datos en la ficha de ${n.dir}`);
+    // El título de Freesound sin la extensión y con espacios en vez de "_".
+    const title = sound.replace(/\.(wav|flac|mp3|aiff?|ogg)$/i, "").replace(/_+/g, " ").trim();
     fichas[n.id] = {
       title,
       author: user,
@@ -216,13 +237,18 @@ function main() {
       sourceUrl: page,
       sourceName: "Freesound",
       downloaded: DOWNLOADED,
+      // Estas frases las reconoce y traduce musicChanges() (src/musicLibrary.js):
+      // si se cambian acá, cambiarlas también allá.
       changes:
-        silence !== null
-          ? `Sonido completo sin el silencio del final (de ${fmt(total)} a ${fmt(length)}), volumen igualado.`
-          : "Sonido completo, volumen igualado.",
+        repeat > 1
+          ? `Sonido completo repetido ${repeat} veces (de ${fmt(total)} a ${fmt(length)}), volumen igualado.`
+          : silence !== null
+            ? `Sonido completo sin el silencio del final (de ${fmt(total)} a ${fmt(length)}), volumen igualado.`
+            : "Sonido completo, volumen igualado.",
       active: true,
     };
-    console.log(`${n.id}: ${silence !== null ? `sin el silencio final (desde ${length.toFixed(2)} s)` : "entero"} -> ${fmt(finalSec)} · ${sizeMb(outDir).toFixed(1)} MB (3 archivos)`);
+    const how = repeat > 1 ? `repetido ${repeat} veces` : silence !== null ? `sin el silencio final (desde ${silence.toFixed(2)} s)` : "entero";
+    console.log(`${n.id}: ${how} -> ${fmt(finalSec)} · "${title}" · ${sizeMb(outDir).toFixed(1)} MB (3 archivos)`);
   }
 
   fs.mkdirSync(OUT, { recursive: true });
