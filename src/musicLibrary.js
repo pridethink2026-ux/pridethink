@@ -23,10 +23,14 @@ import { app, db } from "./firebase";
   Ficha de una canción del catálogo (musicTracks/{id}; el id, en
   minúsculas con guiones, no cambia nunca porque los momentos lo guardan):
     title, author          texto
-    style                  una de MUSIC_STYLES (sin "clasica")
+    style                  una de MUSIC_STYLES. "clasica" solo con CC0.
     duration               segundos (número), al menos 17
     license                "CC BY 4.0" o "CC BY 3.0" (nada de NC, ND ni SA:
-                           una ficha con otra licencia se ignora)
+                           una ficha con otra licencia se ignora), o
+                           "CC0 1.0" solo en las clásicas (punto 126:
+                           grabaciones de Musopen, dominio público)
+    performer, mood        opcionales, solo en las clásicas CC0, como en
+                           las de Musopen (mood: una de MUSIC_MOODS)
     licenseUrl, sourceUrl  enlaces https (texto de la licencia y página de
                            la canción)
     sourceName             "Incompetech", "Free Music Archive", "ccMixter"
@@ -44,7 +48,8 @@ import { app, db } from "./firebase";
   algo que no sea "permiso denegado", el próximo pedido lo reintenta.
 */
 
-// Estilos, en el orden en que se muestran. "clasica" son las de Musopen.
+// Estilos, en el orden en que se muestran. "clasica" son las de Musopen
+// (y las clásicas CC0 del catálogo, punto 126).
 export const MUSIC_STYLES = [
   "pop",
   "dance",
@@ -54,8 +59,13 @@ export const MUSIC_STYLES = [
   "hiphop",
   "epica",
   "divertida",
+  "rock",
   "clasica",
 ];
+
+// Ánimos de las clásicas (los mismos de musicLibrary.json, textos
+// music.mood.*).
+const MUSIC_MOODS = ["alegre", "tranquila", "romantica", "epica", "misteriosa", "ritmo"];
 
 // Volúmenes del catálogo (un archivo por nivel: en iPhone el volumen no se
 // puede cambiar por código). Hoy suena siempre "alta"; elegir el nivel
@@ -68,6 +78,7 @@ export const MUSIC_LEVELS = ["alta", "media", "baja"];
 const SEGMENT_SEC = 17;
 const TRACK_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const CC_BY = /^CC BY [34]\.0$/;
+const CC0 = "CC0 1.0";
 
 let libraryPromise = null;
 
@@ -111,7 +122,8 @@ function normalizeMusopen(track) {
   };
 }
 
-// null si a la ficha le falta algo o la licencia no es CC BY.
+// null si a la ficha le falta algo o la licencia no es la que corresponde:
+// CC BY en los estilos de siempre; CC0 1.0 solo en "clasica".
 function normalizeCatalog(snap) {
   const d = snap.data();
   const id = snap.id;
@@ -121,20 +133,23 @@ function normalizeCatalog(snap) {
   const licenseUrl = cleanUrl(d.licenseUrl);
   const sourceUrl = cleanUrl(d.sourceUrl);
   const duration = typeof d.duration === "number" ? Math.floor(d.duration) : 0;
+  const classical = d.style === "clasica";
+  const licenseOk = classical ? license === CC0 : CC_BY.test(license || "");
   const ok =
     id.length <= 48 &&
     TRACK_ID.test(id) &&
     title &&
     author &&
     license &&
-    CC_BY.test(license) &&
+    licenseOk &&
     licenseUrl &&
     sourceUrl &&
     duration >= SEGMENT_SEC &&
-    MUSIC_STYLES.includes(d.style) &&
-    d.style !== "clasica";
+    MUSIC_STYLES.includes(d.style);
   if (!ok) {
-    console.warn(`Música: la ficha "${id}" está incompleta o su licencia no es CC BY; no se usa.`);
+    console.warn(
+      `Música: la ficha "${id}" está incompleta o su licencia no corresponde (CC BY, o CC0 1.0 en clásica); no se usa.`
+    );
     return null;
   }
   const suffix = Number.isInteger(d.fileVersion) && d.fileVersion > 1 ? `-v${d.fileVersion}` : "";
@@ -146,10 +161,10 @@ function normalizeCatalog(snap) {
     id,
     origin: "catalog",
     style: d.style,
-    mood: null,
+    mood: classical && MUSIC_MOODS.includes(d.mood) ? d.mood : null,
     title: both(title),
     author: both(author),
-    performer: null,
+    performer: classical ? cleanText(d.performer, 120) : null,
     duration,
     file: files.alta,
     files,
@@ -191,8 +206,15 @@ export function loadMusicLibrary() {
         const taken = new Set(musopen.map((tr) => tr.id));
         // Un id del catálogo nunca puede pisar uno de Musopen.
         const extra = catalog.tracks.filter((tr) => !taken.has(tr.id));
+        // Las clásicas del catálogo van después de las 27 de Musopen.
+        const extraClassical = extra.filter((tr) => tr.style === "clasica");
+        const extraOther = extra.filter((tr) => tr.style !== "clasica");
         if (catalog.failed && libraryPromise === promise) libraryPromise = null;
-        return { contact: json.contact, moods: json.moods, tracks: [...extra, ...musopen] };
+        return {
+          contact: json.contact,
+          moods: json.moods,
+          tracks: [...extraOther, ...musopen, ...extraClassical],
+        };
       },
       (err) => {
         libraryPromise = null;
