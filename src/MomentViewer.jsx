@@ -13,7 +13,7 @@ import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
 import { musicChanges, musicCredit } from "./musicLibrary";
 import { isSoundMuted } from "./sound";
-import { useMomentMusic } from "./useMomentMusic";
+import { stopMomentMusic, useMomentMusic } from "./useMomentMusic";
 import { useSavedPhoto } from "./photoStore";
 import { MOMENT_PHOTO_GROUP, momentPhotoStore, prepareMomentPhoto } from "./momentImages";
 import {
@@ -1052,6 +1052,25 @@ export default function MomentViewer({
   }, []);
 
   useEffect(() => () => clearTimeout(holdTimerRef.current), []);
+
+  // Punto 129: salir de la app (segundo plano, bloquear el teléfono,
+  // cambiar de app) detiene la música ya mismo y cierra el visor. Al volver
+  // no suena nada hasta abrir otro momento. "pagehide" cubre cuando el
+  // navegador descarta la página sin avisar "hidden".
+  useEffect(() => {
+    const leave = (e) => {
+      if (e.type === "visibilitychange" && document.visibilityState !== "hidden") return;
+      stopMomentMusic();
+      if (videoRef.current) videoRef.current.pause();
+      actionsRef.current.onClose();
+    };
+    document.addEventListener("visibilitychange", leave);
+    window.addEventListener("pagehide", leave);
+    return () => {
+      document.removeEventListener("visibilitychange", leave);
+      window.removeEventListener("pagehide", leave);
+    };
+  }, []);
 
   // Perder el foco u ocultarse cuenta como soltar la foto.
   useEffect(() => {

@@ -82,6 +82,17 @@ export function unlockMomentMusic(file) {
   }
 }
 
+// Detiene la música de los Momentos ya mismo (punto 129: al salir de la
+// app, MomentViewer.jsx la llama antes de cerrar el visor, sin esperar a
+// que React lo desmonte, que en segundo plano puede tardar). Nunca falla.
+export function stopMomentMusic() {
+  try {
+    if (sharedAudio) sharedAudio.pause();
+  } catch {
+    /* sin efecto */
+  }
+}
+
 export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef, muted }) {
   const [library, setLibrary] = useState(null);
   const [needsTap, setNeedsTap] = useState(false);
