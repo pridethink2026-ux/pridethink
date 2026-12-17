@@ -323,11 +323,20 @@ const styles = {
     color: "#fff",
     fontSize: "20px",
   },
+  // Tarjetas del visor (crédito de la música, borrar, avisos). zIndex por
+  // encima de la foto (incomingImage usa 1, punto 122) y del botón "Toca
+  // para escuchar" (2): sin él, la foto tapaba la tarjeta. Si no entra
+  // entera, se desplaza adentro en vez de salirse por arriba.
   confirm: {
     position: "absolute",
+    zIndex: 5,
     left: "12px",
     right: "12px",
     bottom: "calc(16px + env(safe-area-inset-bottom, 0px))",
+    maxHeight: "calc(100% - 32px - env(safe-area-inset-bottom, 0px))",
+    overflowY: "auto",
+    WebkitOverflowScrolling: "touch",
+    boxSizing: "border-box",
     padding: "14px",
     borderRadius: "16px",
     background: "rgba(20,20,20,0.92)",
