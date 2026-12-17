@@ -14,7 +14,7 @@
 //
 // Salida, en {carpeta}\_para-subir\:
 //   music\{id}\alta.mp3, media.mp3, baja.mp3
-//   fichas-firestore.json       las 40 fichas, por id
+//   fichas-firestore.json       las fichas, por id
 //   fichas-firestore.txt        lo mismo, campo por campo, para cargarlo a
 //                               mano en la consola
 //
@@ -30,13 +30,23 @@
 //
 // Requisitos: ffmpeg y ffprobe en el PATH (no son dependencias de la app).
 // Uso: node scripts/cut-music-cc.js
+//
+// Para otra tanda de descargas (por ejemplo la del 2026-12-16), con
+// variables de entorno, sin pisar la salida de la primera:
+//   MUSIC_CC_BATCH=2026-12-16 -> lee _resultado-2026-12-16.json y
+//   _incompetech-pieces-2026-12-16.json, escribe en _para-subir-2026-12-16\
+//   y pone downloaded: "2026-12-16" en las fichas.
+// Sin la variable hace lo de la primera tanda (2026-12-14).
 
 const { execFileSync, spawnSync } = require("child_process");
 const fs = require("fs");
 const path = require("path");
 
 const ROOT = process.env.MUSIC_CC_ROOT || "C:\\Users\\1\\Documents\\Musica-Pridethink";
-const OUT = path.join(ROOT, "_para-subir");
+const BATCH = process.env.MUSIC_CC_BATCH || "";
+const SUFFIX = BATCH ? `-${BATCH}` : "";
+const DOWNLOADED = BATCH || "2026-12-14";
+const OUT = path.join(ROOT, `_para-subir${SUFFIX}`);
 const MAX_SEC = 180;
 const FADE_SEC = 1.5;
 const EDGE_SEC = 3;
@@ -57,6 +67,7 @@ const STYLES = {
   "hiphop-beats": "hiphop",
   epica: "epica",
   divertida: "divertida",
+  rock: "rock", // estilo nuevo (2026-12-16): falta sumarlo a MUSIC_STYLES
 };
 
 const safe = (s) => s.replace(/[<>:"/\\|?*!]/g, "").trim();
@@ -136,8 +147,8 @@ function prepare(src, dir, start, length, fades) {
 }
 
 function main() {
-  const results = JSON.parse(fs.readFileSync(path.join(ROOT, "_resultado.json"), "utf8"));
-  const pieces = JSON.parse(fs.readFileSync(path.join(ROOT, "_incompetech-pieces.json"), "utf8"));
+  const results = JSON.parse(fs.readFileSync(path.join(ROOT, `_resultado${SUFFIX}.json`), "utf8"));
+  const pieces = JSON.parse(fs.readFileSync(path.join(ROOT, `_incompetech-pieces${SUFFIX}.json`), "utf8"));
   const fichas = {};
   const seen = new Set();
 
@@ -175,7 +186,7 @@ function main() {
       licenseUrl: "https://creativecommons.org/licenses/by/4.0/",
       sourceUrl: "https://incompetech.com/music/royalty-free/music.html",
       sourceName: "Incompetech",
-      downloaded: "2026-12-14",
+      downloaded: DOWNLOADED,
       changes: cut
         ? `Tramo de ${fmt(MAX_SEC)} (de ${fmt(total)}, desde ${fmt(start)}), volumen igualado y fundido al inicio y al final.`
         : "Canción completa, volumen igualado.",
