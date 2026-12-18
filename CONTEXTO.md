@@ -1404,6 +1404,9 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 
 ## Pendientes / ideas para seguir
 
+- **PARA MAÑANA (anotado el 2026-12-17, en este orden):**
+    1. **Subir la calidad del video descargado** (fotos con música y Momentos de video, `momentVideoExport.js`). Hoy sale a 720×1280 y Rorby lo ve a menos de 1 Mbps (en el código, `VIDEO_BITRATE` es 1,5 Mbps): subirlo a unos **5 Mbps**. La marca (logo y "Pridethink") más sólida, con sombra o borde oscuro, y el crédito ♪ igual.
+    2. **Fase 3 del punto 133: revisión con Cloud Vision** (detectar marcas de TikTok / Instagram / CapCut) para destrancar la descarga de videos (ver el punto 137 y `momentVideoDownload.js`). Antes de publicar funciones o activar Vision: **explicarle a Rorby en sencillo qué se hace y esperar su OK**.
 - **Música de los Momentos instantánea en el iPhone** (punto 125, 2026-12-15). En la app web del iPhone la música todavía tarda un instante en arrancar, porque la canción se descarga al abrir el Momento. Queda para la versión de App Store (precargar el audio nativo) o para publicar el Momento como video con la música pegada.
 - **Biblioteca de música CC BY: lo que sigue del punto 119** (2026-12-14).
     1. ~~**Publicar las reglas**~~ — HECHO el 2026-12-14 (ver el punto 119).
