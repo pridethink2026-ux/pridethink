@@ -18,6 +18,7 @@ import {
 } from "firebase/firestore";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import Avatar from "./Avatar";
+import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 import { useIsMobile, getChatId, timeAgo } from "./utils";
 import {
   newMessageId,
@@ -3254,6 +3255,22 @@ export default function Chat({
   const [sendingImage, setSendingImage] = useState(false);
   const imageInputRef = useRef(null);
   const textInputRef = useRef(null);
+  // Punto 136: en Android el botón de foto abre primero el menú (Fototeca /
+  // Tomar foto). En iPhone y computadora, el selector directo como siempre.
+  const [imageMenuOpen, setImageMenuOpen] = useState(false);
+  const imageBtnRef = useRef(null);
+  const closeImageMenu = useCallback(() => setImageMenuOpen(false), []);
+  const handleImageBtnClick = () => {
+    if (IS_ANDROID) {
+      setImageMenuOpen(true);
+      return;
+    }
+    if (imageInputRef.current) imageInputRef.current.click();
+  };
+  const handleImageMenuPick = (kind) => {
+    setImageMenuOpen(false);
+    openFileInput(imageInputRef.current, kind, { accept: "image/*" });
+  };
 
   // Escucha si hay sesión activa (viene del mismo login de AuthProfile)
   useEffect(() => {
@@ -4535,14 +4552,22 @@ export default function Chat({
                         style={{ display: "none" }}
                       />
                       <button
+                        ref={imageBtnRef}
                         type="button"
                         style={{ ...styles.composerIconBtn, ...composerIconOffset }}
-                        onClick={() => imageInputRef.current && imageInputRef.current.click()}
+                        onClick={handleImageBtnClick}
                         title={t("chat.sendImage")}
                         aria-label={t("chat.sendImage")}
                       >
                         <ImageIcon />
                       </button>
+                      <MediaPickerMenu
+                        open={imageMenuOpen}
+                        anchorEl={imageBtnRef.current}
+                        onClose={closeImageMenu}
+                        ariaLabel={t("chat.sendImage")}
+                        items={mediaMenuItems(t, { video: false, onPick: handleImageMenuPick })}
+                      />
                     </div>
                     {/* key distinta: son dos botones, no uno que cambia de
                         tipo mientras se lo está tocando. */}

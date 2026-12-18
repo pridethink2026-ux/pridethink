@@ -1,10 +1,11 @@
-import React, { useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { doc, updateDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
+import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 import { shrinkImage } from "./imageCopy";
 
 /*
@@ -18,7 +19,9 @@ import { shrinkImage } from "./imageCopy";
   1. Un <input type="file" accept="image/*"> OCULTO: el botón visible lo
      dispara con .click(), así el botón puede tener el mismo estilo que el
      resto de la app (los controles nativos de archivo no se pueden
-     estilar de forma consistente entre navegadores).
+     estilar de forma consistente entre navegadores). Punto 136: en
+     Android el botón abre primero MediaPickerMenu (Fototeca / Tomar foto);
+     en iPhone y computadora, el selector directo como siempre.
   2. Se valida tipo y peso ANTES de tocar la red.
   3. Se abre `ImageEditor.jsx` (punto 65): la persona puede girar la foto
      de a 90° y mover/achicar el recorte, siempre CUADRADO (`squareOnly`),
@@ -88,6 +91,23 @@ export default function ProfilePhotoUploader({ uid, photoURL, photoLargeURL }) {
   const [error, setError] = useState("");
   const [hovered, setHovered] = useState(null); // null | "change" | "remove"
   const [editingFile, setEditingFile] = useState(null); // File abierto en ImageEditor
+
+  // Punto 136: en Android "Cambiar foto" abre primero el menú (Fototeca /
+  // Tomar foto). En iPhone y computadora, el selector directo como siempre.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const changeBtnRef = useRef(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const handleChangeClick = () => {
+    if (IS_ANDROID) {
+      setMenuOpen(true);
+      return;
+    }
+    if (inputRef.current) inputRef.current.click();
+  };
+  const handlePick = (kind) => {
+    setMenuOpen(false);
+    openFileInput(inputRef.current, kind, { accept: "image/*" });
+  };
 
   // Borra la foto de la URL dada, solo si es de tu carpeta (no se toca una
   // URL de otro lado). Si ya no estaba, no pasa nada.
@@ -240,10 +260,11 @@ export default function ProfilePhotoUploader({ uid, photoURL, photoLargeURL }) {
           style={{ display: "none" }}
         />
         <button
+          ref={changeBtnRef}
           type="button"
           style={changeBtnStyle}
           disabled={busy}
-          onClick={() => inputRef.current && inputRef.current.click()}
+          onClick={handleChangeClick}
           onMouseEnter={() => setHovered("change")}
           onMouseLeave={() => setHovered(null)}
         >
@@ -265,6 +286,14 @@ export default function ProfilePhotoUploader({ uid, photoURL, photoLargeURL }) {
       </div>
 
       {error && <p style={errorStyle}>{error}</p>}
+
+      <MediaPickerMenu
+        open={menuOpen}
+        anchorEl={changeBtnRef.current}
+        onClose={closeMenu}
+        ariaLabel={photoURL ? t("photo.change") : t("photo.add")}
+        items={mediaMenuItems(t, { video: false, onPick: handlePick })}
+      />
 
       {editingFile && (
         <ImageEditor

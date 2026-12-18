@@ -18,7 +18,9 @@ import { createPortal } from "react-dom";
     portal a <body> para que ningún contenedor lo recorte; solo se agrega
     ahí su propio elemento, que se quita al cerrarse.
 
-  Reutilizable (hoy Momentos; después Muro, chat y demás). No abre nada por
+  Reutilizable (punto 136, solo Android): Momentos, Muro (publicar y
+  editar), chat, foto de perfil y Tienda. Cada lugar usa IS_ANDROID,
+  mediaMenuItems y openFileInput (abajo). No abre nada por
   su cuenta: cada fila llama a su `onSelect` dentro del mismo toque, que es
   lo que hace falta para poder abrir la cámara o el selector de archivos.
 
@@ -27,6 +29,41 @@ import { createPortal } from "react-dom";
   - items: [{ key, label, icon: "library" | "photo" | "video", onSelect }].
 */
 
+// Punto 136: el menú es SOLO para Android. En iPhone y computadora cada
+// lugar sigue haciendo exactamente lo de antes (input.click() directo).
+export const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
+
+// Las filas del menú: Fototeca y Tomar foto siempre; Grabar video solo si
+// ese lugar acepta video. `onPick(kind)` recibe "library", "photo" o "video".
+export function mediaMenuItems(t, { video = false, onPick }) {
+  return [
+    { key: "library", icon: "library", label: t("media.pickLibrary"), onSelect: () => onPick("library") },
+    { key: "photo", icon: "photo", label: t("media.takePhoto"), onSelect: () => onPick("photo") },
+    ...(video
+      ? [{ key: "video", icon: "video", label: t("media.recordVideo"), onSelect: () => onPick("video") }]
+      : []),
+  ];
+}
+
+// Abre el <input type="file"> de ese lugar según la fila elegida (solo se
+// llama desde el menú, o sea solo en Android). "photo" / "video": la cámara
+// (capture), un archivo. "library": exactamente como estaba el input
+// (`accept` y `multiple` de ese lugar), sin capture. Lo que pasa después
+// (el onChange del input) no cambia.
+export function openFileInput(input, kind, { accept, multiple = false }) {
+  if (!input) return;
+  if (kind === "photo" || kind === "video") {
+    input.accept = kind === "photo" ? "image/*" : "video/*";
+    input.multiple = false;
+    input.setAttribute("capture", "environment");
+  } else {
+    input.accept = accept;
+    input.multiple = multiple;
+    input.removeAttribute("capture");
+  }
+  input.click();
+}
+
 const WIDTH = 240;
 const GAP = 8; // separación con el botón
 const EDGE = 10; // margen con los bordes de la pantalla
@@ -34,12 +71,13 @@ const TEXT = "#f5f5f7";
 const LINE = "rgba(255, 255, 255, 0.12)";
 const PRESSED = "rgba(255, 255, 255, 0.08)";
 
-// Fondo oscuro un poco transparente con un toque del color del tema. Si el
-// navegador no entiende color-mix, queda el oscuro sin el toque.
+// Fondo oscuro casi sólido (99 %: no se lee lo de atrás) con un toque del
+// color del tema. Si el navegador no entiende color-mix, queda el oscuro
+// sin el toque.
 function cardBackground() {
-  const mix = "color-mix(in srgb, color-mix(in srgb, #17171c 84%, var(--accent)) 94%, transparent)";
+  const mix = "color-mix(in srgb, color-mix(in srgb, #17171c 84%, var(--accent)) 99%, transparent)";
   const ok = typeof CSS !== "undefined" && CSS.supports && CSS.supports("background-color", mix);
-  return ok ? mix : "rgba(23, 23, 28, 0.94)";
+  return ok ? mix : "rgba(23, 23, 28, 0.99)";
 }
 
 function Icon({ name }) {

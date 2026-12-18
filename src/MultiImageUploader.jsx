@@ -1,8 +1,9 @@
-import React, { forwardRef, useEffect, useImperativeHandle, useRef, useState } from "react";
+import React, { forwardRef, useCallback, useEffect, useImperativeHandle, useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
+import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 
 /*
   MultiImageUploader
@@ -79,6 +80,9 @@ import ImageEditor from "./ImageEditor";
     `ref.current.addFiles(files)` (el botón único de Feed.jsx,
     MediaPickButton.jsx). Mientras sube una foto se ve igual una miniatura
     con la ruedita. La Tienda no lo usa y queda como siempre.
+
+  Punto 136: en Android el "+" abre primero MediaPickerMenu (Fototeca /
+  Tomar foto). En iPhone y computadora, el selector directo como siempre.
 */
 
 const MAX_INPUT_MB = 10;
@@ -103,6 +107,23 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  // Punto 136: en Android el "+" abre primero el menú (Fototeca / Tomar
+  // foto; aquí solo fotos). En iPhone y computadora, directo como siempre.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const addBtnRef = useRef(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const handleAddClick = () => {
+    if (IS_ANDROID) {
+      setMenuOpen(true);
+      return;
+    }
+    if (inputRef.current) inputRef.current.click();
+  };
+  const handlePick = (kind) => {
+    setMenuOpen(false);
+    openFileInput(inputRef.current, kind, { accept: "image/*", multiple: true });
+  };
 
   // Ver el docstring de arriba ("NUMERACIÓN DE ARCHIVOS"). Arranca en la
   // cantidad de fotos ya cargadas (0 para un producto nuevo); si más
@@ -328,10 +349,11 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
 
         {!hideAddButton && images.length < maxImages && (
           <button
+            ref={addBtnRef}
             type="button"
             style={addTileStyle}
             disabled={busy || queue.length > 0}
-            onClick={() => inputRef.current && inputRef.current.click()}
+            onClick={handleAddClick}
             title={t("image.add")}
             aria-label={t("image.add")}
           >
@@ -352,6 +374,14 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
           style={{ display: "none" }}
         />
       </div>
+
+      <MediaPickerMenu
+        open={menuOpen}
+        anchorEl={addBtnRef.current}
+        onClose={closeMenu}
+        ariaLabel={t("image.add")}
+        items={mediaMenuItems(t, { video: false, onPick: handlePick })}
+      />
 
       {!hideAddButton && (
         <p style={hintStyle}>{t("image.countHint", { count: images.length, max: maxImages })}</p>

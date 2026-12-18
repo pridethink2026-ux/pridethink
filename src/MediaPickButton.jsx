@@ -1,5 +1,6 @@
-import React, { useRef, useState } from "react";
+import React, { useCallback, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
+import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 
 /*
   MediaPickButton — punto 111.
@@ -19,6 +20,10 @@ import { useLanguage } from "./LanguageContext";
   - varios videos → el primero, con aviso.
   Con fotos ya elegidas (`photoCount` > 0) sirve solo para agregar más
   fotos y muestra "N/M".
+
+  Punto 136: en Android el toque abre primero MediaPickerMenu (Fototeca,
+  Tomar foto y, si todavía no hay fotos, Grabar video). En iPhone y
+  computadora el selector se abre directo, como siempre.
 
   Todos los colores salen de variables del tema, así se ve bien en los
   claros, los oscuros y los especiales (el dorado de Navidad incluido).
@@ -41,10 +46,26 @@ export default function MediaPickButton({
   const [fanCount, setFanCount] = useState(0);
   const photosOnly = photoCount > 0;
 
+  // Punto 136: en Android, primero el menú (Fototeca / Tomar foto / Grabar
+  // video). En iPhone y computadora, el selector directo como siempre.
+  const [menuOpen, setMenuOpen] = useState(false);
+  const buttonRef = useRef(null);
+  const closeMenu = useCallback(() => setMenuOpen(false), []);
+  const accept = photosOnly ? "image/*" : "image/*,video/*";
+
   const handleClick = () => {
     if (disabled) return;
     setFanCount((n) => n + 1);
+    if (IS_ANDROID) {
+      setMenuOpen(true);
+      return;
+    }
     if (inputRef.current) inputRef.current.click();
+  };
+
+  const handlePick = (kind) => {
+    setMenuOpen(false);
+    openFileInput(inputRef.current, kind, { accept, multiple: true });
   };
 
   const handleFile = (e) => {
@@ -115,6 +136,7 @@ export default function MediaPickButton({
   return (
     <div>
       <button
+        ref={buttonRef}
         type="button"
         className="pt-relief pt-media-btn"
         style={btnStyle}
@@ -182,10 +204,18 @@ export default function MediaPickButton({
       <input
         ref={inputRef}
         type="file"
-        accept={photosOnly ? "image/*" : "image/*,video/*"}
+        accept={accept}
         multiple
         onChange={handleFile}
         style={{ display: "none" }}
+      />
+
+      <MediaPickerMenu
+        open={menuOpen}
+        anchorEl={buttonRef.current}
+        onClose={closeMenu}
+        ariaLabel={label}
+        items={mediaMenuItems(t, { video: !photosOnly, onPick: handlePick })}
       />
 
       {notice && (
