@@ -82,12 +82,29 @@ export function unlockMomentMusic(file) {
   }
 }
 
-// Detiene la música de los Momentos ya mismo (punto 129: al salir de la
-// app, MomentViewer.jsx la llama antes de cerrar el visor, sin esperar a
-// que React lo desmonte, que en segundo plano puede tardar). Nunca falla.
+// Detiene la música de los Momentos ya mismo y suelta el audio por
+// completo (punto 129: al salir de la app, MomentViewer.jsx la llama antes
+// de cerrar el visor, sin esperar a que React lo desmonte, que en segundo
+// plano puede tardar; punto 130: también al cerrar el visor). Sin src y con
+// load(), y con navigator.mediaSession limpio, el iPhone quita el
+// reproductor de la pantalla bloqueada y del centro de control, y Android
+// la notificación de reproducción. Nunca falla.
 export function stopMomentMusic() {
   try {
-    if (sharedAudio) sharedAudio.pause();
+    if (sharedAudio) {
+      sharedAudio.pause();
+      sharedAudio.loop = false;
+      sharedAudio.removeAttribute("src");
+      sharedAudio.load();
+    }
+  } catch {
+    /* sin efecto */
+  }
+  try {
+    if ("mediaSession" in navigator) {
+      navigator.mediaSession.metadata = null;
+      navigator.mediaSession.playbackState = "none";
+    }
   } catch {
     /* sin efecto */
   }
@@ -157,9 +174,7 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
       audio.removeEventListener("waiting", onWaiting);
       audio.removeEventListener("playing", onPlaying);
       audio.removeEventListener("stalled", onStalled);
-      audio.pause();
-      audio.loop = false;
-      audio.removeAttribute("src");
+      stopMomentMusic();
     };
   }, []);
 

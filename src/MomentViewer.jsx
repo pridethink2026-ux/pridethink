@@ -1054,7 +1054,9 @@ export default function MomentViewer({
   useEffect(() => () => clearTimeout(holdTimerRef.current), []);
 
   // Punto 129: salir de la app (segundo plano, bloquear el teléfono,
-  // cambiar de app) detiene la música ya mismo y cierra el visor. Al volver
+  // cambiar de app) detiene la música ya mismo y cierra el visor; desde el
+  // punto 130 stopMomentMusic() además suelta el audio y limpia la
+  // mediaSession (sin reproductor en la pantalla bloqueada). Al volver
   // no suena nada hasta abrir otro momento. "pagehide" cubre cuando el
   // navegador descarta la página sin avisar "hidden".
   useEffect(() => {
