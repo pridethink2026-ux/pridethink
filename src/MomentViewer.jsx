@@ -12,7 +12,8 @@ import { isBlockedEitherWay } from "./Blocks";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
 import { useMoments } from "./MomentsContext";
-import { musicChanges, musicCredit } from "./musicLibrary";
+import { musicChanges, musicCredit, trackFileFor } from "./musicLibrary";
+import { videoDownloadState } from "./momentVideoDownload";
 import { isSoundMuted } from "./sound";
 import { stopMomentMusic, useMomentMusic } from "./useMomentMusic";
 import { useSavedPhoto } from "./photoStore";
@@ -70,6 +71,10 @@ import { momentTextStyle } from "./MomentTextEditor";
     Pridethink + crédito) en el teléfono. Mientras está abierta, el tiempo
     y la música se detienen; al cerrarla o al cerrarse el visor (salir de
     la app) se cancela.
+    Punto 137 (fase 2): también en tus momentos con video (con o sin
+    música), trancado hasta la revisión de la fase 3 (momentVideoDownload.js).
+    Un video que no llena la pantalla lleva detrás su mismo cuadro
+    difuminado (canvas, sin franjas negras).
   - Quién vio (commit 5): al mostrarse un momento ajeno (no visto antes)
     te registra en moments/{id}/momentViewers (moments.js →
     registerView). En tus momentos, "👁 N" abre MomentViewersSheet con la
@@ -138,6 +143,10 @@ const LOAD_CHECK_MS = 500;
 const LOAD_RESCUE_MS = 1500;
 const LOAD_GIVE_UP_MS = 10000;
 const PREV_ZONE = 1 / 3;
+// Punto 137: fondo difuminado detrás del video (un canvas de 1/20 del
+// escenario, redibujado cada 100 ms).
+const BACKDROP_SCALE = 20;
+const BACKDROP_EVERY_MS = 100;
 const VIEWERS_NOTICE_KEY = "pt-moment-viewers-notice";
 
 // El aviso de "el autor ve quién vio" se muestra una vez por dispositivo.
@@ -309,6 +318,27 @@ const styles = {
   },
   status: { color: "rgba(255,255,255,0.7)", fontSize: "14px" },
   hiddenVideo: { display: "none" },
+  // Punto 137: el video encima de su fondo difuminado (posicionado, para
+  // quedar sobre el canvas de atrás; el texto va después y queda encima).
+  videoOnBackdrop: {
+    maxWidth: "100%",
+    maxHeight: "100%",
+    objectFit: "contain",
+    display: "block",
+    pointerEvents: "none",
+    position: "relative",
+  },
+  // Fondo difuminado detrás del video (sin franjas negras): un canvas chico
+  // con el cuadro actual, agrandado a todo el escenario. Se dibuja en el
+  // canvas, nada de CSS filter ni backdrop-filter.
+  videoBackdrop: {
+    position: "absolute",
+    inset: 0,
+    width: "100%",
+    height: "100%",
+    display: "block",
+    pointerEvents: "none",
+  },
   // Texto encima del video (punto 102, parte 6): un recuadro del tamaño
   // del video, centrado como él; los toques pasan al escenario.
   textLayer: (box) => ({
@@ -543,6 +573,8 @@ export default function MomentViewer({
   // elemento (punto 101, parte 1): reusándolo, una vez que suena, los
   // siguientes momentos con video también suenan solos.
   const videoRef = useRef(null);
+  // Punto 137: el canvas del fondo difuminado detrás del video.
+  const backdropRef = useRef(null);
   // Tamaño del escenario (parte 6): para saber dónde queda el video en
   // pantalla y dibujar su texto encima en el mismo lugar.
   const [stageSize, setStageSize] = useState(null);
@@ -698,7 +730,13 @@ export default function MomentViewer({
   // Descargar como video (punto 131): solo el autor, en un momento de foto
   // con música cuya pista existe. El crédito va dentro del video (fuera de
   // la app no está la tarjeta), con creditExtra si la ficha lo pide.
-  const canDownload = !!current && isMine && !!music.track && !current.video;
+  const canDownloadPhoto = !!current && isMine && !!music.track && !current.video;
+  // Punto 137 (fase 2): un momento con video propio, con o sin música. La
+  // descarga queda trancada hasta la revisión de la fase 3
+  // (momentVideoDownload.js): "hidden" = sin botón.
+  const videoDownload = isVideoMoment && isMine ? videoDownloadState(current, currentUid) : "hidden";
+  const canDownloadVideo = videoDownload !== "hidden";
+  const canDownload = canDownloadPhoto || canDownloadVideo;
   const downloadCredit = music.track
     ? musicTitle + (music.track.creditExtra ? ` · ${music.track.creditExtra}` : "")
     : "";
@@ -1073,6 +1111,44 @@ export default function MomentViewer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentId, isVideoMoment]);
 
+  // Punto 137: fondo difuminado detrás del video (sin franjas negras), como
+  // en la descarga. Cada BACKDROP_EVERY_MS se copia el cuadro actual,
+  // "cubriendo", a un canvas de 1/BACKDROP_SCALE del escenario y se
+  // oscurece un poco; al agrandarse a todo el escenario queda difuminado.
+  // Todo en el canvas: nada de CSS filter ni backdrop-filter.
+  useEffect(() => {
+    const canvas = backdropRef.current;
+    if (!isVideoMoment || !stageSize || !canvas) return undefined;
+    canvas.width = Math.max(2, Math.round(stageSize.w / BACKDROP_SCALE));
+    canvas.height = Math.max(2, Math.round(stageSize.h / BACKDROP_SCALE));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return undefined;
+    ctx.fillStyle = "#000";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    let frame = 0;
+    let last = -Infinity;
+    const draw = (now) => {
+      frame = requestAnimationFrame(draw);
+      if (now - last < BACKDROP_EVERY_MS) return;
+      last = now;
+      const video = videoRef.current;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      const cover = Math.max(canvas.width / video.videoWidth, canvas.height / video.videoHeight);
+      const w = video.videoWidth * cover;
+      const h = video.videoHeight * cover;
+      ctx.imageSmoothingEnabled = true;
+      try {
+        ctx.drawImage(video, (canvas.width - w) / 2, (canvas.height - h) / 2, w, h);
+      } catch {
+        return;
+      }
+      ctx.fillStyle = "rgba(0,0,0,0.25)";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+    };
+    frame = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(frame);
+  }, [currentId, isVideoMoment, stageSize]);
+
   // 🔇/🔊 del video (o "Toca para escuchar"): es un toque, así que aquí
   // el navegador sí deja sonar, y desde entonces este reproductor suena
   // solo en los momentos siguientes.
@@ -1432,6 +1508,11 @@ export default function MomentViewer({
           {/* El reproductor del visor (punto 102): siempre montado, oculto
               si el momento no es de video, para que sea SIEMPRE el mismo
               elemento (permiso de sonar en Safari). */}
+          {isVideoMoment && (
+            // Punto 137: fondo difuminado del mismo video (va antes en el
+            // DOM, así el video y su texto quedan encima).
+            <canvas ref={backdropRef} style={styles.videoBackdrop} aria-hidden="true" />
+          )}
           <video
             ref={videoRef}
             playsInline
@@ -1440,7 +1521,7 @@ export default function MomentViewer({
             aria-label={
               current ? current.caption || t("moments.videoAlt", { name: author?.displayName || "" }) : undefined
             }
-            style={isVideoMoment ? styles.image : styles.hiddenVideo}
+            style={isVideoMoment ? styles.videoOnBackdrop : styles.hiddenVideo}
           />
           {videoBox && (
             // Parte 6: el texto del momento con video, encima, igual que en
@@ -1611,12 +1692,31 @@ export default function MomentViewer({
 
         {viewersOpen && <MomentViewersSheet viewers={viewers} onClose={() => setViewersOpen(false)} />}
 
-        {downloadOpen && canDownload && (
+        {downloadOpen && canDownloadPhoto && (
           <MomentDownloadSheet
             imageURL={current.imageURL}
             audioUrl={new URL(music.track.file, window.location.origin).href}
             startSec={current.music?.startSec || 0}
             credit={downloadCredit}
+            onClose={() => setDownloadOpen(false)}
+          />
+        )}
+
+        {downloadOpen && canDownloadVideo && (
+          // Punto 137: el video con su texto y la marca; con música, la
+          // del volumen elegido (trackFileFor) y su crédito.
+          <MomentDownloadSheet
+            key={current.id}
+            videoURL={videoUrls.url}
+            texts={Array.isArray(current.texts) ? current.texts : []}
+            audioUrl={
+              music.track
+                ? new URL(trackFileFor(music.track, current.music?.level), window.location.origin).href
+                : undefined
+            }
+            startSec={current.music?.startSec || 0}
+            credit={music.track ? downloadCredit : ""}
+            gate={videoDownload}
             onClose={() => setDownloadOpen(false)}
           />
         )}

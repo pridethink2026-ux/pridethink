@@ -40,9 +40,12 @@
     const { blob, audioMode } = await job.promise;  // audioMode "aac" | "mp3"
     job.cancel();
   Errores (error.code): "unsupported" | "network" | "failed" | "canceled".
+
+  Momentos de VIDEO (punto 137, fase 2): exportMomentVideoClip, más abajo.
 */
 
 import { MOMENT_DURATION_MS } from "./moments";
+import { drawMomentTexts, waitForMomentTextFont } from "./MomentTextEditor";
 
 const WIDTH = 720;
 const HEIGHT = 1280;
@@ -134,23 +137,31 @@ function wrapText(ctx, text, maxWidth, maxLines) {
   return kept;
 }
 
-// La foto agrandada hasta cubrir todo el cuadro y difuminada: se achica
+// La imagen agrandada hasta cubrir todo el cuadro y difuminada: se achica
 // mucho y se vuelve a agrandar con suavizado (dos pasadas), y se oscurece
-// un poco para que la foto de adelante resalte.
-function drawBlurredBackground(ctx, photo) {
-  const cover = Math.max(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight);
+// un poco para que la de adelante resalte. Se dibuja en el canvas (nada de
+// CSS backdrop-filter). `src` es la foto o un cuadro del video (punto 137),
+// de srcW × srcH. `blur` (opcional) son los dos canvas chicos, para no
+// crearlos en cada cuadro del video.
+function makeBlurCanvases() {
   const small = document.createElement("canvas");
   small.width = Math.max(1, Math.round(WIDTH / BLUR_SCALE));
   small.height = Math.max(1, Math.round(HEIGHT / BLUR_SCALE));
-  const sctx = small.getContext("2d");
-  sctx.imageSmoothingEnabled = true;
-  sctx.imageSmoothingQuality = "high";
-  const w = (photo.naturalWidth * cover) / BLUR_SCALE;
-  const h = (photo.naturalHeight * cover) / BLUR_SCALE;
-  sctx.drawImage(photo, (small.width - w) / 2, (small.height - h) / 2, w, h);
   const mid = document.createElement("canvas");
   mid.width = small.width * 4;
   mid.height = small.height * 4;
+  return { small, mid };
+}
+
+function drawBlurredBackground(ctx, src, srcW, srcH, blur = makeBlurCanvases()) {
+  const { small, mid } = blur;
+  const cover = Math.max(WIDTH / srcW, HEIGHT / srcH);
+  const sctx = small.getContext("2d");
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = "high";
+  const w = (srcW * cover) / BLUR_SCALE;
+  const h = (srcH * cover) / BLUR_SCALE;
+  sctx.drawImage(src, (small.width - w) / 2, (small.height - h) / 2, w, h);
   const mctx = mid.getContext("2d");
   mctx.imageSmoothingEnabled = true;
   mctx.imageSmoothingQuality = "high";
@@ -160,6 +171,46 @@ function drawBlurredBackground(ctx, photo) {
   ctx.drawImage(mid, 0, 0, WIDTH, HEIGHT);
   ctx.fillStyle = "rgba(0,0,0,0.25)";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
+}
+
+// Dónde va la foto o el video en el cuadro (punto 132): vertical, llena
+// todo (se recorta lo que sobra a los lados); si no, entera y centrada.
+// `area`: el rectángulo para la marca y el crédito, dentro de la imagen,
+// cerca de sus bordes y dentro de la zona segura.
+function layoutFor(srcW, srcH) {
+  const vertical = srcH > srcW;
+  const scale = vertical ? Math.max(WIDTH / srcW, HEIGHT / srcH) : Math.min(WIDTH / srcW, HEIGHT / srcH);
+  const w = srcW * scale;
+  const h = srcH * scale;
+  const x = (WIDTH - w) / 2;
+  const y = (HEIGHT - h) / 2;
+  const area = {
+    left: Math.max(x + INSET_PX, SAFE.left),
+    right: Math.min(x + w - INSET_PX, SAFE.right),
+    top: Math.max(y + INSET_PX, SAFE.top),
+    bottom: Math.min(y + h - INSET_PX, SAFE.bottom),
+  };
+  area.marksBottom = area.bottom;
+  return { box: { x, y, w, h }, area };
+}
+
+// La línea del crédito, abajo dentro de `area`; sube marksBottom para que
+// la marca vaya encima.
+function drawCredit(ctx, credit, area) {
+  ctx.font = `600 ${CREDIT_FONT_PX}px ${FONT}`;
+  const lines = wrapText(ctx, credit, area.right - area.left, 2);
+  const creditHeight = lines.length * CREDIT_LINE_PX;
+  ctx.save();
+  softShadow(ctx);
+  ctx.fillStyle = "#fff";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  const cx = (area.left + area.right) / 2;
+  lines.forEach((text, i) => {
+    ctx.fillText(text, cx, area.bottom - creditHeight + CREDIT_LINE_PX * (i + 0.5));
+  });
+  ctx.restore();
+  area.marksBottom = area.bottom - creditHeight - 8;
 }
 
 // Sombra suave para leer texto y logo sobre cualquier imagen.
@@ -179,45 +230,12 @@ function drawBase(photo, credit) {
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d");
-  drawBlurredBackground(ctx, photo);
+  drawBlurredBackground(ctx, photo, photo.naturalWidth, photo.naturalHeight);
 
-  // Vertical: llena todo el cuadro. Si no, entera y centrada.
-  const vertical = photo.naturalHeight > photo.naturalWidth;
-  const scale = vertical
-    ? Math.max(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight)
-    : Math.min(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight);
-  const w = photo.naturalWidth * scale;
-  const h = photo.naturalHeight * scale;
-  const x = (WIDTH - w) / 2;
-  const y = (HEIGHT - h) / 2;
+  const { box, area } = layoutFor(photo.naturalWidth, photo.naturalHeight);
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(photo, x, y, w, h);
-
-  // Dentro de la foto, cerca de sus bordes, y dentro de la zona segura.
-  const area = {
-    left: Math.max(x + INSET_PX, SAFE.left),
-    right: Math.min(x + w - INSET_PX, SAFE.right),
-    top: Math.max(y + INSET_PX, SAFE.top),
-    bottom: Math.min(y + h - INSET_PX, SAFE.bottom),
-  };
-  area.marksBottom = area.bottom;
-
-  if (credit) {
-    ctx.font = `600 ${CREDIT_FONT_PX}px ${FONT}`;
-    const lines = wrapText(ctx, credit, area.right - area.left, 2);
-    const creditHeight = lines.length * CREDIT_LINE_PX;
-    ctx.save();
-    softShadow(ctx);
-    ctx.fillStyle = "#fff";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    const cx = (area.left + area.right) / 2;
-    lines.forEach((text, i) => {
-      ctx.fillText(text, cx, area.bottom - creditHeight + CREDIT_LINE_PX * (i + 0.5));
-    });
-    ctx.restore();
-    area.marksBottom = area.bottom - creditHeight - 8;
-  }
+  ctx.drawImage(photo, box.x, box.y, box.w, box.h);
+  if (credit) drawCredit(ctx, credit, area);
   return { canvas, area };
 }
 
@@ -276,10 +294,12 @@ function decodeAudio(arrayBuffer) {
 }
 
 // A) El tramo decodificado, en estéreo, con fundido al empezar y al terminar.
-async function audioSegment(blob, startSec) {
+// `lengthSec`: 17 s en las fotos; lo que dura el video en un momento con
+// video (punto 137).
+async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC) {
   const { ctx, decoded } = await decodeAudio(await blob.arrayBuffer());
   const rate = decoded.sampleRate;
-  const length = Math.round(SEGMENT_SEC * rate);
+  const length = Math.round(lengthSec * rate);
   const from = Math.round(startSec * rate);
   const out = ctx.createBuffer(2, length, rate);
   const fade = Math.round(FADE_SEC * rate);
@@ -424,6 +444,255 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
     })
     .finally(() => {
       if (input) input.dispose();
+    });
+
+  return {
+    promise,
+    cancel: () => {
+      canceled = true;
+      if (output && output.state !== "finalized" && output.state !== "canceled") {
+        output.cancel().catch(() => {});
+      }
+    },
+  };
+}
+
+/*
+  Punto 137 (fase 2): descargar un Momento de VIDEO, armado en el teléfono
+  igual que el de foto: 720×1280, fondo difuminado del mismo video (sin
+  franjas negras: cada cuadro se dibuja agrandado y difuminado detrás,
+  en el canvas), el video encima (vertical: llena todo; si no, entero y
+  centrado), su texto (`texts`, el mismo dato que dibuja el visor), la
+  marca de Pridethink que cambia de esquina y, con música, el crédito ♪.
+
+  Audio:
+  - Con música y AAC: el tramo de la música (lo que dura el video, desde
+    startSec, con los fundidos del visor). Si el video tenía sonido
+    original, se mezcla con la música. Si el teléfono no puede leer ese
+    sonido, sale solo la música y `musicOnly` = true (la hoja avisa).
+  - Con música y sin AAC (algunos iPhone): se copian los cuadros del MP3
+    (como en las fotos); no se puede mezclar: solo la música, musicOnly.
+  - Sin música: el sonido original copiado tal cual (sin recodificar), o
+    sin audio si el video no tenía (o se le quitó, originalMuted).
+
+  Uso:
+    const job = exportMomentVideoClip({ videoURL, texts, audioUrl, startSec,
+                                        credit, onProgress });
+    const { blob, audioMode, musicOnly } = await job.promise;
+  audioMode: "aac" | "mp3" | "original" | "none". Mismos errores que
+  exportMomentVideo.
+*/
+
+// El sonido original del video sumado al tramo de música (los dos
+// decodificados al mismo ritmo, SAMPLE_RATE). null si no se pudo leer.
+async function mixOriginalSound(musicBuffer, videoBlob) {
+  let original;
+  try {
+    ({ decoded: original } = await decodeAudio(await videoBlob.arrayBuffer()));
+  } catch {
+    return null;
+  }
+  if (!original || original.sampleRate !== musicBuffer.sampleRate || original.length === 0) return null;
+  for (let ch = 0; ch < musicBuffer.numberOfChannels; ch++) {
+    const dst = musicBuffer.getChannelData(ch);
+    const src = original.getChannelData(Math.min(ch, original.numberOfChannels - 1));
+    const n = Math.min(dst.length, src.length);
+    for (let i = 0; i < n; i++) {
+      const v = dst[i] + src[i];
+      dst[i] = v > 1 ? 1 : v < -1 ? -1 : v;
+    }
+  }
+  return musicBuffer;
+}
+
+export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0, credit, onProgress }) {
+  let canceled = false;
+  let output = null;
+  const inputs = [];
+  const report = (p) => {
+    if (onProgress && !canceled) onProgress(Math.min(1, Math.max(0, p)));
+  };
+  const check = () => {
+    if (canceled) throw exportError("canceled");
+  };
+
+  const run = async () => {
+    if (typeof window.VideoEncoder !== "function" || typeof window.VideoDecoder !== "function") {
+      throw exportError("unsupported");
+    }
+    const mb = await import("mediabunny");
+    check();
+
+    const videoQuality = new mb.Quality({ bitrate: VIDEO_BITRATE });
+    const canVideo = await mb.canEncodeVideo("avc", {
+      width: WIDTH,
+      height: HEIGHT,
+      quality: videoQuality,
+      frameRate: FPS,
+    });
+    if (!canVideo) throw exportError("unsupported");
+    const audioQuality = new mb.Quality({ bitrate: AUDIO_BITRATE });
+    const canAac = await mb
+      .canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality: audioQuality })
+      .catch(() => false);
+    check();
+
+    const hasTexts = Array.isArray(texts) && texts.length > 0;
+    const [videoBlob, musicBlob, logo] = await Promise.all([
+      fetchBlob(videoURL),
+      audioUrl ? fetchBlob(audioUrl) : Promise.resolve(null),
+      loadLogo(),
+      hasTexts ? waitForMomentTextFont() : Promise.resolve(),
+    ]);
+    check();
+    report(0.05);
+
+    const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(videoBlob) });
+    inputs.push(input);
+    const videoTrack = await input.getPrimaryVideoTrack();
+    if (!videoTrack) throw exportError("failed");
+    if (!(await videoTrack.canDecode())) throw exportError("unsupported");
+    const originalTrack = await input.getPrimaryAudioTrack();
+    const srcW = videoTrack.displayWidth;
+    const srcH = videoTrack.displayHeight;
+    if (!(srcW > 0 && srcH > 0)) throw exportError("failed");
+    const firstTs = await videoTrack.getFirstTimestamp();
+    const duration = Math.max(0.5, (await videoTrack.computeDuration()) - firstTs);
+    check();
+
+    // Lo que no cambia entre cuadros: el texto y el crédito, en una capa
+    // transparente que se pega encima de cada cuadro.
+    const { box, area } = layoutFor(srcW, srcH);
+    const overlay = document.createElement("canvas");
+    overlay.width = WIDTH;
+    overlay.height = HEIGHT;
+    const octx = overlay.getContext("2d");
+    if (hasTexts) drawMomentTexts(octx, texts, box);
+    if (credit) drawCredit(octx, credit, area);
+    const mark = drawWatermark(logo);
+
+    output = new mb.Output({
+      format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
+      target: new mb.BufferTarget(),
+    });
+    const canvas = document.createElement("canvas");
+    canvas.width = WIDTH;
+    canvas.height = HEIGHT;
+    const ctx = canvas.getContext("2d");
+    const videoSource = new mb.CanvasSource(canvas, { codec: "avc", quality: videoQuality });
+    // Sin frameRate: cada cuadro conserva el tiempo que tenía en el video.
+    output.addVideoTrack(videoSource);
+
+    let audioMode = "none";
+    let musicOnly = false;
+    let addAudio = async () => {};
+    if (musicBlob && canAac) {
+      // A) Música (y sonido original mezclado, si se puede) en AAC.
+      const segment = await audioSegment(musicBlob, startSec, duration);
+      check();
+      let final = segment;
+      if (originalTrack) {
+        const mixed = await mixOriginalSound(segment, videoBlob);
+        if (mixed) final = mixed;
+        else musicOnly = true;
+      }
+      check();
+      audioMode = "aac";
+      const source = new mb.AudioBufferSource({ codec: "aac", quality: audioQuality });
+      output.addAudioTrack(source);
+      addAudio = async () => {
+        await source.add(final);
+      };
+    } else if (musicBlob) {
+      // B) Sin AAC: los cuadros del MP3 copiados (sin mezcla posible).
+      if (!output.format.getSupportedAudioCodecs().includes("mp3")) throw exportError("unsupported");
+      const musicInput = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(musicBlob) });
+      inputs.push(musicInput);
+      const track = await musicInput.getPrimaryAudioTrack();
+      if (!track || (await track.getCodec()) !== "mp3") throw exportError("unsupported");
+      const decoderConfig = await track.getDecoderConfig();
+      const sink = new mb.EncodedPacketSink(track);
+      const first = await sink.getPacket(startSec);
+      if (!first) throw exportError("failed");
+      audioMode = "mp3";
+      musicOnly = !!originalTrack;
+      const source = new mb.EncodedAudioPacketSource("mp3");
+      output.addAudioTrack(source);
+      addAudio = async () => {
+        const zero = first.timestamp;
+        let firstAdded = true;
+        for await (const packet of sink.packets(first)) {
+          check();
+          const ts = packet.timestamp - zero;
+          if (ts >= duration) break;
+          await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
+          firstAdded = false;
+        }
+      };
+    } else if (originalTrack) {
+      // Sin música: el sonido original, copiado tal cual.
+      const codec = await originalTrack.getCodec();
+      if (!codec || !output.format.getSupportedAudioCodecs().includes(codec)) throw exportError("unsupported");
+      const decoderConfig = await originalTrack.getDecoderConfig();
+      const sink = new mb.EncodedPacketSink(originalTrack);
+      audioMode = "original";
+      const source = new mb.EncodedAudioPacketSource(codec);
+      output.addAudioTrack(source);
+      addAudio = async () => {
+        let firstAdded = true;
+        for await (const packet of sink.packets()) {
+          check();
+          const ts = packet.timestamp - firstTs;
+          if (ts < 0) continue;
+          if (ts >= duration) break;
+          await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
+          firstAdded = false;
+        }
+      };
+    }
+
+    await output.start();
+    check();
+    report(0.1);
+
+    const frames = new mb.CanvasSink(videoTrack, { poolSize: 2 });
+    const blur = makeBlurCanvases();
+    const addVideo = async () => {
+      for await (const frame of frames.canvases()) {
+        check();
+        const t = frame.timestamp - firstTs;
+        if (t >= duration) break;
+        drawBlurredBackground(ctx, frame.canvas, srcW, srcH, blur);
+        ctx.imageSmoothingQuality = "high";
+        ctx.drawImage(frame.canvas, box.x, box.y, box.w, box.h);
+        ctx.drawImage(overlay, 0, 0);
+        const [x, y] = watermarkPosition(Math.max(0, t), mark, area);
+        ctx.globalAlpha = 0.85;
+        ctx.drawImage(mark, x, y);
+        ctx.globalAlpha = 1;
+        await videoSource.add(Math.max(0, t), frame.duration > 0 ? frame.duration : 1 / FPS);
+        report(0.1 + 0.85 * Math.min(1, t / duration));
+      }
+    };
+    await Promise.all([addAudio(), addVideo()]);
+    check();
+    await output.finalize();
+    const buffer = output.target.buffer;
+    if (!buffer) throw exportError("failed");
+    report(1);
+    return { blob: new Blob([buffer], { type: "video/mp4" }), audioMode, musicOnly };
+  };
+
+  const promise = run()
+    .catch((err) => {
+      if (canceled) throw exportError("canceled");
+      if (err && err.code) throw err;
+      // eslint-disable-next-line no-console
+      console.warn("exportMomentVideoClip:", err);
+      throw exportError("failed");
+    })
+    .finally(() => {
+      inputs.forEach((input) => input.dispose());
     });
 
   return {

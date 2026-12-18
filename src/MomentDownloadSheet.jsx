@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useLanguage } from "./LanguageContext";
-import { exportMomentVideo } from "./momentVideoExport";
+import { exportMomentVideo, exportMomentVideoClip } from "./momentVideoExport";
 
 /*
   MomentDownloadSheet — punto 131
@@ -19,6 +19,13 @@ import { exportMomentVideo } from "./momentVideoExport";
 
   Props: imageURL, audioUrl, startSec, credit (la línea del crédito ya
   traducida), onClose.
+
+  Momento de VIDEO (punto 137, fase 2): con `videoURL` (y `texts`) arma el
+  video con exportMomentVideoClip; `audioUrl` y `credit` solo si tiene
+  música. `gate` (momentVideoDownload.js): "allowed" arma el video;
+  "reviewing" y "unavailable" solo muestran el aviso (sin armar nada).
+  Si el teléfono no pudo mezclar el sonido original con la música, avisa
+  que salió solo con la música.
 */
 
 const FILE_NAME = "pridethink-momento.mp4";
@@ -79,9 +86,19 @@ function canShareFile(file) {
   }
 }
 
-export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, credit, onClose }) {
+export default function MomentDownloadSheet({
+  imageURL,
+  videoURL,
+  texts,
+  audioUrl,
+  startSec,
+  credit,
+  gate = "allowed",
+  onClose,
+}) {
   const { t } = useLanguage();
-  // { status: "working", progress } | { status: "ready", file, url } | { status: "error", code }
+  const blocked = gate !== "allowed";
+  // { status: "working", progress } | { status: "ready", file, url, musicOnly } | { status: "error", code }
   const [state, setState] = useState({ status: "working", progress: 0 });
   const [attempt, setAttempt] = useState(0);
   const [shareError, setShareError] = useState(false);
@@ -89,25 +106,23 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
   const urlRef = useRef(null);
 
   useEffect(() => {
+    if (blocked) return undefined;
     setState({ status: "working", progress: 0 });
     setShareError(false);
     let active = true;
-    const job = exportMomentVideo({
-      imageURL,
-      audioUrl,
-      startSec,
-      credit,
-      onProgress: (progress) => {
-        if (active) setState({ status: "working", progress });
-      },
-    });
+    const onProgress = (progress) => {
+      if (active) setState({ status: "working", progress });
+    };
+    const job = videoURL
+      ? exportMomentVideoClip({ videoURL, texts, audioUrl, startSec, credit, onProgress })
+      : exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProgress });
     job.promise.then(
-      ({ blob }) => {
+      ({ blob, musicOnly }) => {
         if (!active) return;
         const file = new File([blob], FILE_NAME, { type: "video/mp4" });
         const url = URL.createObjectURL(blob);
         urlRef.current = url;
-        setState({ status: "ready", file, url });
+        setState({ status: "ready", file, url, musicOnly: !!musicOnly });
       },
       (err) => {
         if (active && err.code !== "canceled") setState({ status: "error", code: err.code });
@@ -121,7 +136,9 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
         urlRef.current = null;
       }
     };
-  }, [imageURL, audioUrl, startSec, credit, attempt]);
+    // `texts` no va: es el mismo dato del momento mientras la hoja está abierta.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [blocked, imageURL, videoURL, audioUrl, startSec, credit, attempt]);
 
   const share = () => {
     if (state.status !== "ready") return;
@@ -144,7 +161,13 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
 
   return (
     <div style={styles.sheet} role="dialog" aria-label={t("moments.download")}>
-      {state.status === "working" && (
+      {blocked && (
+        // Punto 137: la descarga de este video todavía no se puede.
+        <p style={styles.text} role="status">
+          {gate === "reviewing" ? t("moments.downloadReviewing") : t("moments.downloadUnavailable")}
+        </p>
+      )}
+      {!blocked && state.status === "working" && (
         <>
           <p style={styles.text} role="status">
             {t("moments.downloadPreparing", { n: Math.round(state.progress * 100) })}
@@ -154,8 +177,11 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
           </div>
         </>
       )}
-      {state.status === "ready" && <p style={styles.text}>{t("moments.downloadReady")}</p>}
-      {errorText && <p style={styles.error}>{errorText}</p>}
+      {!blocked && state.status === "ready" && <p style={styles.text}>{t("moments.downloadReady")}</p>}
+      {!blocked && state.status === "ready" && state.musicOnly && (
+        <p style={styles.error}>{t("moments.downloadMusicOnly")}</p>
+      )}
+      {!blocked && errorText && <p style={styles.error}>{errorText}</p>}
       {shareError && <p style={styles.error}>{t("moments.downloadShareError")}</p>}
       <div style={styles.row}>
         {canShare && (
@@ -180,7 +206,7 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
             {t("moments.downloadFile")}
           </a>
         )}
-        {state.status === "error" && state.code !== "unsupported" && (
+        {!blocked && state.status === "error" && state.code !== "unsupported" && (
           <button
             type="button"
             style={styles.primary(hover === "retry")}
@@ -198,7 +224,7 @@ export default function MomentDownloadSheet({ imageURL, audioUrl, startSec, cred
           onMouseEnter={() => setHover("close")}
           onMouseLeave={() => setHover(null)}
         >
-          {state.status === "working" ? t("moments.downloadCancel") : t("moments.downloadClose")}
+          {!blocked && state.status === "working" ? t("moments.downloadCancel") : t("moments.downloadClose")}
         </button>
       </div>
     </div>

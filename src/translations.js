@@ -770,6 +770,10 @@ export const translations = {
     "moments.downloadCancel": "Cancelar",
     "moments.downloadClose": "Cerrar",
     "moments.downloadRetry": "Reintentar",
+    // Descargar un momento con video (punto 137)
+    "moments.downloadReviewing": "Estamos revisando tu video. Podrás descargarlo en unos minutos.",
+    "moments.downloadUnavailable": "La descarga de este video no está disponible. Intenta más tarde.",
+    "moments.downloadMusicOnly": "Tu teléfono no pudo mezclar el sonido del video con la música: el video se descargó solo con la música.",
     "moments.downloadUnsupported": "Este teléfono o navegador no puede crear el video.",
     "moments.downloadNetwork": "No se pudo descargar la foto o la música. Revisa tu conexión.",
     "moments.downloadFailed": "No se pudo crear el video. Inténtalo de nuevo.",
@@ -1730,6 +1734,10 @@ export const translations = {
     "moments.downloadCancel": "Cancel",
     "moments.downloadClose": "Close",
     "moments.downloadRetry": "Try again",
+    // Download a video moment (point 137)
+    "moments.downloadReviewing": "We're reviewing your video. You'll be able to download it in a few minutes.",
+    "moments.downloadUnavailable": "Downloading this video isn't available. Try again later.",
+    "moments.downloadMusicOnly": "Your phone couldn't mix the video's sound with the music, so the video was downloaded with the music only.",
     "moments.downloadUnsupported": "This phone or browser can't create the video.",
     "moments.downloadNetwork": "Couldn't download the photo or the music. Check your connection.",
     "moments.downloadFailed": "Couldn't create the video. Please try again.",

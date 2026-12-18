@@ -178,12 +178,21 @@ function clamp(v, min, max) {
 }
 
 function drawTexts(ctx, items, width) {
+  drawMomentTexts(ctx, items, { x: 0, y: 0, w: width, h: ctx.canvas.height });
+}
+
+// Dibuja los textos en el canvas dentro del recuadro `box` ({ x, y, w, h },
+// donde está la foto o el video), con las mismas medidas que el editor y
+// el visor. Punto 137: la usa también momentVideoExport.js para el texto
+// encima de un momento con video al descargarlo.
+export function drawMomentTexts(ctx, items, box) {
+  ctx.save();
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   items.forEach((item) => {
-    const fontPx = item.size * width;
-    const x = item.x * width;
-    const y = item.y * ctx.canvas.height;
+    const fontPx = item.size * box.w;
+    const x = box.x + item.x * box.w;
+    const y = box.y + item.y * box.h;
     ctx.font = `${TEXT_WEIGHT} ${fontPx}px ${TEXT_FONT_FAMILY}`;
     ctx.fillStyle = item.color;
     ctx.shadowColor = colorEntry(item.color).outline;
@@ -193,6 +202,16 @@ function drawTexts(ctx, items, width) {
     ctx.fillText(item.text, x, y);
   });
   ctx.shadowBlur = 0;
+  ctx.restore();
+}
+
+// Espera a que esté cargada la fuente de los textos (como mucho
+// FONT_WAIT_MS), para no dibujarlos con la de reserva.
+export function waitForMomentTextFont() {
+  return Promise.race([
+    document.fonts.load(`${TEXT_WEIGHT} 40px Sora`).catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, FONT_WAIT_MS)),
+  ]);
 }
 
 export default function MomentTextEditor({
