@@ -280,6 +280,39 @@ export function resolveTrim(duration, start, end) {
   return { start: s, end: e, length: e - s, trimmed };
 }
 
+// Punto 133: el mismo video SIN su pista de audio (para un momento al que
+// se le quitó el sonido original). El video se copia tal cual, sin
+// recodificar, así que tarda menos de un segundo. Lo usa videoJob.js antes
+// de subir. Falla con "failed" si no se pudo.
+export async function removeAudio(blob) {
+  const mb = await import("mediabunny");
+  const input = new mb.Input({ formats: mb.ALL_FORMATS, source: new mb.BlobSource(blob) });
+  try {
+    const output = new mb.Output({
+      format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
+      target: new mb.BufferTarget(),
+    });
+    const conversion = await mb.Conversion.init({
+      input,
+      output,
+      showWarnings: false,
+      audio: { discard: true },
+    });
+    if (!conversion.isValid) throw videoError("failed");
+    await conversion.execute();
+    const buffer = output.target.buffer;
+    if (!buffer) throw videoError("failed");
+    return new Blob([buffer], { type: "video/mp4" });
+  } catch (err) {
+    if (err && err.code) throw err;
+    // eslint-disable-next-line no-console
+    console.warn("removeAudio:", err);
+    throw videoError("failed");
+  } finally {
+    input.dispose();
+  }
+}
+
 export function compressVideo(file, onProgress, options = {}) {
   const maxSeconds = options.maxSeconds || MAX_VIDEO_SECONDS;
   let conversion = null;

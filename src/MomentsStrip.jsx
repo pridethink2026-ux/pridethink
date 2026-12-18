@@ -50,14 +50,17 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
   abre el editor de recorte (VideoTrimmer.jsx, máximo 77 s) y con "Listo"
   se prepara y se publica SOLO (videoJob.js, destino VIDEO_DEST_MOMENT,
   publishWhenReady), aunque la persona se vaya a otra sección. El avance
-  se ve debajo de la tira (MomentVideoStatus.jsx). Sin música (decisión
-  del punto 102). Mientras hay un video en curso no se puede elegir otro
-  (sí publicar fotos).
+  se ve debajo de la tira (MomentVideoStatus.jsx). Mientras hay un video
+  en curso no se puede elegir otro (sí publicar fotos).
   Texto encima del video (parte 6): después del recorte, el video se
   empieza a preparar y a la vez se abre MomentTextEditor sobre un cuadro
-  del video (burnIn false). "Publicar" lo deja marcado para publicarse
-  solo (publishVideoWhenReady) con el texto como dato (`texts`), que
-  dibuja MomentViewer encima del video. "Cancelar" descarta el video.
+  del video (burnIn false), con el texto como dato (`texts`), que dibuja
+  MomentViewer encima del video. "Cancelar" descarta el video.
+  Música del video (punto 133): después del texto, MomentMusicStep en modo
+  video (tramo = duración del video, sonido original sí/no, volumen y la
+  casilla "lo grabé yo o tengo permiso"). Su "Publicar" lo deja marcado
+  para publicarse solo (publishVideoWhenReady). "Cancelar" descarta el
+  video.
 */
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
@@ -174,15 +177,20 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const [viewer, setViewer] = useState(null); // { authorUids, startIndex }
   const [addHover, setAddHover] = useState(false);
   const [trimVideo, setTrimVideo] = useState(null); // video elegido, en el editor de recorte
-  // Parte 6: { frame, momentId } mientras se escribe el texto encima del video.
+  // Parte 6: { frame, momentId, segmentSec } mientras se escribe el texto
+  // encima del video.
   const [videoText, setVideoText] = useState(null);
+  // Punto 133: { frame, momentId, segmentSec, caption, texts } en el paso de
+  // música del video (que es el que publica).
+  const [videoMusic, setVideoMusic] = useState(null);
   const videoJob = useVideoJob(VIDEO_DEST_MOMENT);
   const videoBusy = videoJob.status !== "idle";
 
-  // Si la tira se desmonta con el paso de texto abierto, nadie va a tocar
-  // "Publicar": el video que se estaba preparando se descarta.
+  // Si la tira se desmonta con el paso de texto o de música del video
+  // abierto, nadie va a tocar "Publicar": el video que se estaba preparando
+  // se descarta.
   const videoTextOpenRef = useRef(false);
-  videoTextOpenRef.current = !!videoText;
+  videoTextOpenRef.current = !!videoText || !!videoMusic;
   useEffect(
     () => () => {
       if (videoTextOpenRef.current) clearVideoJob(VIDEO_DEST_MOMENT);
@@ -315,21 +323,47 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     momentVideoUid = currentUid;
     const momentId = doc(collection(db, "moments")).id;
     startVideoJob(VIDEO_DEST_MOMENT, file, { start, end, maxSeconds: MAX_MOMENT_VIDEO_SECONDS, look });
-    // Sin cuadro de fondo (no se pudo sacar): se publica sin texto.
-    if (frame) setVideoText({ frame, momentId });
-    else publishVideoWhenReady(VIDEO_DEST_MOMENT, { uid: currentUid, momentId, caption: "", texts: [] });
+    // Punto 133: el tramo de la música dura lo que el video, en segundos
+    // enteros hacia arriba (así nunca pasa del largo de la canción).
+    const segmentSec = Math.max(1, Math.ceil(end - start));
+    // Sin cuadro de fondo (no se pudo sacar): sin texto, directo a la música.
+    if (frame) setVideoText({ frame, momentId, segmentSec });
+    else setVideoMusic({ frame: null, momentId, segmentSec, caption: "", texts: [] });
   };
 
+  // Después del texto, el paso de música del video (punto 133).
   const handleVideoTextDone = (_blob, caption, texts) => {
     const step = videoText;
     setVideoText(null);
     if (!step) return;
-    publishVideoWhenReady(VIDEO_DEST_MOMENT, { uid: currentUid, momentId: step.momentId, caption, texts });
+    setVideoMusic({ ...step, caption, texts });
   };
 
   // Cancelar el texto descarta también el video que se estaba preparando.
   const handleVideoTextCancel = () => {
     setVideoText(null);
+    clearVideoJob(VIDEO_DEST_MOMENT);
+  };
+
+  // "Publicar" del paso de música: se publica solo apenas el video esté
+  // listo, con la música, el sonido original y la casilla de permiso.
+  const handleVideoMusicPublish = (music, { originalMuted, rightsConfirmed }) => {
+    const step = videoMusic;
+    setVideoMusic(null);
+    if (!step) return;
+    publishVideoWhenReady(VIDEO_DEST_MOMENT, {
+      uid: currentUid,
+      momentId: step.momentId,
+      caption: step.caption,
+      texts: step.texts,
+      music,
+      originalMuted,
+      rightsConfirmed,
+    });
+  };
+
+  const handleVideoMusicCancel = () => {
+    setVideoMusic(null);
     clearVideoJob(VIDEO_DEST_MOMENT);
   };
 
@@ -428,7 +462,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           blob={videoText.frame}
           isPrivate={!!myProfile?.isPrivate}
           burnIn={false}
-          confirmLabel={t("momentText.publish")}
+          confirmLabel={t("momentText.next")}
           onConfirm={handleVideoTextDone}
           onCancel={handleVideoTextCancel}
           onError={() => handleVideoTextDone(null, "", [])}
@@ -470,6 +504,18 @@ export default function MomentsStrip({ currentUid, myProfile }) {
             publishing={publishing}
             onPublish={handlePublish}
             onCancel={() => setMusicStep(null)}
+          />
+        </Suspense>
+      )}
+
+      {videoMusic && (
+        // Punto 133: música del video, sonido original y casilla de permiso.
+        <Suspense fallback={<div style={styles.stepLoading}>{t("moments.loading")}</div>}>
+          <MomentMusicStep
+            blob={videoMusic.frame}
+            video={{ segmentSec: videoMusic.segmentSec }}
+            onPublish={handleVideoMusicPublish}
+            onCancel={handleVideoMusicCancel}
           />
         </Suspense>
       )}

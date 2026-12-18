@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 import { doc, serverTimestamp, setDoc } from "firebase/firestore";
 import { db } from "./firebase";
 import { notify } from "./utils";
-import { compressVideo } from "./videoCompress";
+import { compressVideo, removeAudio } from "./videoCompress";
 // Subir y borrar los archivos del video: SIEMPRE por videoStorage.js (ahí
 // está todo lo que depende de dónde se guardan los videos).
 import { videoPaths, momentVideoPaths, uploadVideoFiles, deleteVideoFiles } from "./videoStorage";
@@ -76,6 +76,8 @@ export const VIDEO_DEST_MOMENT = "moment";
 // Cada destino dice:
 // - id(payload): el id del documento (y de la carpeta del video);
 // - paths(payload): dónde van los archivos (videoStorage.js);
+// - prepare(payload, res) (opcional, punto 133): ajusta el video ya
+//   comprimido antes de subirlo; devuelve el `res` a usar.
 // - create(payload, res, paths): crea el documento en "pending". Lo que
 //   pase después de crearlo (afterCreate: avisos) no debe hacer fallar la
 //   publicación.
@@ -138,15 +140,26 @@ const PUBLISHERS = {
   },
   /*
     Momentos (punto 102, parte 4). payload: { uid, momentId, caption,
-    texts } (texts: el texto encima del video, parte 6; ver
-    MomentTextEditor.jsx). Crea moments/{momentId} en "pending" junto con
-    el índice del autor (moments.js, createVideoMoment). Sin avisos después.
+    texts, music?, originalMuted?, rightsConfirmed? } (texts: el texto
+    encima del video, parte 6; ver MomentTextEditor.jsx; music,
+    originalMuted y rightsConfirmed: punto 133). Crea moments/{momentId} en
+    "pending" junto con el índice del autor (moments.js, createVideoMoment).
+    Sin avisos después.
+    prepare (punto 133): con originalMuted, antes de subir se le quita la
+    pista de audio al video ya comprimido (removeAudio, sin recodificar:
+    tarda menos de un segundo). Así el archivo publicado no tiene el sonido.
   */
   [VIDEO_DEST_MOMENT]: {
     id: (payload) => payload.momentId,
     paths: (payload) => momentVideoPaths(payload.uid, payload.momentId),
+    prepare: async (payload, res) =>
+      payload.originalMuted ? { ...res, blob: await removeAudio(res.blob) } : res,
     create: (payload, res, paths) =>
-      createVideoMoment(payload.uid, payload.momentId, payload.caption, payload.texts, res, paths),
+      createVideoMoment(payload.uid, payload.momentId, payload.caption, payload.texts, res, paths, {
+        music: payload.music || null,
+        originalMuted: !!payload.originalMuted,
+        rightsConfirmed: !!payload.rightsConfirmed,
+      }),
     // Con 30 momentos activos no se puede: lo dice el aviso del error.
     errorReason: (err) => (err instanceof MomentLimitError ? "limit" : null),
   },
@@ -304,8 +317,8 @@ function createJob(dest) {
     if (!publishPayload || !result || !publisher) return;
     publishRun += 1;
     const run = publishRun;
-    const res = result;
     const payload = publishPayload;
+    let res = result;
     const id = publisher.id(payload);
     const paths = publisher.paths(payload);
     const stillCurrent = () => run === publishRun && state.status === "uploading";
@@ -314,6 +327,10 @@ function createJob(dest) {
     syncWakeLock();
 
     try {
+      if (publisher.prepare) {
+        res = await publisher.prepare(payload, res);
+        if (run !== publishRun) return;
+      }
       let lastPercent = -1;
       const upload = uploadVideoFiles({
         paths,

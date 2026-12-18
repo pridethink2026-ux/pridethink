@@ -525,6 +525,9 @@ export default function MomentViewer({
   // sonar (o ni siquiera arrancar) sin un toque.
   const [videoMuted, setVideoMuted] = useState(() => isSoundMuted());
   const [videoNeedsTap, setVideoNeedsTap] = useState(null); // null | "sound" | "play"
+  // Punto 133: el video está sonando de verdad ("playing", no esperando ni
+  // en pausa). La música de un momento con video sigue esto.
+  const [videoPlaying, setVideoPlaying] = useState(false);
 
   const elapsedRef = useRef(0);
   const holdTimerRef = useRef(null);
@@ -589,6 +592,9 @@ export default function MomentViewer({
   const videoNotReady = !!current?.video && current.video.status !== "approved";
   const videoUrls = current?.video && !videoNotReady ? videoPlaybackUrls(current.video) : null;
   const isVideoMoment = !!videoUrls;
+  // Punto 133: video al que se le quitó el sonido original (el archivo ya
+  // no tiene audio; se reproduce siempre en silencio).
+  const originalMuted = isVideoMoment && current.originalMuted === true;
   // Sin hueco al pasar de foto: mientras la foto nueva no está lista (o
   // mientras se leen los momentos de la persona siguiente), la anterior
   // sigue a la vista debajo. No con video ni con el aviso de "ya no está".
@@ -657,8 +663,12 @@ export default function MomentViewer({
     else {
       elapsedRef.current = 0;
       setProgress(0);
-      // Momento con video (punto 102): vuelve al principio.
-      if (videoRef.current && videoRef.current.getAttribute("src")) videoRef.current.currentTime = 0;
+      // Momento con video (punto 102): vuelve al principio, y su música
+      // también (punto 133).
+      if (videoRef.current && videoRef.current.getAttribute("src")) {
+        videoRef.current.currentTime = 0;
+        music.restart();
+      }
     }
   };
 
@@ -668,7 +678,11 @@ export default function MomentViewer({
   actionsRef.current = { next, prev, onClose, dialogOpen };
 
   const nextMoment = moments ? moments[momentPos + 1] : null;
-  const musicRunning = !!current && imgLoaded && !paused && !dialogOpen;
+  // En un momento con video (punto 133) la música suena solo mientras el
+  // video suena de verdad, y su tramo dura lo que el video.
+  const musicRunning = isVideoMoment
+    ? videoPlaying && !paused && !dialogOpen
+    : !!current && imgLoaded && !paused && !dialogOpen;
   const music = useMomentMusic({
     momentId: currentId,
     music: current?.music,
@@ -676,6 +690,7 @@ export default function MomentViewer({
     running: musicRunning,
     elapsedRef,
     muted: musicMuted,
+    segmentSec: isVideoMoment && current.video.duration > 0 ? current.video.duration : undefined,
   });
   // El crédito lo arma la app desde la ficha (el momento guarda solo el id):
   // nadie lo puede quitar ni cambiar.
@@ -969,7 +984,8 @@ export default function MomentViewer({
     if (!video || !video.getAttribute("src")) return;
     // Si ya se sabe que no deja sonar sin un toque, sigue en silencio (en
     // iPhone, quitarle el silencio a un video que corre sin permiso lo pausa).
-    video.muted = videoMuted || videoNeedsTapRef.current === "sound";
+    // Sin sonido original (punto 133), siempre en silencio.
+    video.muted = videoMuted || videoNeedsTapRef.current === "sound" || originalMuted;
     const attempt = video.play();
     if (!attempt || !attempt.catch) return;
     attempt.catch((err) => {
@@ -984,7 +1000,7 @@ export default function MomentViewer({
         setVideoNeedsTap("play");
       }
     });
-  }, [videoMuted]);
+  }, [videoMuted, originalMuted]);
 
   // Corre con todo lo que corre el tiempo de una foto: sin pausa, sin
   // diálogos abiertos y con la app a la vista.
@@ -1015,11 +1031,21 @@ export default function MomentViewer({
     const tick = () => {
       const duration = isFinite(video.duration) && video.duration > 0 ? video.duration : fallbackDuration;
       if (duration > 0) setProgress(Math.min(1, (video.currentTime || 0) / duration));
+      // El tiempo del video mueve los fundidos de la música (punto 133).
+      elapsedRef.current = (video.currentTime || 0) * 1000;
       frame = requestAnimationFrame(tick);
     };
     frame = requestAnimationFrame(tick);
+    setVideoPlaying(false);
     const onLoaded = () => setLoadedId(currentId);
-    const onEnded = () => actionsRef.current.next();
+    // Punto 133: la música sigue al video (suena con "playing"; se pausa
+    // si el video espera, se pausa o termina).
+    const onPlaying = () => setVideoPlaying(true);
+    const onStopped = () => setVideoPlaying(false);
+    const onEnded = () => {
+      setVideoPlaying(false);
+      actionsRef.current.next();
+    };
     // No se pudo cargar (igual que una foto que falla): el siguiente.
     const onError = () => {
       if (!video.getAttribute("src")) return; // fue el vaciado al cambiar de momento
@@ -1028,12 +1054,19 @@ export default function MomentViewer({
     };
     video.addEventListener("loadeddata", onLoaded);
     video.addEventListener("playing", onLoaded);
+    video.addEventListener("playing", onPlaying);
+    video.addEventListener("waiting", onStopped);
+    video.addEventListener("pause", onStopped);
     video.addEventListener("ended", onEnded);
     video.addEventListener("error", onError);
     return () => {
       cancelAnimationFrame(frame);
+      setVideoPlaying(false);
       video.removeEventListener("loadeddata", onLoaded);
       video.removeEventListener("playing", onLoaded);
+      video.removeEventListener("playing", onPlaying);
+      video.removeEventListener("waiting", onStopped);
+      video.removeEventListener("pause", onStopped);
       video.removeEventListener("ended", onEnded);
       video.removeEventListener("error", onError);
     };
@@ -1046,6 +1079,21 @@ export default function MomentViewer({
   const toggleVideoSound = () => {
     const video = videoRef.current;
     const nextMuted = videoNeedsTap === "sound" ? false : !videoMuted;
+    setVideoMuted(nextMuted);
+    setVideoNeedsTap(null);
+    if (!video) return;
+    video.muted = nextMuted;
+    if (videoShouldPlay) video.play().catch(() => {});
+  };
+
+  // 🔇/🔊 de la música. En un momento con video y música (punto 133)
+  // también silencia o activa el sonido original del video (si lo tiene):
+  // un solo botón para los dos.
+  const toggleMusicSound = () => {
+    const nextMuted = !musicMuted;
+    setMusicMuted(nextMuted);
+    if (!isVideoMoment || originalMuted) return;
+    const video = videoRef.current;
     setVideoMuted(nextMuted);
     setVideoNeedsTap(null);
     if (!video) return;
@@ -1263,7 +1311,7 @@ export default function MomentViewer({
             <button
               type="button"
               style={styles.iconBtn(muteHover)}
-              onClick={() => setMusicMuted(!musicMuted)}
+              onClick={toggleMusicSound}
               onMouseEnter={() => setMuteHover(true)}
               onMouseLeave={() => setMuteHover(false)}
               aria-pressed={musicMuted}
@@ -1273,9 +1321,10 @@ export default function MomentViewer({
               {musicMuted ? "🔇" : "🔊"}
             </button>
           )}
-          {current && isVideoMoment && (
+          {current && isVideoMoment && !music.track && (
             // Sonido del video (punto 102). Si el navegador obligó a
-            // silenciarlo, se ve 🔇 y tocarlo lo activa.
+            // silenciarlo, se ve 🔇 y tocarlo lo activa. Con música (punto
+            // 133) el botón de la música maneja los dos sonidos.
             <button
               type="button"
               style={styles.iconBtn(muteHover)}

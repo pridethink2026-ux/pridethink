@@ -1451,8 +1451,9 @@ service cloud.firestore {
     // propia carpeta (momentVideos/{autor}/{momentId}/), sin links
     // (imageURL vacío; la Cloud Function approveMomentVideo escribe
     // video.url, video.posterUrl e imageURL = la miniatura al aprobarlo),
-    // sin storagePath y sin música (decisión del punto 102), con "texts"
-    // opcional (parte 6, textosSobreVideoValidos). Duración hasta
+    // sin storagePath, con "texts" opcional (parte 6,
+    // textosSobreVideoValidos) y, desde el punto 133, "music" opcional
+    // (musicaDeVideoValida), "originalMuted" y "rightsConfirmed". Duración hasta
     // 77 s (+ margen), medidas hasta 1280, peso hasta 40 MB, igual que el
     // video de un post.
     // Un texto encima del video (punto 102, parte 6): { text, color, size,
@@ -1484,11 +1485,47 @@ service cloud.firestore {
       );
     }
 
+    // Música de un momento con VIDEO (punto 133): music: { trackId,
+    // startSec, level? }. El tramo dura lo que el video (video.duration), así
+    // que tiene que entrar en la canción: startSec + duración <= la de la
+    // pista (las de Musopen duran 60 s). level: el volumen elegido ("alta",
+    // "media" o "baja", un archivo por volumen; opcional).
+    function musicaDeVideoValida(d) {
+      return !('music' in d) || (
+        d.music is map
+        && d.music.keys().hasOnly(['trackId', 'startSec', 'level'])
+        && d.music.keys().hasAll(['trackId', 'startSec'])
+        && d.music.trackId is string
+        && d.music.trackId.size() <= 48
+        && d.music.trackId.matches('^[a-z0-9]+(-[a-z0-9]+)*$')
+        && d.music.startSec is int
+        && d.music.startSec >= 0
+        && (!('level' in d.music) || d.music.level in ['alta', 'media', 'baja'])
+        && inicioDeMusicaEnVideoValido(d.music.trackId, d.music.startSec, d.video.duration)
+      );
+    }
+
+    function inicioDeMusicaEnVideoValido(trackId, startSec, duracion) {
+      let ruta = /databases/$(database)/documents/musicTracks/$(trackId);
+      return exists(ruta)
+        ? (get(ruta).data.get('active', false) == true
+          && get(ruta).data.get('duration', 0) is number
+          && startSec + duracion <= get(ruta).data.get('duration', 0))
+        : startSec + duracion <= 60;
+    }
+
+    // Punto 133: "originalMuted" (opcional, bool: se quitó el sonido original
+    // del video) y "rightsConfirmed" (opcional, y si está, true: "Este video
+    // lo grabé yo o tengo permiso para usarlo"). Opcionales para que una app
+    // vieja que todavía no los manda pueda seguir publicando videos.
     function momentoConVideoValido(momentId) {
       let d = request.resource.data;
       let base = 'momentVideos/' + request.auth.uid + '/' + momentId + '/';
-      return d.keys().hasOnly(['authorId', 'imageURL', 'caption', 'createdAt', 'expireAt', 'video', 'texts'])
+      return d.keys().hasOnly(['authorId', 'imageURL', 'caption', 'createdAt', 'expireAt', 'video', 'texts', 'music', 'originalMuted', 'rightsConfirmed'])
         && textosSobreVideoValidos(d)
+        && (!('originalMuted' in d) || d.originalMuted is bool)
+        && (!('rightsConfirmed' in d) || d.rightsConfirmed == true)
+        && musicaDeVideoValida(d)
         && d.imageURL == ''
         && d.video is map
         && d.video.keys().hasOnly(['status', 'path', 'posterPath', 'duration', 'width', 'height', 'size'])

@@ -247,7 +247,13 @@ export async function publishMoment(uid, blob, myIndex, caption = "", music = nu
 // texts (parte 6): el texto encima del video como dato, [{ text, color,
 // size, x, y }] (MomentTextEditor.jsx); el visor lo dibuja. Vacío: no se
 // guarda el campo.
-export async function createVideoMoment(uid, momentId, caption, texts, res, paths) {
+// extra (punto 133, opcional): { music, originalMuted, rightsConfirmed }.
+// music: { trackId, startSec, level? } (el tramo dura lo que el video;
+// firestore.rules, musicaDeVideoValida); originalMuted: se quitó el sonido
+// original (el archivo ya va sin audio); rightsConfirmed: la casilla "lo
+// grabé yo o tengo permiso".
+export async function createVideoMoment(uid, momentId, caption, texts, res, paths, extra = {}) {
+  const { music = null, originalMuted = false, rightsConfirmed = false } = extra;
   // Sin tiempo límite a propósito (a diferencia de publishMoment): si el
   // guardado terminara después de avisar el error, "Descartar" borraría
   // los archivos de un momento que sí se creó. Igual que el post con video.
@@ -270,6 +276,17 @@ export async function createVideoMoment(uid, momentId, caption, texts, res, path
     createdAt: serverTimestamp(),
     expireAt: Timestamp.fromMillis(expireAt),
     ...(texts && texts.length > 0 ? { texts } : {}),
+    ...(music
+      ? {
+          music: {
+            trackId: music.trackId,
+            startSec: music.startSec,
+            ...(music.level ? { level: music.level } : {}),
+          },
+        }
+      : {}),
+    ...(originalMuted ? { originalMuted: true } : {}),
+    ...(rightsConfirmed ? { rightsConfirmed: true } : {}),
     video: {
       status: "pending",
       path: paths.video,

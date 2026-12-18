@@ -282,8 +282,14 @@ export const tracksOfStyle = (library, style) =>
 
 // Último segundo en que puede empezar el tramo de 17 s (43 en las de
 // Musopen, que duran 60). Mismo cálculo que firestore.rules
-// (musicaDeMomentoValida).
-export const maxStartSec = (track) => Math.max(0, Math.floor(track.duration) - SEGMENT_SEC);
+// (musicaDeMomentoValida). En un momento con video (punto 133) el tramo
+// dura lo que el video: segmentSec, en segundos enteros (musicaDeVideoValida).
+export const maxStartSec = (track, segmentSec = SEGMENT_SEC) =>
+  Math.max(0, Math.floor(track.duration) - segmentSec);
+
+// El archivo de la pista con el volumen elegido (punto 133: "alta", "media"
+// o "baja"). Las de Musopen tienen uno solo.
+export const trackFileFor = (track, level) => (level && track.files && track.files[level]) || track.file;
 
 // La línea "Cambios:" en el idioma activo. Las fichas del catálogo traen
 // `changes` en español, escrito por scripts/cut-music-cc.js con una de dos

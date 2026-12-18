@@ -38,9 +38,23 @@ import { isSoundMuted } from "./sound";
   `publishing`, `onPublish(music)`, `onCancel()`. Fondo negro fijo como
   los otros pasos (ImageEditor, MomentTextEditor); botones y tarjetas con
   las variables del tema.
+
+  Modo video (punto 133): con `video` = { segmentSec } (la duración del
+  video recortado, en segundos enteros hacia arriba) y `blob` = un cuadro
+  del video:
+  - el tramo dura segmentSec y solo se ofrecen pistas que duren al menos
+    eso (firestore.rules, musicaDeVideoValida);
+  - "Sonido original: Sí / No" y, con música y sonido original, el volumen
+    de la música (alta, media o baja: un archivo por volumen, en iPhone no
+    se puede cambiar por código; las de Musopen tienen uno solo);
+  - la casilla obligatoria "Este video lo grabé yo o tengo permiso para
+    usarlo" (sin marcarla no se publica);
+  - onPublish(music, { originalMuted, rightsConfirmed }), con music.level.
+  Sin `video` todo queda igual que antes.
 */
 
 const SEGMENT_SEC = MOMENT_DURATION_MS / 1000;
+const LEVELS = ["alta", "media", "baja"];
 const CONTROLS_HEIGHT = 260; // alto aproximado de los controles en "main", en px
 
 const formatTime = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")}`;
@@ -149,6 +163,20 @@ const styles = {
   slider: { width: "100%", accentColor: "var(--accent)" },
   rangeLabel: { margin: 0, color: "#fff", fontFamily: "var(--font-body)", fontSize: "14px", textAlign: "center" },
   link: { background: "none", border: "none", padding: 0, color: "var(--accent)", fontWeight: 600, cursor: "pointer" },
+  // Modo video (punto 133).
+  optionLabel: { margin: 0, color: "#fff", fontFamily: "var(--font-body)", fontSize: "13px", fontWeight: 600 },
+  rights: {
+    display: "flex",
+    alignItems: "flex-start",
+    gap: "8px",
+    color: "#fff",
+    fontFamily: "var(--font-body)",
+    fontSize: "13px",
+    lineHeight: 1.4,
+    cursor: "pointer",
+    textAlign: "left",
+  },
+  checkbox: { width: "18px", height: "18px", margin: "1px 0 0", flexShrink: 0, accentColor: "var(--accent)" },
 };
 
 function TrackRow({ track, language, playing, onPlay, onPick, t }) {
@@ -196,9 +224,23 @@ function TrackRow({ track, language, playing, onPlay, onPick, t }) {
   );
 }
 
-export default function MomentMusicStep({ blob, initialMusic = null, publishing = false, onPublish, onCancel }) {
+export default function MomentMusicStep({
+  blob,
+  initialMusic = null,
+  publishing = false,
+  onPublish,
+  onCancel,
+  video = null,
+}) {
   const { t, language } = useLanguage();
   const viewport = useViewport();
+  // Duración del tramo: 17 s en una foto, la del video en modo video.
+  const segmentSec = video ? video.segmentSec : SEGMENT_SEC;
+  const [originalSound, setOriginalSound] = useState(true); // solo video
+  const [level, setLevel] = useState("media"); // solo video, con sonido original
+  const [rightsConfirmed, setRightsConfirmed] = useState(false); // solo video
+  // En video, solo pistas en las que entra el tramo entero.
+  const fits = (track) => !video || Math.floor(track.duration) >= segmentSec;
   const [view, setView] = useState("main"); // "main" | "list" | "trim"
   const [wantLibrary, setWantLibrary] = useState(false);
   const [music, setMusic] = useState(initialMusic); // { track, startSec } elegida
@@ -210,8 +252,14 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
   const audioRef = useRef(null);
   const endAtRef = useRef(null); // segundo en que se corta la vista previa
 
-  const imageUrl = useMemo(() => URL.createObjectURL(blob), [blob]);
-  useEffect(() => () => URL.revokeObjectURL(imageUrl), [imageUrl]);
+  // Sin cuadro (un video del que no se pudo sacar uno): sin imagen arriba.
+  const imageUrl = useMemo(() => (blob ? URL.createObjectURL(blob) : null), [blob]);
+  useEffect(
+    () => () => {
+      if (imageUrl) URL.revokeObjectURL(imageUrl);
+    },
+    [imageUrl]
+  );
 
   const hoverProps = (key) => ({
     onMouseEnter: () => setHovered(key),
@@ -300,20 +348,22 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
   };
 
   const pickTrack = (track) => {
-    const startSec = music && music.track.id === track.id ? music.startSec : 0;
+    const kept = music && music.track.id === track.id ? music.startSec : 0;
+    const startSec = Math.min(kept, maxStartSec(track, segmentSec));
     setDraft({ track, startSec });
     stop();
     setView("trim");
   };
 
   const playSegment = () => {
-    if (draft) play(draft.track, draft.startSec, SEGMENT_SEC, "segment");
+    if (draft) play(draft.track, draft.startSec, segmentSec, "segment");
   };
 
   // La ficha se pide recién al abrir la lista o cambiar la pista.
   const { library, error, retry } = useMusicLibrary(wantLibrary);
 
-  const maxImageH = Math.max(160, viewport.h - CONTROLS_HEIGHT - 32);
+  // En video hay más controles (sonido original, volumen, casilla).
+  const maxImageH = Math.max(160, viewport.h - CONTROLS_HEIGHT - (video ? 150 : 0) - 32);
   const maxImageW = Math.min(viewport.w - 32, 520);
 
   if (view === "list") {
@@ -332,7 +382,7 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
         {!library && !error && <p style={styles.hint}>{t("common.loading")}</p>}
         {library && (
           <div style={styles.chips} role="group" aria-label={t("momentMusic.styleFilter")}>
-            {[null, ...MUSIC_STYLES.filter((s) => tracksOfStyle(library, s).length > 0)].map((style) => {
+            {[null, ...MUSIC_STYLES.filter((s) => tracksOfStyle(library, s).filter(fits).length > 0)].map((style) => {
               const key = `chip:${style || "all"}`;
               return (
                 <button
@@ -352,7 +402,7 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
         {library && (
           <div style={styles.list}>
             {MUSIC_STYLES.filter((s) => !styleFilter || s === styleFilter).map((style) => {
-              const tracks = tracksOfStyle(library, style);
+              const tracks = tracksOfStyle(library, style).filter(fits);
               if (tracks.length === 0) return null;
               return (
                 <React.Fragment key={style}>
@@ -395,7 +445,9 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
     return (
       <div style={styles.overlay} role="dialog" aria-modal="true" aria-label={t("momentMusic.trimTitle")}>
         <div style={styles.panel}>
-          <p style={styles.heading}>{t("momentMusic.trimTitle")}</p>
+          <p style={styles.heading}>
+            {video ? t("momentMusic.trimTitleVideo", { n: segmentSec }) : t("momentMusic.trimTitle")}
+          </p>
           <div style={styles.chosen}>
             <div style={styles.chosenText}>
               <p style={styles.trackTitle}>{title}</p>
@@ -405,20 +457,20 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
           <p style={styles.rangeLabel}>
             {t("momentMusic.range", {
               from: formatTime(draft.startSec),
-              to: formatTime(draft.startSec + SEGMENT_SEC),
+              to: formatTime(draft.startSec + segmentSec),
             })}
           </p>
           <input
             type="range"
             style={styles.slider}
             min={0}
-            max={maxStartSec(draft.track)}
+            max={maxStartSec(draft.track, segmentSec)}
             step={1}
             value={draft.startSec}
             aria-label={t("momentMusic.startLabel")}
             aria-valuetext={t("momentMusic.range", {
               from: formatTime(draft.startSec),
-              to: formatTime(draft.startSec + SEGMENT_SEC),
+              to: formatTime(draft.startSec + segmentSec),
             })}
             onChange={(e) => {
               if (playing) stop();
@@ -473,7 +525,7 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
 
   return (
     <div style={styles.overlay} role="dialog" aria-modal="true" aria-label={t("momentMusic.title")}>
-      <img src={imageUrl} alt="" style={styles.image(maxImageW, maxImageH)} />
+      {imageUrl && <img src={imageUrl} alt="" style={styles.image(maxImageW, maxImageH)} />}
       <div style={styles.panel}>
         {music ? (
           <div style={styles.chosen}>
@@ -485,7 +537,7 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
               <p style={styles.trackMeta}>
                 {t("momentMusic.range", {
                   from: formatTime(music.startSec),
-                  to: formatTime(music.startSec + SEGMENT_SEC),
+                  to: formatTime(music.startSec + segmentSec),
                 })}
               </p>
             </div>
@@ -531,6 +583,60 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
             </button>
           )}
         </div>
+        {video && (
+          <>
+            <div style={styles.row} role="group" aria-label={t("momentMusic.originalSound")}>
+              <p style={styles.optionLabel}>{t("momentMusic.originalSound")}</p>
+              {[true, false].map((on) => {
+                const key = `orig:${on}`;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    style={styles.chip(originalSound === on, hovered === key)}
+                    aria-pressed={originalSound === on}
+                    disabled={publishing}
+                    onClick={() => setOriginalSound(on)}
+                    {...hoverProps(key)}
+                  >
+                    {on ? t("momentMusic.yes") : t("momentMusic.no")}
+                  </button>
+                );
+              })}
+            </div>
+            {music && originalSound && music.track.files && (
+              <div style={styles.row} role="group" aria-label={t("momentMusic.musicVolume")}>
+                <p style={styles.optionLabel}>{t("momentMusic.musicVolume")}</p>
+                {LEVELS.map((lv) => {
+                  const key = `level:${lv}`;
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      style={styles.chip(level === lv, hovered === key)}
+                      aria-pressed={level === lv}
+                      disabled={publishing}
+                      onClick={() => setLevel(lv)}
+                      {...hoverProps(key)}
+                    >
+                      {t(`momentMusic.level.${lv}`)}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+            <label style={styles.rights}>
+              <input
+                type="checkbox"
+                style={styles.checkbox}
+                checked={rightsConfirmed}
+                disabled={publishing}
+                onChange={(e) => setRightsConfirmed(e.target.checked)}
+              />
+              <span>{t("momentMusic.rightsConfirm")}</span>
+            </label>
+          </>
+        )}
         <div style={styles.row}>
           <button
             type="button"
@@ -543,11 +649,32 @@ export default function MomentMusicStep({ blob, initialMusic = null, publishing 
           </button>
           <button
             type="button"
-            style={buttonStyle({ hovered: hovered === "publish", primary: true, disabled: publishing })}
-            disabled={publishing}
+            style={buttonStyle({
+              hovered: hovered === "publish",
+              primary: true,
+              disabled: publishing || (video && !rightsConfirmed),
+            })}
+            disabled={publishing || (video && !rightsConfirmed)}
             onClick={() => {
               stop();
-              onPublish(music ? { trackId: music.track.id, startSec: music.startSec } : null);
+              if (!video) {
+                onPublish(music ? { trackId: music.track.id, startSec: music.startSec } : null);
+                return;
+              }
+              // Video (punto 133): sin sonido original la música va a volumen
+              // alto; con sonido original, el volumen elegido (si la pista
+              // tiene varios archivos).
+              const chosenLevel = !originalSound ? "alta" : music && music.track.files ? level : null;
+              onPublish(
+                music
+                  ? {
+                      trackId: music.track.id,
+                      startSec: music.startSec,
+                      ...(chosenLevel ? { level: chosenLevel } : {}),
+                    }
+                  : null,
+                { originalMuted: !originalSound, rightsConfirmed }
+              );
             }}
             {...hoverProps("publish")}
           >

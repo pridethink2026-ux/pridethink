@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEBUG } from "./debug";
 import { MOMENT_DURATION_MS } from "./moments";
-import { loadMusicLibrary } from "./musicLibrary";
+import { loadMusicLibrary, trackFileFor } from "./musicLibrary";
 
 /*
   useMomentMusic
@@ -39,7 +39,13 @@ import { loadMusicLibrary } from "./musicLibrary";
     dentro del toque) lo arranca.
   - Precarga el audio del siguiente momento si tiene música.
 
-  Devuelve { track, ready, needsTap, tapToPlay, primeNext, debug }: track
+  - Momentos con video (punto 133): `segmentSec` es la duración del tramo
+    (la del video; 17 s si no se pasa) y `elapsedRef` lo mueve el visor con
+    el tiempo del video; music.level elige el archivo del volumen
+    (trackFileFor). restart() vuelve la música al inicio del tramo (cuando
+    el video vuelve a empezar).
+
+  Devuelve { track, ready, needsTap, tapToPlay, primeNext, restart, debug }: track
   es la ficha de la pista del momento actual (null si no tiene música o la
   pista ya no existe). `debug` lo lee solo MomentDebugPanel.jsx
   (?debug=1): el <audio>, startSec, el umbral, si está cargando y
@@ -110,7 +116,7 @@ export function stopMomentMusic() {
   }
 }
 
-export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef, muted }) {
+export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef, muted, segmentSec = MOMENT_SEC }) {
   const [library, setLibrary] = useState(null);
   const [needsTap, setNeedsTap] = useState(false);
   const [readyFor, setReadyFor] = useState(null); // momento cuya barra ya puede correr
@@ -141,7 +147,8 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
   const findTrack = (m) => (m && library ? library.tracks.find((tr) => tr.id === m.trackId) || null : null);
   const track = findTrack(music);
   const nextTrack = findTrack(nextMusic);
-  const file = track ? track.file : null;
+  const file = track ? trackFileFor(track, music.level) : null;
+  const nextFile = nextTrack ? trackFileFor(nextTrack, nextMusic.level) : null;
   // Sonidos de naturaleza (punto 127): `loop` como seguro. Duran al menos
   // 17 s y empiezan a más tardar en duración − 17, así que en un Momento no
   // llegan a repetirse; las canciones siguen sin loop, como siempre.
@@ -250,7 +257,7 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
     let frame;
     const tick = () => {
       const elapsed = elapsedRef.current / 1000;
-      const edge = Math.min(elapsed, MOMENT_SEC - elapsed);
+      const edge = Math.min(elapsed, segmentSec - elapsed);
       audio.volume = Math.max(0, Math.min(1, edge / FADE_SEC));
       frame = requestAnimationFrame(tick);
     };
@@ -266,17 +273,34 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
 
   // Dentro del toque que pasa al siguiente momento (MomentViewer.jsx): habilita
   // el <audio> en ese mismo toque y le pone ya la pista siguiente.
-  const primeNext = () => unlockMomentMusic(nextTrack ? nextTrack.file : null);
+  const primeNext = () => unlockMomentMusic(nextFile);
 
   // Precarga la pista del siguiente momento (si es otra).
   useEffect(() => {
-    const nextFile = nextTrack ? nextTrack.file : null;
     if (!nextFile || nextFile === file) return;
     const pre = new Audio();
     pre.preload = "auto";
     pre.src = nextFile;
     preloadRef.current = pre;
-  }, [nextTrack, file]);
+  }, [nextFile, file]);
 
-  return { track, ready, needsTap, tapToPlay: play, primeNext, debug: { audioRef, statsRef, bufferingRef, startSec, file, driftSec: DRIFT_SEC } };
+  // Vuelve al inicio del tramo (punto 133: el video volvió a empezar).
+  const restart = () => {
+    if (!file) return;
+    try {
+      getAudio().currentTime = startSec;
+    } catch {
+      /* sin efecto */
+    }
+  };
+
+  return {
+    track,
+    ready,
+    needsTap,
+    tapToPlay: play,
+    primeNext,
+    restart,
+    debug: { audioRef, statsRef, bufferingRef, startSec, file, driftSec: DRIFT_SEC },
+  };
 }

@@ -813,6 +813,16 @@ export const translations = {
     "momentMusic.useSegment": "Usar este tramo",
     "momentMusic.mutedNotice":
       "Los sonidos están silenciados en tu perfil, así que la vista previa no suena. Puedes elegir la música igual.",
+    // Música en Momentos de video (punto 133)
+    "momentMusic.trimTitleVideo": "Elige el tramo de {n} segundos",
+    "momentMusic.originalSound": "Sonido original:",
+    "momentMusic.yes": "Sí",
+    "momentMusic.no": "No",
+    "momentMusic.musicVolume": "Volumen de la música:",
+    "momentMusic.level.alta": "Alto",
+    "momentMusic.level.media": "Medio",
+    "momentMusic.level.baja": "Bajo",
+    "momentMusic.rightsConfirm": "Este video lo grabé yo o tengo permiso para usarlo.",
     "momentText.size": "Tamaño",
     "momentText.color": "Color del texto",
     "momentText.dragHint": "Arrastra el texto para moverlo. Tócalo para editarlo.",
@@ -1759,6 +1769,16 @@ export const translations = {
     "momentMusic.useSegment": "Use this part",
     "momentMusic.mutedNotice":
       "Sounds are muted in your profile, so the preview won't play. You can still pick the music.",
+    // Music in video Moments (punto 133)
+    "momentMusic.trimTitleVideo": "Pick the {n}-second segment",
+    "momentMusic.originalSound": "Original sound:",
+    "momentMusic.yes": "Yes",
+    "momentMusic.no": "No",
+    "momentMusic.musicVolume": "Music volume:",
+    "momentMusic.level.alta": "High",
+    "momentMusic.level.media": "Medium",
+    "momentMusic.level.baja": "Low",
+    "momentMusic.rightsConfirm": "I recorded this video myself or have permission to use it.",
     "momentText.size": "Size",
     "momentText.color": "Text color",
     "momentText.dragHint": "Drag the text to move it. Tap it to edit it.",
