@@ -5,6 +5,7 @@ import Avatar from "./Avatar";
 import { DEBUG } from "./debug";
 import MomentDebugPanel from "./MomentDebugPanel";
 import MomentViewersSheet from "./MomentViewersSheet";
+import MomentDownloadSheet from "./MomentDownloadSheet";
 import ReportButton from "./ReportButton";
 import { useBlocksContext } from "./BlocksContext";
 import { isBlockedEitherWay } from "./Blocks";
@@ -64,6 +65,11 @@ import { momentTextStyle } from "./MomentTextEditor";
     deleteMoment); en los ajenos, "⋮" los reporta (ReportButton.jsx,
     targetType "moment"). Mientras está abierta la confirmación o el
     reporte, el tiempo se detiene y tocar la foto no avanza.
+  - Descargar (punto 131): en tus momentos de foto con música, ⬇ abre
+    MomentDownloadSheet, que arma el video (foto + música + marca de
+    Pridethink + crédito) en el teléfono. Mientras está abierta, el tiempo
+    y la música se detienen; al cerrarla o al cerrarse el visor (salir de
+    la app) se cancela.
   - Quién vio (commit 5): al mostrarse un momento ajeno (no visto antes)
     te registra en moments/{id}/momentViewers (moments.js →
     registerView). En tus momentos, "👁 N" abre MomentViewersSheet con la
@@ -484,6 +490,9 @@ export default function MomentViewer({
   const [progress, setProgress] = useState(0);
   const [closeHover, setCloseHover] = useState(false);
   const [deleteHover, setDeleteHover] = useState(false);
+  // Descargar como video (punto 131).
+  const [downloadOpen, setDownloadOpen] = useState(false);
+  const [downloadHover, setDownloadHover] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deleting, setDeleting] = useState(false);
@@ -602,10 +611,17 @@ export default function MomentViewer({
   }
   const me = allUsers.find((u) => u.uid === currentUid);
   // Con la confirmación de borrar, el reporte, la lista de quién vio, el
-  // aviso o el crédito de la música abiertos, o mientras escribes una
-  // respuesta, todo se detiene.
+  // aviso, el crédito de la música o la descarga abiertos, o mientras
+  // escribes una respuesta, todo se detiene.
   const dialogOpen =
-    reportOpen || confirmDelete || viewersOpen || noticeOpen || creditOpen || replyFocused || replySending;
+    reportOpen ||
+    confirmDelete ||
+    viewersOpen ||
+    noticeOpen ||
+    creditOpen ||
+    downloadOpen ||
+    replyFocused ||
+    replySending;
 
   // La lista de quién vio, con el mismo filtro que el número del botón:
   // solo personas que existen y sin bloqueo en ninguna dirección.
@@ -664,6 +680,13 @@ export default function MomentViewer({
   // El crédito lo arma la app desde la ficha (el momento guarda solo el id):
   // nadie lo puede quitar ni cambiar.
   const musicTitle = music.track ? musicCredit(music.track, language, t) : "";
+  // Descargar como video (punto 131): solo el autor, en un momento de foto
+  // con música cuya pista existe. El crédito va dentro del video (fuera de
+  // la app no está la tarjeta), con creditExtra si la ficha lo pide.
+  const canDownload = !!current && isMine && !!music.track && !current.video;
+  const downloadCredit = music.track
+    ? musicTitle + (music.track.creditExtra ? ` · ${music.track.creditExtra}` : "")
+    : "";
 
   // Al cambiar de autor: leer sus momentos de a uno por id. Se toma la
   // lista de ids de ESE momento (no se sigue en vivo) para que la
@@ -720,6 +743,7 @@ export default function MomentViewer({
     setConfirmDelete(false);
     setDeleteError(false);
     setViewersOpen(false);
+    setDownloadOpen(false);
     setReplyText("");
     setReplyStatus(null);
   }, [currentId]);
@@ -1265,6 +1289,20 @@ export default function MomentViewer({
               {videoMuted || videoNeedsTap === "sound" ? "🔇" : "🔊"}
             </button>
           )}
+          {canDownload && (
+            <button
+              type="button"
+              style={styles.iconBtn(downloadHover)}
+              onClick={() => setDownloadOpen(true)}
+              onMouseEnter={() => setDownloadHover(true)}
+              onMouseLeave={() => setDownloadHover(false)}
+              aria-haspopup="dialog"
+              aria-label={t("moments.download")}
+              title={t("moments.download")}
+            >
+              ⬇
+            </button>
+          )}
           {current && isMine && (
             <button
               type="button"
@@ -1523,6 +1561,16 @@ export default function MomentViewer({
         )}
 
         {viewersOpen && <MomentViewersSheet viewers={viewers} onClose={() => setViewersOpen(false)} />}
+
+        {downloadOpen && canDownload && (
+          <MomentDownloadSheet
+            imageURL={current.imageURL}
+            audioUrl={new URL(music.track.file, window.location.origin).href}
+            startSec={current.music?.startSec || 0}
+            credit={downloadCredit}
+            onClose={() => setDownloadOpen(false)}
+          />
+        )}
 
         {creditOpen && music.track && (
           <div style={styles.confirm} role="dialog" aria-label={t("music.cardTitle")}>
