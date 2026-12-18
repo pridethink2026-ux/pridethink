@@ -7,9 +7,15 @@
 
   - Video: H.264 de 720×1280 (vertical, como un Momento), 30 cuadros por
     segundo, con el índice al principio ("fast start"). Cada cuadro es la
-    foto (ya trae su texto quemado) sobre negro, la línea del crédito de la
-    música abajo y la marca de Pridethink (logo + nombre), que cambia de
-    esquina cada WATERMARK_STEP_SEC segundos.
+    foto (ya trae su texto quemado), la línea del crédito de la música y la
+    marca de Pridethink (logo + nombre), que cambia de esquina cada
+    WATERMARK_STEP_SEC segundos.
+  - Sin franjas negras (punto 132): el fondo es la misma foto agrandada y
+    difuminada, como Instagram; una foto vertical llena toda la pantalla
+    (se recorta lo que sobra a los lados). La marca y el crédito van DENTRO
+    de la foto, cerca de sus bordes, con sombra suave, y siempre dentro de
+    la zona segura (SAFE): lo que no tapan los botones de Instagram o
+    WhatsApp ni se pierde si se recorta.
   - Duración: la del tramo de la música, MOMENT_DURATION_MS (17 s) desde
     music.startSec.
   - Audio (decisión de Rorby, 2026-12-17):
@@ -49,11 +55,18 @@ const FADE_SEC = 0.4; // como en el visor (useMomentMusic.js)
 const WATERMARK_STEP_SEC = 4;
 const LOGO_URL = "/logo-icon.png";
 const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
-// Franja del crédito, abajo. Las esquinas de abajo de la marca van encima.
+// Crédito, abajo dentro de la foto. Las esquinas de abajo de la marca van
+// encima.
 const CREDIT_FONT_PX = 22;
 const CREDIT_LINE_PX = 30;
-const CREDIT_PAD_PX = 14;
-const MARGIN_PX = 28;
+const INSET_PX = 16; // separación del borde de la foto
+// Zona segura (punto 132): arriba ~14 % y abajo ~20 % los ocupan los botones
+// y textos de Instagram (Reels/Historias) y WhatsApp (Estados); a los
+// lados, un 7 %.
+const SAFE = { left: 50, right: WIDTH - 50, top: 180, bottom: HEIGHT - 256 };
+// Difuminado del fondo: se achica a 1/BLUR_SCALE y se vuelve a agrandar
+// (ctx.filter no existe en todos los Safari).
+const BLUR_SCALE = 24;
 
 function exportError(code) {
   const err = new Error(code);
@@ -121,36 +134,91 @@ function wrapText(ctx, text, maxWidth, maxLines) {
   return kept;
 }
 
-// Lo que no cambia entre cuadros: foto sobre negro y crédito abajo.
-// Devuelve el canvas y la altura de la franja del crédito.
+// La foto agrandada hasta cubrir todo el cuadro y difuminada: se achica
+// mucho y se vuelve a agrandar con suavizado (dos pasadas), y se oscurece
+// un poco para que la foto de adelante resalte.
+function drawBlurredBackground(ctx, photo) {
+  const cover = Math.max(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight);
+  const small = document.createElement("canvas");
+  small.width = Math.max(1, Math.round(WIDTH / BLUR_SCALE));
+  small.height = Math.max(1, Math.round(HEIGHT / BLUR_SCALE));
+  const sctx = small.getContext("2d");
+  sctx.imageSmoothingEnabled = true;
+  sctx.imageSmoothingQuality = "high";
+  const w = (photo.naturalWidth * cover) / BLUR_SCALE;
+  const h = (photo.naturalHeight * cover) / BLUR_SCALE;
+  sctx.drawImage(photo, (small.width - w) / 2, (small.height - h) / 2, w, h);
+  const mid = document.createElement("canvas");
+  mid.width = small.width * 4;
+  mid.height = small.height * 4;
+  const mctx = mid.getContext("2d");
+  mctx.imageSmoothingEnabled = true;
+  mctx.imageSmoothingQuality = "high";
+  mctx.drawImage(small, 0, 0, mid.width, mid.height);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(mid, 0, 0, WIDTH, HEIGHT);
+  ctx.fillStyle = "rgba(0,0,0,0.25)";
+  ctx.fillRect(0, 0, WIDTH, HEIGHT);
+}
+
+// Sombra suave para leer texto y logo sobre cualquier imagen.
+function softShadow(ctx) {
+  ctx.shadowColor = "rgba(0,0,0,0.75)";
+  ctx.shadowBlur = 8;
+  ctx.shadowOffsetX = 0;
+  ctx.shadowOffsetY = 1;
+}
+
+// Lo que no cambia entre cuadros: fondo difuminado, foto y crédito.
+// Devuelve el canvas y `area`: el rectángulo donde van la marca y el
+// crédito (la foto, achicada a la zona segura), con `marksBottom`, el
+// borde de abajo para la marca (encima del crédito).
 function drawBase(photo, credit) {
   const canvas = document.createElement("canvas");
   canvas.width = WIDTH;
   canvas.height = HEIGHT;
   const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#000";
-  ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  const scale = Math.min(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight);
+  drawBlurredBackground(ctx, photo);
+
+  // Vertical: llena todo el cuadro. Si no, entera y centrada.
+  const vertical = photo.naturalHeight > photo.naturalWidth;
+  const scale = vertical
+    ? Math.max(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight)
+    : Math.min(WIDTH / photo.naturalWidth, HEIGHT / photo.naturalHeight);
   const w = photo.naturalWidth * scale;
   const h = photo.naturalHeight * scale;
+  const x = (WIDTH - w) / 2;
+  const y = (HEIGHT - h) / 2;
   ctx.imageSmoothingQuality = "high";
-  ctx.drawImage(photo, (WIDTH - w) / 2, (HEIGHT - h) / 2, w, h);
+  ctx.drawImage(photo, x, y, w, h);
 
-  let creditHeight = 0;
+  // Dentro de la foto, cerca de sus bordes, y dentro de la zona segura.
+  const area = {
+    left: Math.max(x + INSET_PX, SAFE.left),
+    right: Math.min(x + w - INSET_PX, SAFE.right),
+    top: Math.max(y + INSET_PX, SAFE.top),
+    bottom: Math.min(y + h - INSET_PX, SAFE.bottom),
+  };
+  area.marksBottom = area.bottom;
+
   if (credit) {
-    ctx.font = `500 ${CREDIT_FONT_PX}px ${FONT}`;
-    const lines = wrapText(ctx, credit, WIDTH - 2 * MARGIN_PX, 2);
-    creditHeight = lines.length * CREDIT_LINE_PX + 2 * CREDIT_PAD_PX;
-    ctx.fillStyle = "rgba(0,0,0,0.5)";
-    ctx.fillRect(0, HEIGHT - creditHeight, WIDTH, creditHeight);
-    ctx.fillStyle = "rgba(255,255,255,0.92)";
+    ctx.font = `600 ${CREDIT_FONT_PX}px ${FONT}`;
+    const lines = wrapText(ctx, credit, area.right - area.left, 2);
+    const creditHeight = lines.length * CREDIT_LINE_PX;
+    ctx.save();
+    softShadow(ctx);
+    ctx.fillStyle = "#fff";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
+    const cx = (area.left + area.right) / 2;
     lines.forEach((text, i) => {
-      ctx.fillText(text, WIDTH / 2, HEIGHT - creditHeight + CREDIT_PAD_PX + CREDIT_LINE_PX * (i + 0.5));
+      ctx.fillText(text, cx, area.bottom - creditHeight + CREDIT_LINE_PX * (i + 0.5));
     });
+    ctx.restore();
+    area.marksBottom = area.bottom - creditHeight - 8;
   }
-  return { canvas, creditHeight };
+  return { canvas, area };
 }
 
 // La marca (logo + "Pridethink") ya dibujada, para pegarla en cada cuadro.
@@ -166,9 +234,7 @@ function drawWatermark(logo) {
   canvas.width = (logo ? logoSize + gap : 0) + textWidth + 2 * pad;
   canvas.height = logoSize + 2 * pad;
   const ctx = canvas.getContext("2d");
-  ctx.shadowColor = "rgba(0,0,0,0.6)";
-  ctx.shadowBlur = 6;
-  ctx.shadowOffsetY = 1;
+  softShadow(ctx);
   let x = pad;
   if (logo) {
     ctx.drawImage(logo, x, pad, logoSize, logoSize);
@@ -182,13 +248,14 @@ function drawWatermark(logo) {
 }
 
 // Esquina de la marca en el segundo `t`: arriba izq. → abajo der. →
-// arriba der. → abajo izq. → …
-function watermarkPosition(t, mark, creditHeight) {
+// arriba der. → abajo izq. → …, dentro de `area` (drawBase). El canvas de
+// la marca tiene 8 px de aire para la sombra, que pueden salir del área.
+function watermarkPosition(t, mark, area) {
   const corner = Math.floor(t / WATERMARK_STEP_SEC) % 4;
-  const left = MARGIN_PX - 8;
-  const right = WIDTH - MARGIN_PX + 8 - mark.width;
-  const top = MARGIN_PX + 24;
-  const bottom = HEIGHT - creditHeight - MARGIN_PX - mark.height + 8;
+  const left = area.left - 8;
+  const right = Math.max(left, area.right + 8 - mark.width);
+  const top = area.top - 8;
+  const bottom = Math.max(top, area.marksBottom + 8 - mark.height);
   return [
     [left, top],
     [right, bottom],
@@ -329,8 +396,8 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
         check();
         const t = i / FPS;
         ctx.drawImage(base.canvas, 0, 0);
-        const [x, y] = watermarkPosition(t, mark, base.creditHeight);
-        ctx.globalAlpha = 0.75;
+        const [x, y] = watermarkPosition(t, mark, base.area);
+        ctx.globalAlpha = 0.85;
         ctx.drawImage(mark, x, y);
         ctx.globalAlpha = 1;
         await videoSource.add(t, 1 / FPS);
