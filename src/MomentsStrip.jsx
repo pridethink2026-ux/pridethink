@@ -3,7 +3,6 @@ import { collection, doc } from "firebase/firestore";
 import { db } from "./firebase";
 import Avatar from "./Avatar";
 import ImageEditor from "./ImageEditor";
-import MediaPickerMenu from "./MediaPickerMenu";
 import MomentTextEditor from "./MomentTextEditor";
 import MomentViewer from "./MomentViewer";
 import MomentVideoStatus from "./MomentVideoStatus";
@@ -65,10 +64,9 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
 
   Cámara en Android (punto 134): pedir foto y video juntos hace que Android
   abra el selector de Google Fotos, que no trae cámara. Por eso en Android
-  el "+" abre primero un menú flotante junto a tu foto (MediaPickerMenu.jsx,
-  punto 135): Fototeca (lo ya guardado), Tomar foto y Grabar video (la
-  cámara). Se cierra tocando fuera. Con "Usar esta canción" no sale Grabar
-  video. En iPhone y computadora no hay menú: el "+" abre el selector
+  el "+" abre primero un menú: Foto (cámara para foto), Video (cámara para
+  video), Galería (lo ya guardado) y Cancelar. Con "Usar esta canción" no
+  sale Video. En iPhone y computadora no hay menú: el "+" abre el selector
   de siempre (el iPhone ya trae su propio menú con la cámara). Después de
   elegir, todo sigue por el mismo handleFile.
 */
@@ -171,6 +169,46 @@ const styles = {
     fontFamily: "var(--font-body)",
     fontSize: "14px",
   },
+  // Menú Foto / Video / Galería (solo Android, punto 134).
+  pickerOverlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(0,0,0,0.55)",
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    zIndex: 60,
+  },
+  pickerSheet: {
+    width: "100%",
+    maxWidth: "420px",
+    background: "var(--surface)",
+    borderRadius: "20px 20px 0 0",
+    padding: "16px 16px calc(16px + env(safe-area-inset-bottom))",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    fontFamily: "var(--font-body)",
+  },
+  pickerTitle: {
+    margin: "0 0 4px",
+    textAlign: "center",
+    fontSize: "14px",
+    fontWeight: 700,
+    color: "var(--text)",
+  },
+  pickerButton: (primary) => ({
+    width: "100%",
+    padding: "14px",
+    borderRadius: "14px",
+    border: primary ? "none" : "1px solid var(--border)",
+    background: primary ? "var(--accent)" : "transparent",
+    color: primary ? "var(--bg)" : "var(--text)",
+    fontFamily: "var(--font-body)",
+    fontSize: "15px",
+    fontWeight: 600,
+    cursor: "pointer",
+  }),
 };
 
 export default function MomentsStrip({ currentUid, myProfile }) {
@@ -198,8 +236,6 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const [videoMusic, setVideoMusic] = useState(null);
   // Punto 134: menú Foto / Video / Galería abierto (solo Android).
   const [pickerOpen, setPickerOpen] = useState(false);
-  // Tu foto con el "+": el menú aparece junto a ella (punto 135).
-  const addAnchorRef = useRef(null);
   const videoJob = useVideoJob(VIDEO_DEST_MOMENT);
   const videoBusy = videoJob.status !== "idle";
 
@@ -426,7 +462,6 @@ export default function MomentsStrip({ currentUid, myProfile }) {
       <div style={styles.row}>
         <div style={styles.item}>
           <div
-            ref={addAnchorRef}
             style={styles.avatarWrap}
             onClick={hasMine ? () => openViewer(currentUid) : () => startAdd()}
             role="button"
@@ -492,20 +527,32 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         onChange={handleFile}
       />
 
-      <MediaPickerMenu
-        open={pickerOpen}
-        anchorEl={addAnchorRef.current}
-        onClose={closePicker}
-        ariaLabel={t("moments.add")}
-        items={[
-          { key: "library", icon: "library", label: t("media.pickLibrary"), onSelect: () => openPicker("gallery") },
-          { key: "photo", icon: "photo", label: t("media.takePhoto"), onSelect: () => openPicker("photo") },
-          // Con "Usar esta canción" solo fotos, como antes.
-          ...(songToUse
-            ? []
-            : [{ key: "video", icon: "video", label: t("media.recordVideo"), onSelect: () => openPicker("video") }]),
-        ]}
-      />
+      {pickerOpen && (
+        <div style={styles.pickerOverlay} onClick={closePicker} role="presentation">
+          <div
+            style={styles.pickerSheet}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label={t("moments.add")}
+          >
+            <p style={styles.pickerTitle}>{t("moments.add")}</p>
+            <button type="button" style={styles.pickerButton(true)} onClick={() => openPicker("photo")}>
+              {t("moments.pickPhoto")}
+            </button>
+            {!songToUse && (
+              <button type="button" style={styles.pickerButton(true)} onClick={() => openPicker("video")}>
+                {t("moments.pickVideo")}
+              </button>
+            )}
+            <button type="button" style={styles.pickerButton(false)} onClick={() => openPicker("gallery")}>
+              {t("moments.pickGallery")}
+            </button>
+            <button type="button" style={styles.pickerButton(false)} onClick={closePicker}>
+              {t("moments.pickCancel")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {trimVideo && (
         <VideoTrimmer
