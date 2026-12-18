@@ -727,6 +727,10 @@ export const translations = {
     "moments.yours": "Tu momento",
     "moments.add": "Publicar un momento",
     "moments.viewMine": "Ver tus momentos",
+    "moments.pickPhoto": "📷 Foto",
+    "moments.pickVideo": "🎥 Video",
+    "moments.pickGallery": "🖼️ Galería",
+    "moments.pickCancel": "Cancelar",
     "moments.publishing": "Publicando...",
     "moments.published": "¡Listo! Tu momento se ve durante 24 horas.",
     // Momento con video (MomentsStrip.jsx / MomentVideoStatus.jsx, punto 102)
@@ -1683,6 +1687,10 @@ export const translations = {
     "moments.yours": "Your moment",
     "moments.add": "Post a moment",
     "moments.viewMine": "View your moments",
+    "moments.pickPhoto": "📷 Photo",
+    "moments.pickVideo": "🎥 Video",
+    "moments.pickGallery": "🖼️ Gallery",
+    "moments.pickCancel": "Cancel",
     "moments.publishing": "Posting...",
     "moments.published": "Done! Your moment is visible for 24 hours.",
     // Moment with video (MomentsStrip.jsx / MomentVideoStatus.jsx, point 102)

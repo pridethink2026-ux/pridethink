@@ -61,7 +61,18 @@ const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment
   casilla "lo grabé yo o tengo permiso"). Su "Publicar" lo deja marcado
   para publicarse solo (publishVideoWhenReady). "Cancelar" descarta el
   video.
+
+  Cámara en Android (punto 134): pedir foto y video juntos hace que Android
+  abra el selector de Google Fotos, que no trae cámara. Por eso en Android
+  el "+" abre primero un menú: Foto (cámara para foto), Video (cámara para
+  video), Galería (lo ya guardado) y Cancelar. Con "Usar esta canción" no
+  sale Video. En iPhone y computadora no hay menú: el "+" abre el selector
+  de siempre (el iPhone ya trae su propio menú con la cámara). Después de
+  elegir, todo sigue por el mismo handleFile.
 */
+
+// Solo Android muestra el menú Foto / Video / Galería (punto 134).
+const IS_ANDROID = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent || "");
 
 const TYPES = ["image/jpeg", "image/png", "image/webp"];
 
@@ -158,6 +169,46 @@ const styles = {
     fontFamily: "var(--font-body)",
     fontSize: "14px",
   },
+  // Menú Foto / Video / Galería (solo Android, punto 134).
+  pickerOverlay: {
+    position: "fixed",
+    inset: 0,
+    background: "rgba(0,0,0,0.55)",
+    display: "flex",
+    alignItems: "flex-end",
+    justifyContent: "center",
+    zIndex: 60,
+  },
+  pickerSheet: {
+    width: "100%",
+    maxWidth: "420px",
+    background: "var(--surface)",
+    borderRadius: "20px 20px 0 0",
+    padding: "16px 16px calc(16px + env(safe-area-inset-bottom))",
+    display: "flex",
+    flexDirection: "column",
+    gap: "10px",
+    fontFamily: "var(--font-body)",
+  },
+  pickerTitle: {
+    margin: "0 0 4px",
+    textAlign: "center",
+    fontSize: "14px",
+    fontWeight: 700,
+    color: "var(--text)",
+  },
+  pickerButton: (primary) => ({
+    width: "100%",
+    padding: "14px",
+    borderRadius: "14px",
+    border: primary ? "none" : "1px solid var(--border)",
+    background: primary ? "var(--accent)" : "transparent",
+    color: primary ? "var(--bg)" : "var(--text)",
+    fontFamily: "var(--font-body)",
+    fontSize: "15px",
+    fontWeight: 600,
+    cursor: "pointer",
+  }),
 };
 
 export default function MomentsStrip({ currentUid, myProfile }) {
@@ -183,6 +234,8 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   // Punto 133: { frame, momentId, segmentSec, caption, texts } en el paso de
   // música del video (que es el que publica).
   const [videoMusic, setVideoMusic] = useState(null);
+  // Punto 134: menú Foto / Video / Galería abierto (solo Android).
+  const [pickerOpen, setPickerOpen] = useState(false);
   const videoJob = useVideoJob(VIDEO_DEST_MOMENT);
   const videoBusy = videoJob.status !== "idle";
 
@@ -234,10 +287,40 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     }
     setMessage(null);
     setSongToUse(song);
+    // Android: primero el menú, para poder abrir la cámara (punto 134).
+    if (IS_ANDROID) {
+      setPickerOpen(true);
+      return;
+    }
+    openPicker("gallery", song);
+  };
+
+  // Abre el selector: "photo" y "video" van directo a la cámara (capture);
+  // "gallery" es lo de siempre. Tiene que correr dentro del toque.
+  const openPicker = (kind, song = songToUse) => {
+    setPickerOpen(false);
     const input = fileInputRef.current;
     if (!input) return;
-    input.accept = song ? "image/*" : "image/*,video/*";
+    if (kind === "video" && videoBusy) {
+      setMessage({ text: t("moments.videoBusy"), isError: true });
+      return;
+    }
+    if (kind === "photo") {
+      input.accept = "image/*";
+      input.setAttribute("capture", "environment");
+    } else if (kind === "video") {
+      input.accept = "video/*";
+      input.setAttribute("capture", "environment");
+    } else {
+      input.accept = song ? "image/*" : "image/*,video/*";
+      input.removeAttribute("capture");
+    }
     input.click();
+  };
+
+  const closePicker = () => {
+    setPickerOpen(false);
+    setSongToUse(null);
   };
 
   const handleUseSong = (track, startSec) => {
@@ -443,6 +526,33 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         style={{ display: "none" }}
         onChange={handleFile}
       />
+
+      {pickerOpen && (
+        <div style={styles.pickerOverlay} onClick={closePicker} role="presentation">
+          <div
+            style={styles.pickerSheet}
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-label={t("moments.add")}
+          >
+            <p style={styles.pickerTitle}>{t("moments.add")}</p>
+            <button type="button" style={styles.pickerButton(true)} onClick={() => openPicker("photo")}>
+              {t("moments.pickPhoto")}
+            </button>
+            {!songToUse && (
+              <button type="button" style={styles.pickerButton(true)} onClick={() => openPicker("video")}>
+                {t("moments.pickVideo")}
+              </button>
+            )}
+            <button type="button" style={styles.pickerButton(false)} onClick={() => openPicker("gallery")}>
+              {t("moments.pickGallery")}
+            </button>
+            <button type="button" style={styles.pickerButton(false)} onClick={closePicker}>
+              {t("moments.pickCancel")}
+            </button>
+          </div>
+        </div>
+      )}
 
       {trimVideo && (
         <VideoTrimmer
