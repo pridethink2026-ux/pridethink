@@ -30,6 +30,8 @@ import { exportMomentVideo, exportMomentVideoClip } from "./momentVideoExport";
   revisión falló, punto 139) solo muestran el aviso (sin armar nada).
   Si el teléfono no pudo mezclar el sonido original con la música, avisa
   que salió solo con la música.
+
+  `authorName` (punto 143): el nombre del autor para el cierre del video.
 */
 
 const FILE_NAME = "pridethink-momento.mp4";
@@ -98,6 +100,7 @@ export default function MomentDownloadSheet({
   startSec,
   loop = false,
   credit,
+  authorName = "",
   gate = "allowed",
   onClose,
 }) {
@@ -119,8 +122,8 @@ export default function MomentDownloadSheet({
       if (active) setState({ status: "working", progress });
     };
     const job = videoURL
-      ? exportMomentVideoClip({ videoURL, texts, audioUrl, startSec, loop, credit, onProgress })
-      : exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProgress });
+      ? exportMomentVideoClip({ videoURL, texts, audioUrl, startSec, loop, credit, authorName, onProgress })
+      : exportMomentVideo({ imageURL, audioUrl, startSec, credit, authorName, onProgress });
     job.promise.then(
       ({ blob, musicOnly }) => {
         if (!active) return;
@@ -143,7 +146,7 @@ export default function MomentDownloadSheet({
     };
     // `texts` no va: es el mismo dato del momento mientras la hoja está abierta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocked, imageURL, videoURL, audioUrl, startSec, loop, credit, attempt]);
+  }, [blocked, imageURL, videoURL, audioUrl, startSec, loop, credit, authorName, attempt]);
 
   const share = () => {
     if (state.status !== "ready") return;

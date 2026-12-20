@@ -1698,6 +1698,7 @@ export default function MomentViewer({
             audioUrl={new URL(music.track.file, window.location.origin).href}
             startSec={current.music?.startSec || 0}
             credit={downloadCredit}
+            authorName={author?.displayName || ""}
             onClose={() => setDownloadOpen(false)}
           />
         )}
@@ -1717,6 +1718,7 @@ export default function MomentViewer({
             startSec={current.music?.startSec || 0}
             loop={!!music.track?.loop}
             credit={music.track ? downloadCredit : ""}
+            authorName={author?.displayName || ""}
             gate={videoDownload}
             onClose={() => setDownloadOpen(false)}
           />

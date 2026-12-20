@@ -42,10 +42,19 @@
   Errores (error.code): "unsupported" | "network" | "failed" | "canceled".
 
   Momentos de VIDEO (punto 137, fase 2): exportMomentVideoClip, más abajo.
+
+  Punto 143: los dos terminan con un cierre de OUTRO_SEC (2 s) DESPUÉS del
+  momento entero (momentOutro.js): el logo con su halo, "Pridethink" y el
+  nombre del autor (`authorName`). La música sigue sonando y baja hasta el
+  silencio durante el cierre; con AAC suena además la campanita de
+  Pridethink. Copiando el MP3, el volumen se baja cuadro por cuadro sin
+  recodificar, y sin campanita.
 */
 
 import { MOMENT_DURATION_MS } from "./moments";
 import { drawMomentTexts, waitForMomentTextFont } from "./MomentTextEditor";
+// Punto 143: el cierre de 2 s al final de los dos tipos de video.
+import { OUTRO_SEC, CHIME_AT, makeOutro, outroGain, addOutroChime, mp3PacketWithGain } from "./momentOutro";
 
 const WIDTH = 720;
 const HEIGHT = 1280;
@@ -413,10 +422,14 @@ function decodeAudio(arrayBuffer) {
 // sonido se acaba antes, vuelve a empezar desde el principio, sin fundido
 // en la unión (son loops hechos para repetirse sin corte), hasta cubrir
 // `lengthSec`.
-async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC, loop = false) {
+// Punto 143: con `outroSec`, el tramo sigue outroSec más (el cierre) y en
+// vez del fundido de 0,4 s al final baja con outroGain durante esos
+// segundos hasta el silencio.
+async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC, loop = false, outroSec = 0) {
   const { ctx, decoded } = await decodeAudio(await blob.arrayBuffer());
   const rate = decoded.sampleRate;
-  const length = Math.round(lengthSec * rate);
+  const body = Math.round(lengthSec * rate);
+  const length = body + Math.round(outroSec * rate);
   const from = Math.round(startSec * rate);
   const out = ctx.createBuffer(2, length, rate);
   const fade = Math.round(FADE_SEC * rate);
@@ -431,16 +444,36 @@ async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC, loop = fals
         dst.set(src.subarray(0, n), at);
       }
     }
-    for (let i = 0; i < Math.min(fade, length); i++) {
-      const g = i / fade;
-      dst[i] *= g;
-      dst[length - 1 - i] *= g;
+    for (let i = 0; i < Math.min(fade, length); i++) dst[i] *= i / fade;
+    if (length > body) {
+      for (let i = body; i < length; i++) dst[i] *= outroGain((i - body) / (length - body));
+    } else {
+      for (let i = 0; i < Math.min(fade, length); i++) dst[length - 1 - i] *= i / fade;
     }
   }
   return out;
 }
 
-export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProgress }) {
+// Punto 143: el cuadro MP3 copiado `packet`, con su tiempo `ts` en el video
+// y el volumen bajado si ya está en el cierre (que empieza en `outroAt`).
+function mp3OutroPacket(packet, ts, outroAt) {
+  if (ts < outroAt) return packet.clone({ timestamp: ts });
+  const data = mp3PacketWithGain(packet.data, outroGain((ts - outroAt) / OUTRO_SEC));
+  return packet.clone({ timestamp: ts, data });
+}
+
+// Punto 143: los cuadros del cierre, desde el segundo `at` del video.
+async function addOutroFrames(videoSource, ctx, drawOutro, at, check, onFrame) {
+  const frames = Math.round(OUTRO_SEC * FPS);
+  for (let i = 0; i < frames; i++) {
+    check();
+    drawOutro(ctx, i / FPS);
+    await videoSource.add(at + i / FPS, 1 / FPS);
+    if (onFrame) onFrame(i / frames);
+  }
+}
+
+export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, authorName = "", onProgress }) {
   let canceled = false;
   let output = null;
   let input = null;
@@ -474,6 +507,7 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
     const photo = await loadImage(photoBlob);
     const base = drawBase(photo, credit);
     const mark = drawWatermark(logo);
+    const drawOutro = makeOutro({ width: WIDTH, height: HEIGHT, safe: SAFE, font: FONT, logo, name: authorName });
 
     output = new mb.Output({
       format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
@@ -491,7 +525,8 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
     let addAudio;
     if (canAac) {
       audioMode = "aac";
-      const segment = await audioSegment(audioBlob, startSec);
+      const segment = await audioSegment(audioBlob, startSec, SEGMENT_SEC, false, OUTRO_SEC);
+      addOutroChime(segment, SEGMENT_SEC + CHIME_AT);
       check();
       const source = new mb.AudioBufferSource({ codec: "aac", quality: audioQuality });
       output.addAudioTrack(source);
@@ -516,8 +551,8 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
         for await (const packet of sink.packets(first)) {
           check();
           const ts = packet.timestamp - zero;
-          if (ts >= SEGMENT_SEC) break;
-          await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
+          if (ts >= SEGMENT_SEC + OUTRO_SEC) break;
+          await source.add(mp3OutroPacket(packet, ts, SEGMENT_SEC), firstAdded ? { decoderConfig } : undefined);
           firstAdded = false;
         }
       };
@@ -536,8 +571,9 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
         const [x, y] = watermarkPosition(t, mark, base.area);
         ctx.drawImage(mark, x, y);
         await videoSource.add(t, 1 / FPS);
-        if (i % 15 === 0) report(0.2 + 0.75 * (i / frames));
+        if (i % 15 === 0) report(0.2 + 0.68 * (i / frames));
       }
+      await addOutroFrames(videoSource, ctx, drawOutro, SEGMENT_SEC, check, (p) => report(0.88 + 0.07 * p));
     };
     // Audio y video a la vez: Mediabunny los intercala en el MP4.
     await Promise.all([addAudio(), addVideo()]);
@@ -594,6 +630,13 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
   el principio, sin fundido en la unión, hasta cubrir el video (en AAC y
   también copiando el MP3).
 
+  Punto 143: después del video va el cierre de 2 s. Con música, la música
+  sigue y baja hasta el silencio (el sonido original termina con el video,
+  con un fundido de 0,4 s). Sin música y con AAC: el sonido original se
+  recodifica para ponerle ese fundido y la campanita del cierre (o solo la
+  campanita si no tiene sonido); si no se puede leer, o sin AAC, se copia
+  tal cual y el cierre queda en silencio.
+
   Uso:
     const job = exportMomentVideoClip({ videoURL, texts, audioUrl, startSec,
                                         loop, credit, onProgress });
@@ -604,27 +647,75 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
 
 // El sonido original del video sumado al tramo de música (los dos
 // decodificados al mismo ritmo, SAMPLE_RATE). null si no se pudo leer.
-async function mixOriginalSound(musicBuffer, videoBlob) {
-  let original;
+// Punto 143: el sonido original solo cubre `durationSec` (lo que dura el
+// video, no el cierre) y termina con un fundido de FADE_SEC.
+async function decodeOriginalSound(videoBlob) {
   try {
-    ({ decoded: original } = await decodeAudio(await videoBlob.arrayBuffer()));
+    const { ctx, decoded } = await decodeAudio(await videoBlob.arrayBuffer());
+    return decoded && decoded.length > 0 ? { ctx, decoded } : null;
   } catch {
     return null;
   }
-  if (!original || original.sampleRate !== musicBuffer.sampleRate || original.length === 0) return null;
-  for (let ch = 0; ch < musicBuffer.numberOfChannels; ch++) {
-    const dst = musicBuffer.getChannelData(ch);
+}
+
+function addOriginalSound(dstBuffer, original, durationSec) {
+  const rate = dstBuffer.sampleRate;
+  const fade = Math.round(FADE_SEC * rate);
+  for (let ch = 0; ch < dstBuffer.numberOfChannels; ch++) {
+    const dst = dstBuffer.getChannelData(ch);
     const src = original.getChannelData(Math.min(ch, original.numberOfChannels - 1));
-    const n = Math.min(dst.length, src.length);
+    const n = Math.min(dst.length, src.length, Math.round(durationSec * rate));
     for (let i = 0; i < n; i++) {
-      const v = dst[i] + src[i];
+      const g = n - i < fade ? (n - i) / fade : 1;
+      const v = dst[i] + src[i] * g;
       dst[i] = v > 1 ? 1 : v < -1 ? -1 : v;
     }
   }
+}
+
+async function mixOriginalSound(musicBuffer, videoBlob, durationSec) {
+  const result = await decodeOriginalSound(videoBlob);
+  if (!result || result.decoded.sampleRate !== musicBuffer.sampleRate) return null;
+  addOriginalSound(musicBuffer, result.decoded, durationSec);
   return musicBuffer;
 }
 
-export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0, loop = false, credit, onProgress }) {
+// Punto 143, sin música: el sonido original (si se puede leer) con su
+// fundido final, el silencio del cierre y la campanita, para codificar en
+// AAC. null si no se pudo leer (entonces se copia tal cual, sin cierre de
+// sonido). Si el video no tiene sonido (`videoBlob` null), solo la
+// campanita.
+async function originalWithOutro(videoBlob, durationSec) {
+  let ctx;
+  let decoded = null;
+  if (videoBlob) {
+    const result = await decodeOriginalSound(videoBlob);
+    if (!result) return null;
+    ({ ctx, decoded } = result);
+  } else {
+    const Offline = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    if (!Offline) return null;
+    ctx = new Offline(2, SAMPLE_RATE, SAMPLE_RATE);
+  }
+  const out = ctx.createBuffer(2, Math.round((durationSec + OUTRO_SEC) * SAMPLE_RATE), SAMPLE_RATE);
+  if (decoded) {
+    if (decoded.sampleRate !== SAMPLE_RATE) return null;
+    addOriginalSound(out, decoded, durationSec);
+  }
+  addOutroChime(out, durationSec + CHIME_AT);
+  return out;
+}
+
+export function exportMomentVideoClip({
+  videoURL,
+  texts,
+  audioUrl,
+  startSec = 0,
+  loop = false,
+  credit,
+  authorName = "",
+  onProgress,
+}) {
   let canceled = false;
   let output = null;
   const inputs = [];
@@ -694,6 +785,7 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
     const mark = drawWatermark(logo);
     const markCorners = textLayer ? cornersFreeOfText(textLayer, mark, area) : null;
     textLayer = null;
+    const drawOutro = makeOutro({ width: WIDTH, height: HEIGHT, safe: SAFE, font: FONT, logo, name: authorName });
 
     output = new mb.Output({
       format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
@@ -712,14 +804,15 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
     let addAudio = async () => {};
     if (musicBlob && canAac) {
       // A) Música (y sonido original mezclado, si se puede) en AAC.
-      const segment = await audioSegment(musicBlob, startSec, duration, loop);
+      const segment = await audioSegment(musicBlob, startSec, duration, loop, OUTRO_SEC);
       check();
       let final = segment;
       if (originalTrack) {
-        const mixed = await mixOriginalSound(segment, videoBlob);
+        const mixed = await mixOriginalSound(segment, videoBlob, duration);
         if (mixed) final = mixed;
         else musicOnly = true;
       }
+      addOutroChime(final, duration + CHIME_AT);
       check();
       audioMode = "aac";
       const source = new mb.AudioBufferSource({ codec: "aac", quality: audioQuality });
@@ -755,8 +848,8 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
           for await (const packet of sink.packets(start)) {
             check();
             const ts = packet.timestamp - zero + offset;
-            if (ts >= duration) return;
-            await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
+            if (ts >= duration + OUTRO_SEC) return;
+            await source.add(mp3OutroPacket(packet, ts, duration), firstAdded ? { decoderConfig } : undefined);
             firstAdded = false;
             last = packet;
           }
@@ -769,7 +862,21 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
           start = head;
         }
       };
-    } else if (originalTrack) {
+    }
+    // Punto 143, sin música y con AAC: el sonido original con fundido final
+    // de 0,4 s y la campanita en el cierre (o solo la campanita si el video
+    // no tiene sonido). Si el sonido original no se puede leer, se copia
+    // tal cual, como antes (el cierre queda en silencio).
+    const outroOnly = !musicBlob && canAac ? await originalWithOutro(originalTrack ? videoBlob : null, duration) : null;
+    check();
+    if (outroOnly) {
+      audioMode = "aac";
+      const source = new mb.AudioBufferSource({ codec: "aac", quality: audioQuality });
+      output.addAudioTrack(source);
+      addAudio = async () => {
+        await source.add(outroOnly);
+      };
+    } else if (!musicBlob && originalTrack) {
       // Sin música: el sonido original, copiado tal cual.
       const codec = await originalTrack.getCodec();
       if (!codec || !output.format.getSupportedAudioCodecs().includes(codec)) throw exportError("unsupported");
@@ -808,9 +915,13 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
         ctx.drawImage(overlay, 0, 0);
         const [x, y] = watermarkPosition(Math.max(0, t), mark, area, markCorners);
         ctx.drawImage(mark, x, y);
-        await videoSource.add(Math.max(0, t), frame.duration > 0 ? frame.duration : 1 / FPS);
-        report(0.1 + 0.85 * Math.min(1, t / duration));
+        // Punto 143: el último cuadro no se mete en el cierre.
+        const at = Math.max(0, t);
+        const frameDuration = Math.min(frame.duration > 0 ? frame.duration : 1 / FPS, duration - at);
+        await videoSource.add(at, frameDuration > 0 ? frameDuration : 1 / FPS);
+        report(0.1 + 0.78 * Math.min(1, t / duration));
       }
+      await addOutroFrames(videoSource, ctx, drawOutro, duration, check, (p) => report(0.88 + 0.07 * p));
     };
     await Promise.all([addAudio(), addVideo()]);
     check();
