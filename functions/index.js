@@ -447,7 +447,13 @@ async function reviewMomentDownload(ref, data, momentId) {
       height: video.height,
     });
     review = result.blocked ? { status: "blocked", reason: result.reason } : { status: "ok" };
-    logger.info("revisión de descarga: lista", { momentId, status: review.status, reason: result.reason, attempts });
+    logger.info("revisión de descarga: lista", {
+      momentId,
+      status: review.status,
+      reason: result.reason,
+      frames: result.frames, // los cuadros que salieron (0..3)
+      attempts,
+    });
   } catch (err) {
     review = { status: "error" };
     logger.warn("revisión de descarga: falló", {

@@ -9,8 +9,13 @@
   Cómo:
   1. videoFrameGrid(): 4 cuadros del video (al 10 %, a la mitad, al 80 % y
      medio segundo antes del final, donde CapCut y TikTok ponen su cierre),
-     cada uno achicado a un cuadro de CELL × CELL, juntos en UNA imagen de
-     2 × 2. Vision cobra por imagen, así que 4 cuadros cuestan como 1.
+     juntos en UNA imagen de 2 × 2. Vision cobra por imagen, así que 4
+     cuadros cuestan como 1. Punto 139, arreglo A: cada cuadro se saca por
+     separado y, si no sale (el salto cayó donde no hay imagen: en los
+     videos de Instagram el audio suele durar más que la imagen), se prueba
+     un poco antes; el que no sale queda en negro y se revisa con los demás
+     (mínimo MIN_FRAMES). Arreglo B: cada cuadro va a su tamaño real (hasta
+     MAX_CELL de lado), sin achicarlo, para leer las marcas chicas.
   2. annotate(): una sola llamada a Vision con las revisiones pedidas
      (CHECKS). Vision se llama con la cuenta de servicio de la función
      (credenciales por defecto de Google Cloud): NO usa ninguna API key.
@@ -33,8 +38,11 @@ const fs = require("fs/promises");
 const { execFile } = require("child_process");
 const logger = require("firebase-functions/logger");
 
-const CELL = 960; // lado de cada cuadro en la cuadrícula
-const GRID = CELL * 2;
+// Lado más largo de cada cuadro en la cuadrícula (un video de Momentos es
+// de hasta 1280: va a su tamaño real). La cuadrícula es de 2 × 2 cuadros.
+const MAX_CELL = 1280;
+// Con menos cuadros que estos, la revisión se da por fallida ("error").
+const MIN_FRAMES = 2;
 
 // Revisiones disponibles: qué se le pide a Vision para cada una.
 const CHECKS = {
@@ -62,48 +70,101 @@ function run(cmd, args, timeoutMs) {
   });
 }
 
-// Dónde queda la imagen dentro de su cuadro de CELL × CELL (achicada sin
-// deformar y centrada, con negro alrededor). width/height: los del
-// documento; si faltan, se asume que llena el cuadro.
-function contentRect(width, height) {
-  if (!(width > 0 && height > 0)) return { x: 0, y: 0, w: CELL, h: CELL };
-  const s = Math.min(CELL / width, CELL / height);
-  const w = width * s;
-  const h = height * s;
-  return { x: (CELL - w) / 2, y: (CELL - h) / 2, w, h };
+// Tamaño de cada cuadro en la cuadrícula: el del video (width/height del
+// documento), achicado solo si pasa de MAX_CELL; en números pares (lo pide
+// el JPEG). Si faltan, 720 × 1280 (un Momento vertical).
+function cellSize(width, height) {
+  const w0 = width > 0 ? width : 720;
+  const h0 = height > 0 ? height : 1280;
+  const s = Math.min(1, MAX_CELL / Math.max(w0, h0));
+  const even = (n) => Math.max(2, Math.round((n * s) / 2) * 2);
+  return { w: even(w0), h: even(h0) };
+}
+
+async function fileHasData(file) {
+  const st = await fs.stat(file).catch(() => null);
+  return !!(st && st.size > 0);
+}
+
+// Un cuadro del video en `out` (JPEG de cell.w × cell.h; si el video tiene
+// otra forma, centrado con negro alrededor). `seek`: ["-ss", segundos] o
+// ["-sseof", segundos desde el final, negativo]. true si salió.
+async function extractFrame(ffmpegPath, input, seek, cell, out) {
+  await fs.rm(out, { force: true }).catch(() => {});
+  const vf =
+    `scale=${cell.w}:${cell.h}:force_original_aspect_ratio=decrease,` +
+    `pad=${cell.w}:${cell.h}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1`;
+  try {
+    await run(
+      ffmpegPath,
+      ["-hide_banner", "-loglevel", "error", ...seek, "-i", input, "-frames:v", "1", "-vf", vf, "-q:v", "2", "-y", out],
+      30000
+    );
+  } catch {
+    return false;
+  }
+  return fileHasData(out);
+}
+
+// Los saltos de cada uno de los 4 cuadros, en orden de preferencia: si el
+// primero no da imagen, el siguiente (un poco antes).
+function frameSeeks(duration) {
+  const d = Math.max(0.5, Number(duration) || 0);
+  const at = (t) => ["-ss", Math.max(0, t).toFixed(2)];
+  return [
+    [at(Math.min(1, d * 0.1)), at(0)],
+    [at(d * 0.5), at(d * 0.4)],
+    [at(d * 0.8), at(d * 0.65)],
+    // El último, contado desde el final; si ahí ya no hay imagen, antes.
+    [["-sseof", "-0.6"], ["-sseof", "-1.5"], ["-sseof", "-3"], at(d * 0.9), at(d * 0.75)],
+  ];
 }
 
 // La cuadrícula de 2 × 2 en JPEG. downloadVideo(dest): baja el video a ese
 // archivo (videoStorage.downloadVideoFile). duration en segundos.
-// Devuelve { image: Buffer, rect } (rect: contentRect, el mismo en las 4).
+// Devuelve { image: Buffer, cell: { w, h }, frames: [índices que salieron] }.
+// Orden de los cuadros: 0 arriba izq., 1 arriba der., 2 abajo izq., 3 abajo der.
 async function videoFrameGrid({ downloadVideo, duration, width, height }) {
   const ffmpegPath = require("ffmpeg-static");
   if (!ffmpegPath) throw new Error("ffmpeg no disponible");
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), "vision-"));
   const input = path.join(dir, "video.mp4");
   const output = path.join(dir, "grid.jpg");
+  const cell = cellSize(width, height);
   try {
     await downloadVideo(input);
-    const d = Math.max(0.5, Number(duration) || 0);
+
+    const frameFiles = [];
+    const frames = [];
+    const seeks = frameSeeks(duration);
+    for (let i = 0; i < seeks.length; i++) {
+      const file = path.join(dir, `frame${i}.jpg`);
+      let ok = false;
+      for (const seek of seeks[i]) {
+        ok = await extractFrame(ffmpegPath, input, seek, cell, file);
+        if (ok) break;
+      }
+      frameFiles.push(ok ? file : null);
+      if (ok) frames.push(i);
+    }
+    if (frames.length < MIN_FRAMES) {
+      throw new Error(`solo salieron ${frames.length} cuadros del video`);
+    }
+
+    // Los que no salieron van en negro (no se repite otro: contaría dos veces).
     const args = ["-hide_banner", "-loglevel", "error"];
-    [Math.min(1, d * 0.1), d * 0.5, d * 0.8].forEach((t) => {
-      args.push("-ss", Math.max(0, Math.min(t, d - 0.6)).toFixed(2), "-i", input);
+    frameFiles.forEach((file) => {
+      if (file) args.push("-i", file);
+      else args.push("-f", "lavfi", "-i", `color=c=black:s=${cell.w}x${cell.h}:d=1`);
     });
-    // El último, contado desde el final (no depende de que la duración del
-    // documento sea exacta).
-    args.push("-sseof", "-0.6", "-i", input);
-    const cells = [0, 1, 2, 3]
-      .map(
-        (i) =>
-          `[${i}:v]scale=${CELL}:${CELL}:force_original_aspect_ratio=decrease,` +
-          `pad=${CELL}:${CELL}:(ow-iw)/2:(oh-ih)/2:color=black,setsar=1,format=yuvj420p[v${i}]`
-      )
-      .join(";");
-    const filter = `${cells};[v0][v1][v2][v3]xstack=inputs=4:layout=0_0|${CELL}_0|0_${CELL}|${CELL}_${CELL}[out]`;
+    const cells = [0, 1, 2, 3].map((i) => `[${i}:v]format=yuvj420p,setsar=1[v${i}]`).join(";");
+    const layout = `0_0|${cell.w}_0|0_${cell.h}|${cell.w}_${cell.h}`;
+    const filter = `${cells};[v0][v1][v2][v3]xstack=inputs=4:layout=${layout}[out]`;
     args.push("-filter_complex", filter, "-map", "[out]", "-frames:v", "1", "-q:v", "3", "-y", output);
     await run(ffmpegPath, args, 60000);
+    if (!(await fileHasData(output))) throw new Error("ffmpeg no armó la cuadrícula");
     const image = await fs.readFile(output);
-    return { image, rect: contentRect(width, height) };
+    return { image, cell, frames };
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }
@@ -162,10 +223,19 @@ const BRAND_COMPACT = ["tiktok", "capcut", "instagram", "facebook", "douyin", "�
 const BRAND_WORDS = ["kwai", "likee", "reels"];
 const LOGO_BRANDS = ["tiktok", "capcut", "instagram", "facebook", "kwai", "likee", "douyin"];
 const LOGO_MIN_SCORE = 0.7;
-// Un @usuario cuenta si está fuera del centro del cuadro (donde lo ponen
-// esas apps) y aparece en al menos HANDLE_MIN_FRAMES de los 4 cuadros.
+// La marca con el @usuario (punto 139, arreglo C). Solo cuenta lo que está
+// fuera del centro del cuadro (donde lo ponen esas apps). Se bloquea si:
+// - el MISMO nombre sale en HANDLE_MIN_FRAMES o más cuadros, aunque Vision
+//   lea el "@" como otra letra ("@thedark…", "sthedark…", "gthedark…"), y
+//   el nombre parece un usuario: alguna vez salió con "@", o tiene "_",
+//   "." o números, o es muy largo (LONG_NAME letras);
+// - o un nombre así tiene el ícono de la app pegado al lado, en la misma
+//   línea (Vision lee el ícono de Instagram como "o" o "ο").
 const HANDLE_MIN_FRAMES = 2;
-const HANDLE_RE = /^@[\p{L}\p{N}._]{2,30}$/u;
+const LONG_NAME = 15;
+const USER_CORE_RE = /^[\p{L}\p{N}._]{3,30}$/u;
+const AT_MISREADS = new Set(["s", "g", "q", "o", "0", "a", "e"]);
+const ICON_GLYPHS = new Set(["o", "ο", "0", "©", "®", "(o", "(ο", "o)", "ο)", "(0", "j", "d", "♪", "♫"]);
 
 function plain(text) {
   return String(text || "")
@@ -210,26 +280,56 @@ function wordsOf(res) {
 }
 
 // De qué cuadro (0..3) es un punto de la cuadrícula, y dónde cae dentro de
-// la imagen de ese cuadro (0..1 en cada eje).
-function locate(cx, cy, rect) {
-  const col = cx >= CELL ? 1 : 0;
-  const row = cy >= CELL ? 1 : 0;
+// ese cuadro (0..1 en cada eje). cell: el de videoFrameGrid.
+function locate(cx, cy, cell) {
+  const col = cx >= cell.w ? 1 : 0;
+  const row = cy >= cell.h ? 1 : 0;
   return {
     frame: row * 2 + col,
-    rx: (cx - col * CELL - rect.x) / rect.w,
-    ry: (cy - row * CELL - rect.y) / rect.h,
+    rx: (cx - col * cell.w) / cell.w,
+    ry: (cy - row * cell.h) / cell.h,
   };
 }
 
-// res: respuesta de annotate() con "otherAppMarks"; rect: el de
+function isNearEdge(rx, ry) {
+  return rx < 0.3 || rx > 0.7 || ry < 0.25 || ry > 0.75;
+}
+
+// Un nombre "parece usuario" si tiene "_", "." o números, o es muy largo.
+// Siempre con al menos 3 letras (una hora o un año no cuentan).
+function looksLikeUser(core) {
+  if (!/\p{L}.*\p{L}.*\p{L}/u.test(core)) return false;
+  return /[._\p{N}]/u.test(core) || core.length >= LONG_NAME;
+}
+
+// Las formas posibles del nombre de usuario de una palabra leída:
+// [{ core, hadAt }]. "@thedark…" → thedark… (con @); "sthedark…" →
+// sthedark… y thedark… (la "s" pudo ser el "@"). [] si no parece un nombre.
+function handleCores(text) {
+  const t = plain(text)
+    .replace(/[^\p{L}\p{N}._@]/gu, "")
+    .replace(/\.+$/, "");
+  if (t.startsWith("@")) {
+    const core = t.slice(1);
+    return USER_CORE_RE.test(core) && /\p{L}/u.test(core) ? [{ core, hadAt: true }] : [];
+  }
+  if (!USER_CORE_RE.test(t)) return [];
+  const out = [{ core: t, hadAt: false }];
+  if (t.length > 4 && AT_MISREADS.has(t[0])) out.push({ core: t.slice(1), hadAt: false });
+  return out;
+}
+
+// res: respuesta de annotate() con "otherAppMarks"; cell: el de
 // videoFrameGrid. Devuelve { blocked, reason, found }:
 // - reason "brand_text": se leyó el nombre de una de esas apps;
 // - reason "brand_logo": Vision reconoció su logo;
-// - reason "handle": un @usuario cerca de los bordes en 2 o más cuadros.
+// - reason "handle_repeated": el mismo @usuario cerca de los bordes en 2 o
+//   más cuadros (ver HANDLE_MIN_FRAMES);
+// - reason "handle_icon": un @usuario con el ícono de la app al lado.
 // El texto que la persona escribe en su Momento NO está en el archivo de
 // video (se guarda aparte, en `texts`, y la app lo dibuja encima), así que
 // Vision no lo ve y no puede bloquear por error un @ escrito por ella.
-function findOtherAppMarks(res, rect) {
+function findOtherAppMarks(res, cell) {
   const fullText = plain(res.textAnnotations && res.textAnnotations[0] && res.textAnnotations[0].description);
   const compact = fullText.replace(/[^\p{L}\p{N}]/gu, "");
   const words = wordsOf(res);
@@ -244,36 +344,70 @@ function findOtherAppMarks(res, rect) {
     .map((l) => plain(l.description))
     .filter((d) => LOGO_BRANDS.some((b) => d.replace(/\s+/g, "").includes(b)));
 
-  const handleFrames = new Set();
-  const handles = [];
-  for (const w of words) {
-    if (!HANDLE_RE.test(w.text)) continue;
-    const { frame, rx, ry } = locate((w.box.x0 + w.box.x1) / 2, (w.box.y0 + w.box.y1) / 2, rect);
-    const nearEdge = rx < 0.3 || rx > 0.7 || ry < 0.25 || ry > 0.75;
-    handles.push({ text: w.text, frame, nearEdge, rx: Math.round(rx * 100) / 100, ry: Math.round(ry * 100) / 100 });
-    if (nearEdge) handleFrames.add(frame);
+  // Cada palabra con su cuadro y si está cerca del borde.
+  const placed = words.map((w) => {
+    const { frame, rx, ry } = locate((w.box.x0 + w.box.x1) / 2, (w.box.y0 + w.box.y1) / 2, cell);
+    return { ...w, frame, rx, ry, nearEdge: isNearEdge(rx, ry) };
+  });
+  const icons = placed.filter((w) => ICON_GLYPHS.has(plain(w.text).trim()));
+
+  const cores = new Map(); // nombre → { frames: Set, hadAt }
+  const handles = []; // para los registros
+  let iconMatch = null;
+  for (const w of placed) {
+    const forms = handleCores(w.text);
+    if (!forms.length || !w.nearEdge) continue;
+    const userLike = forms.some((f) => f.hadAt || looksLikeUser(f.core));
+    if (userLike) {
+      handles.push({ text: w.text, frame: w.frame, rx: Math.round(w.rx * 100) / 100, ry: Math.round(w.ry * 100) / 100 });
+    }
+    for (const f of forms) {
+      const entry = cores.get(f.core) || { frames: new Set(), hadAt: false };
+      entry.frames.add(w.frame);
+      entry.hadAt = entry.hadAt || f.hadAt;
+      cores.set(f.core, entry);
+    }
+    // ¿El ícono pegado al lado, en la misma línea y el mismo cuadro?
+    if (userLike && !iconMatch) {
+      const h = Math.max(1, w.box.y1 - w.box.y0);
+      const cy = (w.box.y0 + w.box.y1) / 2;
+      const icon = icons.find((ic) => {
+        if (ic.frame !== w.frame) return false;
+        if (Math.abs((ic.box.y0 + ic.box.y1) / 2 - cy) > h) return false;
+        const gap = ic.box.x1 <= w.box.x0 ? w.box.x0 - ic.box.x1 : ic.box.x0 - w.box.x1;
+        return gap >= -h * 0.5 && gap <= h * 2.5;
+      });
+      if (icon) iconMatch = { text: w.text, icon: icon.text, frame: w.frame };
+    }
+  }
+  let repeated = null;
+  for (const [core, e] of cores) {
+    if (e.frames.size >= HANDLE_MIN_FRAMES && core.length >= 3 && (e.hadAt || looksLikeUser(core))) {
+      repeated = { core, frames: [...e.frames] };
+      break;
+    }
   }
 
-  const found = { brandText, brandLogo, handles };
+  const found = { brandText, brandLogo, handles, repeated, iconMatch };
   if (VISION_DEBUG_LOG) {
-    logger.info("vision: lo que leyó", { text: fullText.slice(0, 300), ...found });
+    logger.info("vision: lo que leyó", { text: fullText.slice(0, 400), ...found });
   }
   if (brandText.length) return { blocked: true, reason: "brand_text", found };
   if (brandLogo.length) return { blocked: true, reason: "brand_logo", found };
-  if (handleFrames.size >= HANDLE_MIN_FRAMES) return { blocked: true, reason: "handle", found };
+  if (repeated) return { blocked: true, reason: "handle_repeated", found };
+  if (iconMatch) return { blocked: true, reason: "handle_icon", found };
   return { blocked: false, reason: null, found };
 }
 
-// Todo junto, para un video: { blocked, reason, found }.
+// Todo junto, para un video: { blocked, reason, found, frames }.
 async function checkVideoForOtherAppMarks({ downloadVideo, duration, width, height }) {
-  const { image, rect } = await videoFrameGrid({ downloadVideo, duration, width, height });
+  const { image, cell, frames } = await videoFrameGrid({ downloadVideo, duration, width, height });
   const res = await annotate(image, ["otherAppMarks"]);
-  return findOtherAppMarks(res, rect);
+  return { ...findOtherAppMarks(res, cell), frames };
 }
 
 module.exports = {
   CHECKS,
-  GRID,
   videoFrameGrid,
   annotate,
   findOtherAppMarks,
