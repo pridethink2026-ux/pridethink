@@ -54,6 +54,18 @@
   - cleanupOrphanPostFiles revisa también momentVideos/: carpetas sin
     momento y con más de 1 día sin cambios.
 
+  Punto 139 (fase 3 del punto 133) — revisar con Cloud Vision si un
+  Momento de video trae la marca de otra app, antes de dejar descargarlo
+  con el logo de Pridethink (src/momentVideoDownload.js):
+  - reviewMomentDownload: cuando approveMomentVideo aprueba el video,
+    revisa 4 cuadros (visionCheck.js) y escribe en el momento
+    downloadReview: { status: "ok" | "blocked" | "error", ... }.
+  - retryMomentDownloadReviews: cada hora, vuelve a intentar los que
+    quedaron en "error" (hasta REVIEW_MAX_ATTEMPTS veces).
+  firestore.rules no cambia: un momento no se puede editar desde la app
+  (allow update: if false) ni crear con ese campo, así que solo el
+  servidor puede escribirlo.
+
   Subir: npx firebase deploy --only functions (o npm run deploy:functions
   desde la raíz del proyecto).
 */
@@ -65,7 +77,9 @@ const { getStorage } = require("firebase-admin/storage");
 // depende de dónde se guardan los videos). Las fotos siguen aquí.
 const videoStorage = require("./videoStorage");
 const { getMessaging } = require("firebase-admin/messaging");
-const { onDocumentCreated, onDocumentDeleted } = require("firebase-functions/v2/firestore");
+const { onDocumentCreated, onDocumentDeleted, onDocumentUpdated } = require("firebase-functions/v2/firestore");
+// Punto 139: revisión con Cloud Vision (ver visionCheck.js).
+const visionCheck = require("./visionCheck");
 const { onSchedule } = require("firebase-functions/v2/scheduler");
 const { setGlobalOptions } = require("firebase-functions/v2");
 const logger = require("firebase-functions/logger");
@@ -407,6 +421,85 @@ exports.approveMomentVideo = onDocumentCreated("moments/{momentId}", async (even
     extraOnApprove: (urls) => ({ imageURL: urls.posterUrl }),
   });
 });
+
+// ---------------------------------------------------------------------------
+// Punto 139 — revisión de la descarga de un Momento de video (Cloud Vision)
+// ---------------------------------------------------------------------------
+
+const REVIEW_MAX_ATTEMPTS = 5;
+// Memoria para bajar el video (hasta 40 MB) y sacar los cuadros con ffmpeg.
+// concurrency 1: una revisión por instancia, para no quedarse sin memoria.
+const REVIEW_OPTIONS = { memory: "1GiB", timeoutSeconds: 120, concurrency: 1 };
+
+// Revisa el video del momento y escribe downloadReview. Nunca lanza: si
+// Vision (o ffmpeg) falla, queda "error" y lo reintenta
+// retryMomentDownloadReviews.
+async function reviewMomentDownload(ref, data, momentId) {
+  const video = data.video || {};
+  const paths = videoStorage.momentVideoPaths(data.authorId, momentId);
+  const attempts = ((data.downloadReview && data.downloadReview.attempts) || 0) + 1;
+  let review;
+  try {
+    const result = await visionCheck.checkVideoForOtherAppMarks({
+      downloadVideo: (dest) => videoStorage.downloadVideoFile(paths.video, dest),
+      duration: video.duration,
+      width: video.width,
+      height: video.height,
+    });
+    review = result.blocked ? { status: "blocked", reason: result.reason } : { status: "ok" };
+    logger.info("revisión de descarga: lista", { momentId, status: review.status, reason: result.reason, attempts });
+  } catch (err) {
+    review = { status: "error" };
+    logger.warn("revisión de descarga: falló", {
+      momentId,
+      attempts,
+      code: err && err.code,
+      err: String((err && err.message) || err).slice(0, 300),
+      stderr: err && err.stderr,
+    });
+  }
+  try {
+    await ref.update({
+      downloadReview: { ...review, attempts, reviewedAt: FieldValue.serverTimestamp() },
+    });
+  } catch {
+    logger.info("revisión de descarga: el momento ya no existe", { momentId });
+  }
+}
+
+// Cuando approveMomentVideo pasa el video a "approved" (y solo esa vez).
+exports.reviewMomentDownload = onDocumentUpdated({ document: "moments/{momentId}", ...REVIEW_OPTIONS }, async (event) => {
+  const before = event.data && event.data.before.data();
+  const after = event.data && event.data.after.data();
+  if (!after || !after.video || after.video.status !== "approved") return;
+  if (before && before.video && before.video.status === "approved") return;
+  if (after.downloadReview) return;
+  await reviewMomentDownload(event.data.after.ref, after, event.params.momentId);
+});
+
+// Cada hora: los que quedaron en "error" (Vision caído, o el tope de
+// solicitudes por minuto), mientras el momento no haya vencido.
+exports.retryMomentDownloadReviews = onSchedule(
+  { schedule: "every 60 minutes", ...REVIEW_OPTIONS, timeoutSeconds: 540 },
+  async () => {
+    const now = Date.now();
+    const snap = await getFirestore()
+      .collection("moments")
+      .where("downloadReview.status", "==", "error")
+      .limit(20)
+      .get();
+    let retried = 0;
+    for (const docSnap of snap.docs) {
+      const data = docSnap.data();
+      const expire = millis(data.expireAt);
+      if (expire && expire <= now) continue;
+      if (((data.downloadReview && data.downloadReview.attempts) || 0) >= REVIEW_MAX_ATTEMPTS) continue;
+      retried += 1;
+      await reviewMomentDownload(docSnap.ref, data, docSnap.id);
+    }
+    logger.info("revisión de descarga: reintentos", { found: snap.size, retried });
+  }
+);
 
 // ---------------------------------------------------------------------------
 // Punto 101, parte 6 — limpieza de Storage de los posts

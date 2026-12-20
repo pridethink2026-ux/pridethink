@@ -23,7 +23,8 @@ import { exportMomentVideo, exportMomentVideoClip } from "./momentVideoExport";
   Momento de VIDEO (punto 137, fase 2): con `videoURL` (y `texts`) arma el
   video con exportMomentVideoClip; `audioUrl` y `credit` solo si tiene
   música. `gate` (momentVideoDownload.js): "allowed" arma el video;
-  "reviewing" y "unavailable" solo muestran el aviso (sin armar nada).
+  "reviewing", "unavailable" (tiene la marca de otra app) y "retry" (la
+  revisión falló, punto 139) solo muestran el aviso (sin armar nada).
   Si el teléfono no pudo mezclar el sonido original con la música, avisa
   que salió solo con la música.
 */
@@ -164,7 +165,11 @@ export default function MomentDownloadSheet({
       {blocked && (
         // Punto 137: la descarga de este video todavía no se puede.
         <p style={styles.text} role="status">
-          {gate === "reviewing" ? t("moments.downloadReviewing") : t("moments.downloadUnavailable")}
+          {gate === "reviewing"
+            ? t("moments.downloadReviewing")
+            : gate === "retry"
+              ? t("moments.downloadRetryLater")
+              : t("moments.downloadUnavailable")}
         </p>
       )}
       {!blocked && state.status === "working" && (

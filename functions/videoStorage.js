@@ -63,6 +63,12 @@ async function getVideoPlaybackUrls(paths) {
   return { url, posterUrl };
 }
 
+// Baja el video a un archivo local de la función (punto 139: para sacar
+// los cuadros que revisa Cloud Vision). `videoPath`: paths.video.
+async function downloadVideoFile(videoPath, destination) {
+  await getStorage().bucket().file(videoPath).download({ destination });
+}
+
 // Borra el video y la miniatura (si no existen, no pasa nada).
 async function deleteVideoFiles(paths) {
   const bucket = getStorage().bucket();
@@ -136,6 +142,7 @@ module.exports = {
   momentVideoPaths,
   getVideoFilesInfo,
   getVideoPlaybackUrls,
+  downloadVideoFile,
   deleteVideoFiles,
   deletePostVideoFolder,
   deleteMomentVideoFolder,
