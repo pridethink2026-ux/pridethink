@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { collection, getDocs } from "firebase/firestore";
+import { collection, getDocsFromCache, getDocsFromServer } from "firebase/firestore";
 import { app, db } from "./firebase";
 
 /*
@@ -63,6 +63,10 @@ import { app, db } from "./firebase";
   vuelve a pedir en segundo plano UNA vez por sesión: si cambió, se guarda
   y se avisa a las pantallas abiertas (useMusicLibrary). Sin copia (la
   primera vez), se espera al servidor como antes.
+  Punto 141: la copia se guarda SOLO con una respuesta del servidor
+  (getDocsFromServer). Con getDocs, Firestore a veces contestaba desde su
+  propia caché, que puede tener solo parte de las fichas, y la copia
+  quedaba incompleta (10 por estilo). La copia vieja (v1) se borra sola.
   preloadMusicLibrary(): la pide antes de que haga falta (al tocar "+").
 */
 
@@ -112,7 +116,10 @@ let currentLibrary = null;
 const libraryListeners = new Set();
 let refreshedThisSession = false;
 
-const CATALOG_CACHE_KEY = "pt.musicCatalog.v1";
+// v2 (punto 141): solo con respuestas del servidor. La v1 pudo guardarse
+// desde la caché de Firestore, incompleta: se ignora y se borra.
+const CATALOG_CACHE_KEY = "pt.musicCatalog.v2";
+const OLD_CATALOG_CACHE_KEYS = ["pt.musicCatalog.v1"];
 // Los campos de la ficha que se guardan (los que lee normalizeCatalog).
 const CACHED_FIELDS = [
   "title",
@@ -244,23 +251,41 @@ function pickFields(data) {
   return out;
 }
 
-// { entries: [{ id, data }], failed }: failed = no se pudo leer por algo
-// que se puede reintentar (sin red). "Permiso denegado" (reglas sin
-// publicar) no es falla: simplemente todavía no hay catálogo.
+// { entries: [{ id, data }], saveable, failed }.
+// Punto 141: se le pregunta SOLO al servidor (getDocsFromServer). getDocs,
+// sin red o si la red tarda, contesta con la caché de Firestore, que va
+// borrando fichas viejas para hacer lugar (mensajes, posts…) y puede tener
+// solo una parte: eso se guardaba como copia y quedaban 10 por estilo.
+// - saveable: la respuesta es la del servidor, se puede guardar.
+// - failed: no se pudo leer del servidor (se reintenta en el próximo
+//   pedido); entries trae lo que haya en la caché de Firestore, solo para
+//   mostrar, NUNCA se guarda.
+// "Permiso denegado" (reglas sin publicar) no es falla: todavía no hay
+// catálogo (no se guarda, para no quedar con la lista vacía).
 async function loadCatalog() {
+  const ref = collection(db, "musicTracks");
+  const toEntries = (snap) => snap.docs.map((s) => ({ id: s.id, data: pickFields(s.data()) }));
   try {
-    const snap = await getDocs(collection(db, "musicTracks"));
-    return { entries: snap.docs.map((s) => ({ id: s.id, data: pickFields(s.data()) })), failed: false };
+    const snap = await getDocsFromServer(ref);
+    return { entries: toEntries(snap), saveable: true, failed: false };
   } catch (err) {
-    if (err && err.code === "permission-denied") return { entries: [], failed: false };
-    console.error("Música: no se pudo leer el catálogo", err);
-    return { entries: [], failed: true };
+    if (err && err.code === "permission-denied") return { entries: [], saveable: false, failed: false };
+    console.warn("Música: el servidor no respondió; se usa lo que haya en el teléfono", err && (err.code || err.message));
+  }
+  try {
+    const snap = await getDocsFromCache(ref);
+    return { entries: toEntries(snap), saveable: false, failed: true };
+  } catch {
+    return { entries: [], saveable: false, failed: true };
   }
 }
 
-// La copia del catálogo guardada en el teléfono (punto 140), o null.
+// La copia del catálogo guardada en el teléfono (punto 140), o null. Las
+// copias de antes (OLD_CATALOG_CACHE_KEYS, que pudieron quedar
+// incompletas, punto 141) se borran solas.
 function readCachedCatalog() {
   try {
+    OLD_CATALOG_CACHE_KEYS.forEach((key) => localStorage.removeItem(key));
     const raw = localStorage.getItem(CATALOG_CACHE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw);
@@ -308,8 +333,13 @@ function refreshInBackground(json, cachedRaw) {
   if (refreshedThisSession) return;
   refreshedThisSession = true;
   loadCatalog().then((catalog) => {
-    if (catalog.failed) {
-      refreshedThisSession = false; // sin red: se reintenta en el próximo pedido
+    if (!catalog.saveable) {
+      // Sin respuesta del servidor: la copia queda como está y se
+      // reintenta en el próximo pedido.
+      if (catalog.failed) {
+        refreshedThisSession = false;
+        libraryPromise = null; // el próximo pedido arma de la copia y reintenta
+      }
       return;
     }
     if (JSON.stringify(catalog.entries) === cachedRaw) return;
@@ -332,11 +362,13 @@ export function loadMusicLibrary() {
         }
         // La primera vez: se espera al servidor, como antes.
         const catalog = await loadCatalog();
-        if (catalog.failed) {
-          if (libraryPromise === promise) libraryPromise = null;
-        } else {
+        if (catalog.saveable) {
           saveCachedCatalog(catalog.entries);
           refreshedThisSession = true;
+        } else if (catalog.failed && libraryPromise === promise) {
+          // Se muestra lo que haya, sin guardarlo; el próximo pedido
+          // vuelve a preguntarle al servidor.
+          libraryPromise = null;
         }
         return buildLibrary(json, catalog.entries);
       })
