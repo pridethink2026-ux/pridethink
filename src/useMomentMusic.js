@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { DEBUG } from "./debug";
 import { MOMENT_DURATION_MS } from "./moments";
-import { loadMusicLibrary, trackFileFor } from "./musicLibrary";
+import { loadMusicLibrary, subscribeMusicLibrary, trackFileFor } from "./musicLibrary";
 
 /*
   useMomentMusic
@@ -129,6 +129,10 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
   const startedRef = useRef(null); // momento que ya arrancó desde startSec
   const playForRef = useRef(null); // momento del último play() (para "playing")
   const wantsLibrary = !!(music || nextMusic);
+
+  // Punto 140: la biblioteca puede salir de la copia del teléfono; si la
+  // actualización en segundo plano trae una canción nueva, se toma.
+  useEffect(() => subscribeMusicLibrary(setLibrary), []);
 
   useEffect(() => {
     if (!wantsLibrary || library) return;

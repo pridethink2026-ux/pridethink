@@ -13,12 +13,25 @@ import { useLanguage } from "./LanguageContext";
 import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
-import { maxStartSec } from "./musicLibrary";
+import { maxStartSec, preloadMusicChunks, preloadMusicLibrary } from "./musicLibrary";
 import { unlockMomentMusic } from "./useMomentMusic";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
-const MomentMusicStep = lazyWithReload(() => import(/* webpackChunkName: "moment-music" */ "./MomentMusicStep"));
+const loadMusicStep = () => import(/* webpackChunkName: "moment-music" */ "./MomentMusicStep");
+const MomentMusicStep = lazyWithReload(loadMusicStep);
+
+// Punto 140: la pantalla de música y la lista de canciones se piden ANTES
+// de que hagan falta, para que "Elige una canción" salga al instante
+// también en el iPhone, donde la compresión del video frenaba la carga.
+// - Al abrir la app (cuando el teléfono está libre): solo las partes de la
+//   app (pantalla de música y las 27 de Musopen), sin pedir nada al servidor.
+// - Al tocar "+": la lista entera (de la copia del teléfono si la hay; el
+//   catálogo se actualiza detrás), antes de elegir el video.
+function warmMusicStep() {
+  loadMusicStep().catch(() => {});
+  preloadMusicChunks();
+}
 
 /*
   MomentsStrip
@@ -236,6 +249,17 @@ export default function MomentsStrip({ currentUid, myProfile }) {
 
   const handleTrimCancel = useCallback(() => setTrimVideo(null), []);
 
+  // Punto 140: calentar la pantalla de música cuando el teléfono esté libre.
+  useEffect(() => {
+    if (!currentUid) return undefined;
+    if (typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(warmMusicStep, { timeout: 5000 });
+      return () => window.cancelIdleCallback(id);
+    }
+    const id = setTimeout(warmMusicStep, 3000);
+    return () => clearTimeout(id);
+  }, [currentUid]);
+
   if (!currentUid) return null;
 
   const hasMine = myMoments.length > 0;
@@ -251,6 +275,10 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     }
     setMessage(null);
     setSongToUse(song);
+    // Punto 140: la lista de canciones, antes de elegir el video (no se
+    // espera: el selector se tiene que abrir en este mismo toque).
+    preloadMusicLibrary();
+    loadMusicStep().catch(() => {});
     // Android: primero el menú, para poder abrir la cámara (punto 134).
     if (IS_ANDROID) {
       setPickerOpen(true);

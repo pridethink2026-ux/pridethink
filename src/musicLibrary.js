@@ -51,6 +51,19 @@ import { app, db } from "./firebase";
   Todo se baja recién cuando hace falta (créditos, selector, un momento
   con música). La promesa se guarda para pedirla una sola vez; si falla
   algo que no sea "permiso denegado", el próximo pedido lo reintenta.
+
+  Copia en el teléfono (punto 140): getDocs le pregunta SIEMPRE al
+  servidor (la caché de Firestore solo se usa sin red), y en el iPhone esa
+  respuesta tardaba mucho mientras se comprimía un video (Safari comprime
+  en el mismo hilo que la pantalla, y Firestore guarda la respuesta en su
+  base local, lenta en Safari, antes de entregarla). Por eso las fichas
+  del catálogo (solo texto: nombre, autor, estilo, duración, licencia y
+  enlaces; nunca el audio) se guardan en localStorage (CATALOG_CACHE_KEY).
+  Con copia, la biblioteca sale al instante desde ella, y el catálogo se
+  vuelve a pedir en segundo plano UNA vez por sesión: si cambió, se guarda
+  y se avisa a las pantallas abiertas (useMusicLibrary). Sin copia (la
+  primera vez), se espera al servidor como antes.
+  preloadMusicLibrary(): la pide antes de que haga falta (al tocar "+").
 */
 
 // Estilos, en el orden en que se muestran. "clasica" son las de Musopen
@@ -93,6 +106,32 @@ const CC_BY = /^CC BY [34]\.0$/;
 const CC0 = "CC0 1.0";
 
 let libraryPromise = null;
+// La biblioteca ya armada (para mostrarla sin esperar) y quién quiere
+// enterarse si cambia con la actualización en segundo plano.
+let currentLibrary = null;
+const libraryListeners = new Set();
+let refreshedThisSession = false;
+
+const CATALOG_CACHE_KEY = "pt.musicCatalog.v1";
+// Los campos de la ficha que se guardan (los que lee normalizeCatalog).
+const CACHED_FIELDS = [
+  "title",
+  "author",
+  "style",
+  "duration",
+  "license",
+  "licenseUrl",
+  "sourceUrl",
+  "sourceName",
+  "downloaded",
+  "changes",
+  "creditExtra",
+  "active",
+  "fileVersion",
+  "performer",
+  "mood",
+  "kind",
+];
 
 const both = (text) => ({ es: text, en: text });
 
@@ -138,9 +177,7 @@ function normalizeMusopen(track) {
 
 // null si a la ficha le falta algo o la licencia no es la que corresponde:
 // CC BY en los estilos de siempre; CC0 1.0 solo en "clasica" y "naturaleza".
-function normalizeCatalog(snap) {
-  const d = snap.data();
-  const id = snap.id;
+function normalizeCatalog({ id, data: d }) {
   const title = cleanText(d.title, 120);
   const author = cleanText(d.author, 120);
   const license = cleanText(d.license, 20);
@@ -198,75 +235,168 @@ function normalizeCatalog(snap) {
   };
 }
 
-// { tracks, failed }: failed = no se pudo leer por algo que se puede
-// reintentar (sin red). "Permiso denegado" (reglas sin publicar) no es
-// falla: simplemente todavía no hay catálogo.
+// Solo los campos de CACHED_FIELDS (todos texto, números o sí/no).
+function pickFields(data) {
+  const out = {};
+  CACHED_FIELDS.forEach((key) => {
+    if (data[key] !== undefined) out[key] = data[key];
+  });
+  return out;
+}
+
+// { entries: [{ id, data }], failed }: failed = no se pudo leer por algo
+// que se puede reintentar (sin red). "Permiso denegado" (reglas sin
+// publicar) no es falla: simplemente todavía no hay catálogo.
 async function loadCatalog() {
   try {
     const snap = await getDocs(collection(db, "musicTracks"));
-    return { tracks: snap.docs.map(normalizeCatalog).filter(Boolean), failed: false };
+    return { entries: snap.docs.map((s) => ({ id: s.id, data: pickFields(s.data()) })), failed: false };
   } catch (err) {
-    if (err && err.code === "permission-denied") return { tracks: [], failed: false };
+    if (err && err.code === "permission-denied") return { entries: [], failed: false };
     console.error("Música: no se pudo leer el catálogo", err);
-    return { tracks: [], failed: true };
+    return { entries: [], failed: true };
   }
+}
+
+// La copia del catálogo guardada en el teléfono (punto 140), o null.
+function readCachedCatalog() {
+  try {
+    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    return parsed && Array.isArray(parsed.entries) ? parsed.entries : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedCatalog(entries) {
+  try {
+    localStorage.setItem(CATALOG_CACHE_KEY, JSON.stringify({ savedAt: Date.now(), entries }));
+  } catch {
+    // sin localStorage (o lleno): la próxima vez se espera al servidor
+  }
+}
+
+function buildLibrary(json, entries) {
+  const musopen = json.tracks.map(normalizeMusopen);
+  const taken = new Set(musopen.map((tr) => tr.id));
+  // Un id del catálogo nunca puede pisar uno de Musopen.
+  const extra = entries.map(normalizeCatalog).filter((tr) => tr && !taken.has(tr.id));
+  // Las clásicas del catálogo van después de las 27 de Musopen (el
+  // orden de la lista solo importa dentro de cada estilo).
+  const extraClassical = extra.filter((tr) => tr.style === "clasica");
+  const extraOther = extra.filter((tr) => tr.style !== "clasica");
+  return {
+    contact: json.contact,
+    moods: json.moods,
+    tracks: [...extraOther, ...musopen, ...extraClassical],
+  };
+}
+
+const loadJson = () =>
+  import(/* webpackChunkName: "music-library" */ "./musicLibrary.json").then((mod) => mod.default);
+
+function publishLibrary(lib) {
+  currentLibrary = lib;
+  libraryListeners.forEach((fn) => fn(lib));
+}
+
+// Con la copia ya mostrada: el catálogo del servidor, una vez por sesión.
+// Si cambió, se guarda y se avisa a quien esté mirando.
+function refreshInBackground(json, cachedRaw) {
+  if (refreshedThisSession) return;
+  refreshedThisSession = true;
+  loadCatalog().then((catalog) => {
+    if (catalog.failed) {
+      refreshedThisSession = false; // sin red: se reintenta en el próximo pedido
+      return;
+    }
+    if (JSON.stringify(catalog.entries) === cachedRaw) return;
+    saveCachedCatalog(catalog.entries);
+    const lib = buildLibrary(json, catalog.entries);
+    libraryPromise = Promise.resolve(lib);
+    publishLibrary(lib);
+  });
 }
 
 export function loadMusicLibrary() {
   if (!libraryPromise) {
-    const promise = Promise.all([
-      import(/* webpackChunkName: "music-library" */ "./musicLibrary.json"),
-      loadCatalog(),
-    ]).then(
-      ([mod, catalog]) => {
-        const json = mod.default;
-        const musopen = json.tracks.map(normalizeMusopen);
-        const taken = new Set(musopen.map((tr) => tr.id));
-        // Un id del catálogo nunca puede pisar uno de Musopen.
-        const extra = catalog.tracks.filter((tr) => !taken.has(tr.id));
-        // Las clásicas del catálogo van después de las 27 de Musopen (el
-        // orden de la lista solo importa dentro de cada estilo).
-        const extraClassical = extra.filter((tr) => tr.style === "clasica");
-        const extraOther = extra.filter((tr) => tr.style !== "clasica");
-        if (catalog.failed && libraryPromise === promise) libraryPromise = null;
-        return {
-          contact: json.contact,
-          moods: json.moods,
-          tracks: [...extraOther, ...musopen, ...extraClassical],
-        };
-      },
-      (err) => {
-        libraryPromise = null;
-        throw err;
-      }
-    );
+    const promise = loadJson()
+      .then(async (json) => {
+        const cached = readCachedCatalog();
+        if (cached) {
+          // Al instante desde la copia; el servidor, detrás.
+          refreshInBackground(json, JSON.stringify(cached));
+          return buildLibrary(json, cached);
+        }
+        // La primera vez: se espera al servidor, como antes.
+        const catalog = await loadCatalog();
+        if (catalog.failed) {
+          if (libraryPromise === promise) libraryPromise = null;
+        } else {
+          saveCachedCatalog(catalog.entries);
+          refreshedThisSession = true;
+        }
+        return buildLibrary(json, catalog.entries);
+      })
+      .then(
+        (lib) => {
+          currentLibrary = lib;
+          return lib;
+        },
+        (err) => {
+          libraryPromise = null;
+          throw err;
+        }
+      );
     libraryPromise = promise;
   }
   return libraryPromise;
 }
 
-// { library, error, retry }: library es null mientras carga. Con
-// `enabled` en false no pide nada todavía.
+// La pide antes de que haga falta (punto 140: al tocar "+"), sin avisar si
+// falla (la pantalla que la necesite la vuelve a pedir).
+export function preloadMusicLibrary() {
+  loadMusicLibrary().catch(() => {});
+}
+
+// Solo baja la parte de la app con las 27 de Musopen (sin pedir nada al
+// servidor): para calentarla al abrir la app (punto 140).
+export function preloadMusicChunks() {
+  loadJson().catch(() => {});
+}
+
+// Avisa cada vez que la biblioteca cambia con la actualización en segundo
+// plano. Devuelve la función para dejar de escuchar.
+export function subscribeMusicLibrary(fn) {
+  libraryListeners.add(fn);
+  return () => libraryListeners.delete(fn);
+}
+
+// { library, error, retry }: library es null mientras carga (si ya se
+// cargó antes en esta sesión, sale de una). Con `enabled` en false no pide
+// nada todavía.
 export function useMusicLibrary(enabled = true) {
-  const [library, setLibrary] = useState(null);
+  const [library, setLibrary] = useState(() => currentLibrary);
   const [error, setError] = useState(false);
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     if (!enabled) return;
     let cancelled = false;
+    const show = (lib) => {
+      if (!cancelled) setLibrary(lib);
+    };
+    const unsubscribe = subscribeMusicLibrary(show);
     setError(false);
-    loadMusicLibrary().then(
-      (lib) => {
-        if (!cancelled) setLibrary(lib);
-      },
-      (err) => {
-        console.error("No se pudo cargar la biblioteca de música:", err);
-        if (!cancelled) setError(true);
-      }
-    );
+    loadMusicLibrary().then(show, (err) => {
+      console.error("No se pudo cargar la biblioteca de música:", err);
+      if (!cancelled) setError(true);
+    });
     return () => {
       cancelled = true;
+      unsubscribe();
     };
   }, [attempt, enabled]);
 
