@@ -409,8 +409,11 @@ function decodeAudio(arrayBuffer) {
 
 // A) El tramo decodificado, en estéreo, con fundido al empezar y al terminar.
 // `lengthSec`: 17 s en las fotos; lo que dura el video en un momento con
-// video (punto 137).
-async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC) {
+// video (punto 137). `loop` (punto 142, sonidos de naturaleza): si el
+// sonido se acaba antes, vuelve a empezar desde el principio, sin fundido
+// en la unión (son loops hechos para repetirse sin corte), hasta cubrir
+// `lengthSec`.
+async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC, loop = false) {
   const { ctx, decoded } = await decodeAudio(await blob.arrayBuffer());
   const rate = decoded.sampleRate;
   const length = Math.round(lengthSec * rate);
@@ -422,6 +425,12 @@ async function audioSegment(blob, startSec, lengthSec = SEGMENT_SEC) {
     const dst = out.getChannelData(ch);
     const available = Math.max(0, Math.min(length, src.length - from));
     dst.set(src.subarray(from, from + available));
+    if (loop && src.length > 0) {
+      for (let at = available; at < length; at += src.length) {
+        const n = Math.min(src.length, length - at);
+        dst.set(src.subarray(0, n), at);
+      }
+    }
     for (let i = 0; i < Math.min(fade, length); i++) {
       const g = i / fade;
       dst[i] *= g;
@@ -581,9 +590,13 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
   - Sin música: el sonido original copiado tal cual (sin recodificar), o
     sin audio si el video no tenía (o se le quitó, originalMuted).
 
+  Punto 142: con `loop` (sonidos de naturaleza), la música se repite desde
+  el principio, sin fundido en la unión, hasta cubrir el video (en AAC y
+  también copiando el MP3).
+
   Uso:
     const job = exportMomentVideoClip({ videoURL, texts, audioUrl, startSec,
-                                        credit, onProgress });
+                                        loop, credit, onProgress });
     const { blob, audioMode, musicOnly } = await job.promise;
   audioMode: "aac" | "mp3" | "original" | "none". Mismos errores que
   exportMomentVideo.
@@ -611,7 +624,7 @@ async function mixOriginalSound(musicBuffer, videoBlob) {
   return musicBuffer;
 }
 
-export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0, credit, onProgress }) {
+export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0, loop = false, credit, onProgress }) {
   let canceled = false;
   let output = null;
   const inputs = [];
@@ -699,7 +712,7 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
     let addAudio = async () => {};
     if (musicBlob && canAac) {
       // A) Música (y sonido original mezclado, si se puede) en AAC.
-      const segment = await audioSegment(musicBlob, startSec, duration);
+      const segment = await audioSegment(musicBlob, startSec, duration, loop);
       check();
       let final = segment;
       if (originalTrack) {
@@ -732,12 +745,28 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
       addAudio = async () => {
         const zero = first.timestamp;
         let firstAdded = true;
-        for await (const packet of sink.packets(first)) {
-          check();
-          const ts = packet.timestamp - zero;
-          if (ts >= duration) break;
-          await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
-          firstAdded = false;
+        // Punto 142: con `loop`, al acabarse el sonido se vuelve a copiar
+        // desde su primer cuadro, corrido en el tiempo (`offset`), hasta
+        // cubrir el video.
+        let offset = 0;
+        let start = first;
+        for (;;) {
+          let last = null;
+          for await (const packet of sink.packets(start)) {
+            check();
+            const ts = packet.timestamp - zero + offset;
+            if (ts >= duration) return;
+            await source.add(packet.clone({ timestamp: ts }), firstAdded ? { decoderConfig } : undefined);
+            firstAdded = false;
+            last = packet;
+          }
+          if (!loop || !last) return;
+          const head = await sink.getFirstPacket();
+          if (!head) return;
+          const next = offset + last.timestamp + last.duration - head.timestamp;
+          if (!(next > offset)) return; // sin avance: no repetir para siempre
+          offset = next;
+          start = head;
         }
       };
     } else if (originalTrack) {

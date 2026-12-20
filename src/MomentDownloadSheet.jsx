@@ -20,6 +20,9 @@ import { exportMomentVideo, exportMomentVideoClip } from "./momentVideoExport";
   Props: imageURL, audioUrl, startSec, credit (la línea del crédito ya
   traducida), onClose.
 
+  `loop` (punto 142, solo video): la pista es un sonido de naturaleza y se
+  repite hasta cubrir el video.
+
   Momento de VIDEO (punto 137, fase 2): con `videoURL` (y `texts`) arma el
   video con exportMomentVideoClip; `audioUrl` y `credit` solo si tiene
   música. `gate` (momentVideoDownload.js): "allowed" arma el video;
@@ -93,6 +96,7 @@ export default function MomentDownloadSheet({
   texts,
   audioUrl,
   startSec,
+  loop = false,
   credit,
   gate = "allowed",
   onClose,
@@ -115,7 +119,7 @@ export default function MomentDownloadSheet({
       if (active) setState({ status: "working", progress });
     };
     const job = videoURL
-      ? exportMomentVideoClip({ videoURL, texts, audioUrl, startSec, credit, onProgress })
+      ? exportMomentVideoClip({ videoURL, texts, audioUrl, startSec, loop, credit, onProgress })
       : exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProgress });
     job.promise.then(
       ({ blob, musicOnly }) => {
@@ -139,7 +143,7 @@ export default function MomentDownloadSheet({
     };
     // `texts` no va: es el mismo dato del momento mientras la hoja está abierta.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [blocked, imageURL, videoURL, audioUrl, startSec, credit, attempt]);
+  }, [blocked, imageURL, videoURL, audioUrl, startSec, loop, credit, attempt]);
 
   const share = () => {
     if (state.status !== "ready") return;

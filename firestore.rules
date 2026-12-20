@@ -1488,8 +1488,10 @@ service cloud.firestore {
     // Música de un momento con VIDEO (punto 133): music: { trackId,
     // startSec, level? }. El tramo dura lo que el video (video.duration), así
     // que tiene que entrar en la canción: startSec + duración <= la de la
-    // pista (las de Musopen duran 60 s). level: el volumen elegido ("alta",
-    // "media" o "baja", un archivo por volumen; opcional).
+    // pista (las de Musopen duran 60 s). Salvo los sonidos de naturaleza,
+    // que se repiten (punto 142, inicioDeMusicaEnVideoValido). level: el
+    // volumen elegido ("alta", "media" o "baja", un archivo por volumen;
+    // opcional).
     function musicaDeVideoValida(d) {
       return !('music' in d) || (
         d.music is map
@@ -1505,12 +1507,18 @@ service cloud.firestore {
       );
     }
 
+    // Punto 142: los sonidos de NATURALEZA (style 'naturaleza') son loops y
+    // se repiten hasta cubrir el video, así que basta con que el inicio caiga
+    // dentro del sonido (startSec < duration). Las canciones de los demás
+    // estilos siguen igual: el tramo entero tiene que entrar.
     function inicioDeMusicaEnVideoValido(trackId, startSec, duracion) {
       let ruta = /databases/$(database)/documents/musicTracks/$(trackId);
       return exists(ruta)
         ? (get(ruta).data.get('active', false) == true
           && get(ruta).data.get('duration', 0) is number
-          && startSec + duracion <= get(ruta).data.get('duration', 0))
+          && (get(ruta).data.get('style', '') == 'naturaleza'
+            ? startSec < get(ruta).data.get('duration', 0)
+            : startSec + duracion <= get(ruta).data.get('duration', 0)))
         : startSec + duracion <= 60;
     }
 

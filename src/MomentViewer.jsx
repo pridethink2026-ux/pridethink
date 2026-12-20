@@ -1715,6 +1715,7 @@ export default function MomentViewer({
                 : undefined
             }
             startSec={current.music?.startSec || 0}
+            loop={!!music.track?.loop}
             credit={music.track ? downloadCredit : ""}
             gate={videoDownload}
             onClose={() => setDownloadOpen(false)}

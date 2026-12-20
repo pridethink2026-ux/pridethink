@@ -153,9 +153,10 @@ export function useMomentMusic({ momentId, music, nextMusic, running, elapsedRef
   const nextTrack = findTrack(nextMusic);
   const file = track ? trackFileFor(track, music.level) : null;
   const nextFile = nextTrack ? trackFileFor(nextTrack, nextMusic.level) : null;
-  // Sonidos de naturaleza (punto 127): `loop` como seguro. Duran al menos
-  // 17 s y empiezan a más tardar en duración − 17, así que en un Momento no
-  // llegan a repetirse; las canciones siguen sin loop, como siempre.
+  // Sonidos de naturaleza (punto 127): `loop`. En un Momento de foto no
+  // llegan a repetirse (duran al menos 17 s); en uno de video más largo que
+  // el sonido se repiten hasta que termina el video (punto 142). Las
+  // canciones siguen sin loop, como siempre.
   const loop = !!(track && track.loop);
   const startSec = music ? music.startSec : 0;
   // Sin música, o con la biblioteca ya leída y la pista que no existe: la

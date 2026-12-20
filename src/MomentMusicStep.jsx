@@ -43,7 +43,8 @@ import { isSoundMuted } from "./sound";
   video recortado, en segundos enteros hacia arriba) y `blob` = un cuadro
   del video:
   - el tramo dura segmentSec y solo se ofrecen pistas que duren al menos
-    eso (firestore.rules, musicaDeVideoValida);
+    eso (firestore.rules, musicaDeVideoValida), salvo los sonidos de
+    naturaleza, que se repiten hasta cubrir el video (punto 142);
   - "Sonido original: Sí / No" y, con música y sonido original, el volumen
     de la música (alta, media o baja: un archivo por volumen, en iPhone no
     se puede cambiar por código; las de Musopen tienen uno solo);
@@ -239,8 +240,10 @@ export default function MomentMusicStep({
   const [originalSound, setOriginalSound] = useState(true); // solo video
   const [level, setLevel] = useState("media"); // solo video, con sonido original
   const [rightsConfirmed, setRightsConfirmed] = useState(false); // solo video
-  // En video, solo pistas en las que entra el tramo entero.
-  const fits = (track) => !video || Math.floor(track.duration) >= segmentSec;
+  // En video, solo pistas en las que entra el tramo entero, salvo los
+  // sonidos de naturaleza (track.loop, punto 142): se repiten hasta cubrir
+  // el video (firestore.rules lo permite solo para ese estilo).
+  const fits = (track) => !video || track.loop || Math.floor(track.duration) >= segmentSec;
   const [view, setView] = useState("main"); // "main" | "list" | "trim"
   const [wantLibrary, setWantLibrary] = useState(false);
   const [music, setMusic] = useState(initialMusic); // { track, startSec } elegida
@@ -266,9 +269,18 @@ export default function MomentMusicStep({
     onMouseLeave: () => setHovered(null),
   });
 
+  // Punto 142: la vista previa de un tramo con repetición se corta por
+  // tiempo (con loop, currentTime vuelve a empezar y nunca llega al final).
+  const loopStopRef = useRef(null);
+  const clearLoopStop = () => {
+    if (loopStopRef.current) clearTimeout(loopStopRef.current);
+    loopStopRef.current = null;
+  };
+
   const stop = () => {
     if (audioRef.current) audioRef.current.pause();
     endAtRef.current = null;
+    clearLoopStop();
     setPlaying(null);
   };
 
@@ -276,6 +288,7 @@ export default function MomentMusicStep({
   useEffect(
     () => () => {
       if (audioRef.current) audioRef.current.pause();
+      clearLoopStop();
     },
     []
   );
@@ -327,11 +340,23 @@ export default function MomentMusicStep({
     if (audio.src !== url) audio.src = url;
     if (audio.readyState >= 1) audio.currentTime = from;
     else audio.addEventListener("loadedmetadata", () => (audio.currentTime = from), { once: true });
-    endAtRef.current = seconds ? from + seconds : null;
+    // Punto 142: un sonido de naturaleza más corto que el tramo se repite
+    // (como en el visor y en el video descargado) y se corta a los `seconds`.
+    const repeat = !!(seconds && track.loop && from + seconds > track.duration);
+    audio.loop = repeat;
+    endAtRef.current = seconds && !repeat ? from + seconds : null;
+    if (repeat) {
+      loopStopRef.current = setTimeout(() => {
+        audio.pause();
+        loopStopRef.current = null;
+        setPlaying(null);
+      }, seconds * 1000);
+    }
     setPlaying(key);
     audio.play().catch((err) => {
       console.error("No se pudo reproducir la vista previa:", err);
       endAtRef.current = null;
+      clearLoopStop();
       setPlaying(null);
     });
   };
