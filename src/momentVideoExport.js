@@ -51,7 +51,10 @@ const WIDTH = 720;
 const HEIGHT = 1280;
 const FPS = 30;
 const SEGMENT_SEC = MOMENT_DURATION_MS / 1000;
-const VIDEO_BITRATE = 1500000;
+// Punto 138: 5 Mbps (antes 1,5 Mbps en modo variable, que en la práctica
+// salía a menos de 1 Mbps y se veían cuadritos). Se pide en modo constante
+// para que el codificador no lo baje; si el teléfono no puede, variable.
+const VIDEO_BITRATE = 5000000;
 const AUDIO_BITRATE = 128000;
 const SAMPLE_RATE = 44100;
 const FADE_SEC = 0.4; // como en el visor (useMomentMusic.js)
@@ -70,6 +73,19 @@ const SAFE = { left: 50, right: WIDTH - 50, top: 180, bottom: HEIGHT - 256 };
 // Difuminado del fondo: se achica a 1/BLUR_SCALE y se vuelve a agrandar
 // (ctx.filter no existe en todos los Safari).
 const BLUR_SCALE = 24;
+
+// La calidad del video: VIDEO_BITRATE constante si el teléfono puede; si
+// no, variable. null si no puede codificar H.264 a 720×1280.
+async function pickVideoQuality(mb) {
+  for (const bitrateMode of ["constant", "variable"]) {
+    const quality = new mb.Quality({ bitrate: VIDEO_BITRATE, bitrateMode });
+    const ok = await mb
+      .canEncodeVideo("avc", { width: WIDTH, height: HEIGHT, quality, frameRate: FPS })
+      .catch(() => false);
+    if (ok) return quality;
+  }
+  return null;
+}
 
 function exportError(code) {
   const err = new Error(code);
@@ -201,13 +217,11 @@ function drawCredit(ctx, credit, area) {
   const lines = wrapText(ctx, credit, area.right - area.left, 2);
   const creditHeight = lines.length * CREDIT_LINE_PX;
   ctx.save();
-  softShadow(ctx);
-  ctx.fillStyle = "#fff";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
   const cx = (area.left + area.right) / 2;
   lines.forEach((text, i) => {
-    ctx.fillText(text, cx, area.bottom - creditHeight + CREDIT_LINE_PX * (i + 0.5));
+    outlinedText(ctx, text, cx, area.bottom - creditHeight + CREDIT_LINE_PX * (i + 0.5), 3);
   });
   ctx.restore();
   area.marksBottom = area.bottom - creditHeight - 8;
@@ -219,6 +233,54 @@ function softShadow(ctx) {
   ctx.shadowBlur = 8;
   ctx.shadowOffsetX = 0;
   ctx.shadowOffsetY = 1;
+}
+
+// Punto 138: texto blanco sólido con un borde oscuro suave (y la sombra
+// detrás del borde), para que se lea también sobre un cielo claro. Usa la
+// fuente, alineación y línea base que ya tenga `ctx`.
+function outlinedText(ctx, text, x, y, lineWidth) {
+  ctx.save();
+  softShadow(ctx);
+  ctx.lineJoin = "round";
+  ctx.lineWidth = lineWidth;
+  ctx.strokeStyle = "rgba(0,0,0,0.55)";
+  ctx.strokeText(text, x, y);
+  ctx.restore();
+  ctx.fillStyle = "#fff";
+  ctx.fillText(text, x, y);
+}
+
+// Camino de un rectángulo redondeado (sin ctx.roundRect, que falta en
+// Safari viejos).
+function roundedRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+// El logo achicado por mitades hasta `size` (de un salto, Safari lo
+// achica sin suavizar y se ve dentado).
+function scaledLogo(logo, size) {
+  let src = logo;
+  let w = logo.naturalWidth || logo.width;
+  let h = logo.naturalHeight || logo.height;
+  while (w / 2 >= size && h / 2 >= size) {
+    const step = document.createElement("canvas");
+    step.width = Math.round(w / 2);
+    step.height = Math.round(h / 2);
+    const sctx = step.getContext("2d");
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = "high";
+    sctx.drawImage(src, 0, 0, step.width, step.height);
+    src = step;
+    w = step.width;
+    h = step.height;
+  }
+  return src;
 }
 
 // Lo que no cambia entre cuadros: fondo difuminado, foto y crédito.
@@ -240,8 +302,11 @@ function drawBase(photo, credit) {
 }
 
 // La marca (logo + "Pridethink") ya dibujada, para pegarla en cada cuadro.
+// Punto 138: se pega opaca (antes al 85 %); el logo, que es un cuadro
+// blanco, lleva sombra y un borde oscuro fino para no perderse en un fondo
+// claro, y "Pridethink" el borde oscuro de outlinedText.
 function drawWatermark(logo) {
-  const logoSize = 44;
+  const logoSize = 46;
   const gap = 10;
   const fontPx = 28;
   const measure = document.createElement("canvas").getContext("2d");
@@ -252,24 +317,41 @@ function drawWatermark(logo) {
   canvas.width = (logo ? logoSize + gap : 0) + textWidth + 2 * pad;
   canvas.height = logoSize + 2 * pad;
   const ctx = canvas.getContext("2d");
-  softShadow(ctx);
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
   let x = pad;
   if (logo) {
-    ctx.drawImage(logo, x, pad, logoSize, logoSize);
+    const radius = logoSize * 0.22;
+    // Sombra: un cuadro redondeado oscuro debajo del logo.
+    ctx.save();
+    softShadow(ctx);
+    roundedRectPath(ctx, x, pad, logoSize, logoSize, radius);
+    ctx.fillStyle = "#000";
+    ctx.fill();
+    ctx.restore();
+    // El logo recortado a ese mismo cuadro, y su borde.
+    ctx.save();
+    roundedRectPath(ctx, x, pad, logoSize, logoSize, radius);
+    ctx.clip();
+    ctx.drawImage(scaledLogo(logo, logoSize), x, pad, logoSize, logoSize);
+    ctx.restore();
+    roundedRectPath(ctx, x + 0.75, pad + 0.75, logoSize - 1.5, logoSize - 1.5, radius);
+    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = "rgba(0,0,0,0.45)";
+    ctx.stroke();
     x += logoSize + gap;
   }
   ctx.font = `700 ${fontPx}px ${FONT}`;
-  ctx.fillStyle = "#fff";
   ctx.textBaseline = "middle";
-  ctx.fillText("Pridethink", x, pad + logoSize / 2);
+  outlinedText(ctx, "Pridethink", x, pad + logoSize / 2, 4);
   return canvas;
 }
 
-// Esquina de la marca en el segundo `t`: arriba izq. → abajo der. →
-// arriba der. → abajo izq. → …, dentro de `area` (drawBase). El canvas de
-// la marca tiene 8 px de aire para la sombra, que pueden salir del área.
-function watermarkPosition(t, mark, area) {
-  const corner = Math.floor(t / WATERMARK_STEP_SEC) % 4;
+// Las cuatro esquinas de la marca dentro de `area` (drawBase / layoutFor),
+// en el orden en que se turnan: arriba izq. → abajo der. → arriba der. →
+// abajo izq. El canvas de la marca tiene 8 px de aire para la sombra, que
+// pueden salir del área.
+function watermarkCorners(mark, area) {
   const left = area.left - 8;
   const right = Math.max(left, area.right + 8 - mark.width);
   const top = area.top - 8;
@@ -279,7 +361,39 @@ function watermarkPosition(t, mark, area) {
     [right, bottom],
     [right, top],
     [left, bottom],
-  ][corner];
+  ];
+}
+
+// Esquina de la marca en el segundo `t`. `allowed` (opcional): los índices
+// de las esquinas que se pueden usar (punto 138: las que no tapan el texto
+// del momento); vacío o sin dar, las cuatro.
+function watermarkPosition(t, mark, area, allowed) {
+  const corners = watermarkCorners(mark, area);
+  const use = allowed && allowed.length ? allowed : [0, 1, 2, 3];
+  return corners[use[Math.floor(t / WATERMARK_STEP_SEC) % use.length]];
+}
+
+// Punto 138: las esquinas donde la marca no taparía el texto del momento.
+// `textLayer`: un canvas de WIDTH × HEIGHT con SOLO el texto (sin el
+// crédito). Una esquina "tapa" si debajo de la marca hay más de unos pocos
+// puntos de texto. Si todas tapan, devuelve [] (se usan las cuatro).
+function cornersFreeOfText(textLayer, mark, area) {
+  const data = textLayer.getContext("2d").getImageData(0, 0, WIDTH, HEIGHT).data;
+  const free = [];
+  watermarkCorners(mark, area).forEach(([cx, cy], i) => {
+    const x0 = Math.max(0, Math.floor(cx));
+    const y0 = Math.max(0, Math.floor(cy));
+    const x1 = Math.min(WIDTH, Math.ceil(cx + mark.width));
+    const y1 = Math.min(HEIGHT, Math.ceil(cy + mark.height));
+    let hits = 0;
+    for (let y = y0; y < y1 && hits <= 20; y += 2) {
+      for (let x = x0; x < x1; x += 2) {
+        if (data[(y * WIDTH + x) * 4 + 3] > 128 && ++hits > 20) break;
+      }
+    }
+    if (hits <= 20) free.push(i);
+  });
+  return free;
 }
 
 function decodeAudio(arrayBuffer) {
@@ -333,14 +447,8 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
     const mb = await import("mediabunny");
     check();
 
-    const videoQuality = new mb.Quality({ bitrate: VIDEO_BITRATE });
-    const canVideo = await mb.canEncodeVideo("avc", {
-      width: WIDTH,
-      height: HEIGHT,
-      quality: videoQuality,
-      frameRate: FPS,
-    });
-    if (!canVideo) throw exportError("unsupported");
+    const videoQuality = await pickVideoQuality(mb);
+    if (!videoQuality) throw exportError("unsupported");
     const audioQuality = new mb.Quality({ bitrate: AUDIO_BITRATE });
     const canAac = await mb
       .canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality: audioQuality })
@@ -417,9 +525,7 @@ export function exportMomentVideo({ imageURL, audioUrl, startSec, credit, onProg
         const t = i / FPS;
         ctx.drawImage(base.canvas, 0, 0);
         const [x, y] = watermarkPosition(t, mark, base.area);
-        ctx.globalAlpha = 0.85;
         ctx.drawImage(mark, x, y);
-        ctx.globalAlpha = 1;
         await videoSource.add(t, 1 / FPS);
         if (i % 15 === 0) report(0.2 + 0.75 * (i / frames));
       }
@@ -523,14 +629,8 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
     const mb = await import("mediabunny");
     check();
 
-    const videoQuality = new mb.Quality({ bitrate: VIDEO_BITRATE });
-    const canVideo = await mb.canEncodeVideo("avc", {
-      width: WIDTH,
-      height: HEIGHT,
-      quality: videoQuality,
-      frameRate: FPS,
-    });
-    if (!canVideo) throw exportError("unsupported");
+    const videoQuality = await pickVideoQuality(mb);
+    if (!videoQuality) throw exportError("unsupported");
     const audioQuality = new mb.Quality({ bitrate: AUDIO_BITRATE });
     const canAac = await mb
       .canEncodeAudio("aac", { numberOfChannels: 2, sampleRate: SAMPLE_RATE, quality: audioQuality })
@@ -567,9 +667,20 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
     overlay.width = WIDTH;
     overlay.height = HEIGHT;
     const octx = overlay.getContext("2d");
-    if (hasTexts) drawMomentTexts(octx, texts, box);
+    // El texto va primero en su propia capa, para ver qué esquinas de la
+    // marca lo taparían (punto 138).
+    let textLayer = null;
+    if (hasTexts) {
+      textLayer = document.createElement("canvas");
+      textLayer.width = WIDTH;
+      textLayer.height = HEIGHT;
+      drawMomentTexts(textLayer.getContext("2d"), texts, box);
+      octx.drawImage(textLayer, 0, 0);
+    }
     if (credit) drawCredit(octx, credit, area);
     const mark = drawWatermark(logo);
+    const markCorners = textLayer ? cornersFreeOfText(textLayer, mark, area) : null;
+    textLayer = null;
 
     output = new mb.Output({
       format: new mb.Mp4OutputFormat({ fastStart: "in-memory" }),
@@ -666,10 +777,8 @@ export function exportMomentVideoClip({ videoURL, texts, audioUrl, startSec = 0,
         ctx.imageSmoothingQuality = "high";
         ctx.drawImage(frame.canvas, box.x, box.y, box.w, box.h);
         ctx.drawImage(overlay, 0, 0);
-        const [x, y] = watermarkPosition(Math.max(0, t), mark, area);
-        ctx.globalAlpha = 0.85;
+        const [x, y] = watermarkPosition(Math.max(0, t), mark, area, markCorners);
         ctx.drawImage(mark, x, y);
-        ctx.globalAlpha = 1;
         await videoSource.add(Math.max(0, t), frame.duration > 0 ? frame.duration : 1 / FPS);
         report(0.1 + 0.85 * Math.min(1, t / duration));
       }
