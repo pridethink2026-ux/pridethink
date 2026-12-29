@@ -1108,7 +1108,7 @@ code {
 }
 
 /* Ronda 2 del punto 112: Rainbow (BubblesLayer.jsx), Ocean
-   (OceanLayer.jsx), Sunset (EmbersLayer.jsx), Classic (GleamLayer.jsx) y
+   (OceanLayer.jsx), Sunset (EmbersLayer.jsx), Classic (SuitLayer.jsx) y
    Angel (FeathersLayer.jsx). Solo transform y opacity. Con "reducir
    movimiento" las capas no se montan. */
 /* Burbuja que sube desde abajo de la pantalla: --pt-rise hacia arriba y
@@ -1276,48 +1276,56 @@ code {
     transform: translate3d(var(--pt-drift, 0px), var(--pt-rise, -40vh), 0) scale(0.4);
   }
 }
-/* Voluta de humo de Classic: entra, avanza (--pt-smoke-dist, con un
-   desvío --pt-smoke-drift) y se desvanece antes del otro lado... */
-@keyframes pt-smoke-travel {
+/* Hilo de humo de Classic (punto 146): el hilo entero sube, gira, se
+   estira y se deshace... */
+@keyframes pt-wisp-rise {
   0% {
     opacity: 0;
-    transform: translate3d(0, 0, 0);
+    transform: translate3d(0, 0, 0) rotate(var(--pt-wisp-turn0, -3deg)) scale(0.94, 0.92);
   }
-  22% {
-    opacity: var(--pt-smoke-max, 0.35);
-  }
-  60% {
-    opacity: var(--pt-smoke-max, 0.35);
+  9%,
+  66% {
+    opacity: var(--pt-wisp-max, 0.9);
   }
   100% {
     opacity: 0;
-    transform: translate3d(var(--pt-smoke-dist, 300px), var(--pt-smoke-drift, 0px), 0);
+    transform: translate3d(var(--pt-wisp-drift, 0px), -60px, 0) rotate(var(--pt-wisp-turn1, 4deg)) scale(1.16, 1.1);
   }
 }
-/* ...mientras se estira y se tuerce despacio... */
-@keyframes pt-smoke-stretch {
-  from {
-    transform: rotate(var(--pt-smoke-turn0, -6deg)) scale(0.55, 1.15);
+/* ...mientras por dentro se relevan los 5 momentos de su dibujo. */
+@keyframes pt-wisp-puff {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 13.4%, 0);
   }
-  to {
-    transform: rotate(var(--pt-smoke-turn1, 8deg)) scale(1.35, 0.8);
+  50% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
   }
-}
-/* ...y cada hebra se enrosca a su ritmo. */
-@keyframes pt-smoke-curl {
-  from {
-    transform: rotate(-5deg) translateY(-5px);
-  }
-  to {
-    transform: rotate(5deg) translateY(6px);
+  100% {
+    opacity: 0;
+    transform: translate3d(0, -13.4%, 0);
   }
 }
-/* Rayo de luz de Classic: respira despacio. */
-@keyframes pt-beam-breathe {
-  from {
-    opacity: 0.7;
+/* Brillo que se desliza por el satén de las solapas de Classic. */
+@keyframes pt-lapel-gleam {
+  0% {
+    transform: translate3d(0, -105%, 0);
   }
-  to {
+  72%,
+  100% {
+    transform: translate3d(0, 178%, 0);
+  }
+}
+/* Gota de la rosa de Classic: un color Pride a la vez. */
+@keyframes pt-dew-hue {
+  0%,
+  22%,
+  100% {
+    opacity: 0;
+  }
+  5%,
+  16% {
     opacity: 1;
   }
 }
@@ -1407,22 +1415,6 @@ code {
   100% {
     opacity: 0;
     transform: translate3d(var(--pt-gust-x, 70vw), var(--pt-gust-y, -5vh), 0);
-  }
-}
-/* Brillo diagonal de Classic: cruza la capa girada y se apaga en los
-   bordes; muy tenue (--pt-gleam-max). */
-@keyframes pt-gleam-pass {
-  0% {
-    opacity: 0;
-    transform: translate3d(0, 0, 0);
-  }
-  20%,
-  80% {
-    opacity: var(--pt-gleam-max, 0.08);
-  }
-  100% {
-    opacity: 0;
-    transform: translate3d(var(--pt-gleam-to, 200vw), 0, 0);
   }
 }
 /* Plumita de Angel: se mece como un péndulo colgando de arriba... */

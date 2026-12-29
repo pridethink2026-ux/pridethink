@@ -64,6 +64,7 @@ import ImageEditor from "./ImageEditor";
 import PhotoFrame, { NATIVE_SCROLL_ANCHORING } from "./PhotoFrame";
 import { chatPhotoStore } from "./chatImages";
 import { useSavedPhoto } from "./photoStore";
+import { usePauseAmbient } from "./ambientPause";
 
 /*
   Chat
@@ -487,7 +488,9 @@ const styles = {
     width: "100%",
     maxWidth: "760px",
     height: "80vh",
-    background: "var(--surface-sheen)",
+    // --chat-bg es la tarjeta de siempre (--surface-sheen); en Classic, el
+    // color liso, sin los adornos de sus tarjetas (punto 146).
+    background: "var(--chat-bg)",
     borderRadius: "24px",
     border: "1px solid var(--border)",
     boxShadow: "0 12px 36px rgba(var(--shadow-rgb), 0.25), var(--shine)",
@@ -889,7 +892,7 @@ const styles = {
     border: "none",
     borderRadius: "8px",
     background: inBubble ? (mine ? "rgba(0, 0, 0, 0.12)" : "var(--surface)") : "var(--surface-alt)",
-    color: mine && inBubble ? "var(--on-primary)" : "var(--text)",
+    color: mine && inBubble ? "var(--mine-text)" : "var(--text)",
     font: "inherit",
     lineHeight: 1.25,
     textAlign: "left",
@@ -1063,12 +1066,13 @@ const styles = {
     fontSize: "14px",
     lineHeight: 1.4,
     wordBreak: "break-word",
-    background: mine
-      ? "var(--gradient-primary)"
-      : "var(--surface-alt)",
-    // Texto propio sobre --gradient-primary: --on-primary, como los botones
-    // (en Pinky el degradado es blanco y --bg rosa claro no se lee).
-    color: mine ? "var(--on-primary)" : "var(--text)",
+    // Tu burbuja (punto 146): --mine-bg, --mine-text y --mine-shine son
+    // --gradient-primary, --on-primary (como los botones: en Pinky el
+    // degradado es blanco y --bg rosa claro no se lee) y ninguna sombra,
+    // salvo en Classic, que la tiene de satén negro.
+    background: mine ? "var(--mine-bg)" : "var(--surface-alt)",
+    boxShadow: mine ? "var(--mine-shine)" : undefined,
+    color: mine ? "var(--mine-text)" : "var(--text)",
   }),
   // Respeta los saltos de línea del cuadro de escribir (punto 91).
   bubbleText: { whiteSpace: "pre-wrap" },
@@ -1277,13 +1281,13 @@ const styles = {
     color: mine ? "var(--accent2)" : "var(--bg)",
   }),
   // Barras de la waveform: contraste distinto según la burbuja sea propia
-  // (sobre --gradient-primary, con --on-primary como el texto) o ajena
+  // (sobre --mine-bg, con --mine-text como el texto) o ajena
   // (sobre --surface-alt, con --text-muted) — mismas variables ya usadas
   // para el texto de duración de al lado, así que siempre combinan.
   waveform: (mine) => ({
     flexShrink: 0,
     maxWidth: "100%",
-    color: mine ? "var(--on-primary)" : "var(--text-muted)",
+    color: mine ? "var(--mine-text)" : "var(--text-muted)",
   }),
   // Zona tocable de la onda (punto 99): 6px más arriba y abajo para el
   // dedo, sin cambiar el alto de la burbuja. pan-y deja hacer scroll
@@ -1304,7 +1308,7 @@ const styles = {
     flexShrink: 0,
     // Cifras del mismo ancho: el contador no "baila" al avanzar.
     fontVariantNumeric: "tabular-nums",
-    color: mine ? "var(--on-primary)" : "var(--text-muted)",
+    color: mine ? "var(--mine-text)" : "var(--text-muted)",
   }),
   emptyState: {
     flex: 1,
@@ -3220,6 +3224,9 @@ export default function Chat({
   const wrapperRef = useRef(null);
   const viewportMode = !currentUid ? "flow" : !isMobile ? "page" : activeContact ? "full" : "flow";
   useChatViewport(wrapperRef, viewportMode);
+  // Punto 146: con la conversación a pantalla completa, el fondo animado de
+  // Classic queda en pausa.
+  usePauseAmbient(viewportMode === "full");
 
   // Estado del grabador de notas de voz: "idle" | "starting" | "recording" | "ready"
   // ("starting" = ya se ve "Grabando" pero el micrófono todavía se está

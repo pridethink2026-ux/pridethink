@@ -142,8 +142,7 @@ const EFFECT_DEFAULTS = {
   "--unicorn": "#ffffff",
   // Ronda 2 del punto 112: burbujas de Rainbow (BubblesLayer.jsx), ondas y
   // burbujitas de Ocean (OceanLayer.jsx), polvo de luz de Sunset
-  // (EmbersLayer.jsx), brillo de Classic (GleamLayer.jsx) y plumitas y
-  // cristales de Angel (FeathersLayer.jsx).
+  // (EmbersLayer.jsx) y plumitas y cristales de Angel (FeathersLayer.jsx).
   "--bubble-1": "#ffffff",
   "--bubble-2": "#ffffff",
   "--bubble-3": "#ffffff",
@@ -157,7 +156,6 @@ const EFFECT_DEFAULTS = {
   "--ember-1": "#ffffff",
   "--ember-2": "#ffffff",
   "--ember-3": "#ffffff",
-  "--gleam": "#ffffff",
   "--feather": "#ffffff",
   "--feather-edge": "rgba(0, 0, 0, 0.25)",
   "--feather-gold": "#ffe3a3",
@@ -169,7 +167,6 @@ const EFFECT_DEFAULTS = {
   "--wave-crest": "rgba(255, 255, 255, 0.4)",
   "--fire-1": "rgba(255, 255, 255, 0.2)",
   "--fire-2": "rgba(255, 255, 255, 0.15)",
-  "--gleam-soft": "rgba(255, 255, 255, 0.45)",
   "--feather-pink": "#ffffff",
   "--feather-lilac": "#ffffff",
   "--feather-sky": "#ffffff",
@@ -190,9 +187,13 @@ const EFFECT_DEFAULTS = {
   "--wing-6": "#ffffff",
   "--wing-edge": "rgba(0, 0, 0, 0.25)",
   "--wing-glow": "rgba(255, 255, 255, 0.8)",
-  "--smoke": "#ffffff",
-  "--smoke-lit": "#ffffff",
-  "--smoke-beam": "rgba(255, 255, 255, 0.06)",
+  // Punto 146 (Chat.jsx): fondo de la caja del Chat y tu burbuja. Por
+  // defecto, la tarjeta y los colores de los botones, como siempre; Classic
+  // pone un color liso y satén negro.
+  "--chat-bg": "var(--surface-sheen)",
+  "--mine-bg": "var(--gradient-primary)",
+  "--mine-text": "var(--on-primary)",
+  "--mine-shine": "0 0 0 0 transparent",
   // Punto 108: título "Pridethink" de la barra (por defecto, el degradado
   // de los títulos) y color de los íconos inactivos de la barra inferior
   // (por defecto, el texto secundario). Un tema con barras oscuras y
@@ -713,69 +714,118 @@ const ARCOIRIS_VARS = {
   "--bubble-glow": "rgba(220, 200, 255, 0.28)",
 };
 
-// Clásico (clave "elegante", punto 71): negro laca, como vidrio de piano.
-// Tarjetas, campos, pestañas, chip del clima y barra inferior con bisel
-// curvo de cristal (luz arriba e izquierda, sombra abajo, con varias
-// box-shadow; sin backdrop-filter, por el bug conocido de Chromium);
-// botones en blanco perla con efecto domo que flotan; fondo con reflejos
-// difusos en diagonal (--page-glare). Los botones blancos llevan .pt-relief (index.css): se hunden
-// al presionar y un destello los cruza una vez al pasar el mouse o tocar.
+// Clásico (clave "elegante"): "Gala de medianoche", un smoking gótico
+// (punto 146; antes, negro laca, punto 71). La forma y los materiales son
+// de smoking (paño negro, satén, plata pulida, blanco camisa); los adornos,
+// góticos. El traje del fondo está en SuitLayer.jsx y suitArt.js. Aquí
+// cambian solo colores, brillos y fondos de los controles, nunca su forma.
+// Los botones llevan .pt-relief (index.css). Dentro de una conversación no
+// va ningún adorno: --chat-bg es liso.
+const CLASICO_SILVER =
+  "radial-gradient(80% 55% at 50% 0%, rgba(255, 255, 255, 0.9), rgba(255, 255, 255, 0)), linear-gradient(180deg, #eceded 0%, #c5c7cc 46%, #a5a8af 54%, #d4d6da 100%)";
+// Tejido en diagonal del paño de las tarjetas.
+const CLASICO_TWILL = svgUrl(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"><path d="M-1 6L6 -1M-1 1L1 -1M4 6L6 4" stroke="#fff" stroke-opacity=".05" stroke-width=".9"/></svg>'
+);
+// Encaje de la esquina de abajo a la derecha de las tarjetas: una rosa con
+// volutas y el borde en ondas (arriba están los botones de la publicación).
+const CLASICO_LACE = svgUrl(
+  `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56"><g transform="translate(56 56) scale(-1 -1)"><g fill="#000" stroke="#dfe1e7" stroke-opacity=".18" stroke-width=".8">${[
+    [39.7, 5.2],
+    [37, 15.3],
+    [31.7, 24.4],
+    [24.4, 31.7],
+    [15.3, 37],
+    [5.2, 39.7],
+  ]
+    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7"/>`)
+    .join(
+      ""
+    )}</g><path d="M0 0H40A40 40 0 0 1 0 40Z" fill="#050506"/><g fill="none" stroke="#dfe1e7" stroke-opacity=".2" stroke-width=".9" stroke-linecap="round"><path transform="translate(18 19) scale(.95)" d="M0-9C6-10 10-4 8 1C6 8-2 10-6 5C-10 0-7-6-2-6C3-6 5-1 2 2C0 4-3 2-2 0M8 1C14 2 13 10 7 10C3 13-4 13-6 5M-6 5C-13 4-13-5-7-7C-6-13 2-14 5-9"/><path d="M29 14C33 8 39 11 36 15C34 17 31 15 33 13M14 30C8 34 11 39 15 36C17 34 15 32 13 33M27 26C32 24 34 29 30 31C27 31 27 28 29 28"/></g></g></svg>`
+);
+// Pespunte de las tarjetas: cuatro líneas de puntadas que no llegan a las
+// esquinas.
+const clasicoStitch = (angle, position, size) =>
+  `repeating-linear-gradient(${angle}deg, rgba(226, 228, 234, 0.24) 0 4px, transparent 4px 7px) ${position} / ${size} no-repeat`;
+// Arco de plata de la pestaña activa de la barra inferior (navArch, App.js).
+const CLASICO_ARCH = svgUrl(
+  '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="58" viewBox="0 0 50 58" preserveAspectRatio="none"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#b4b6bd"/><stop offset="1" stop-color="#b4b6bd" stop-opacity="0"/></linearGradient></defs><g fill="none" stroke="url(#a)"><path stroke-width="1.300" d="M3 58V27C4 15 15 8 25 1C35 8 46 15 47 27V58"/><path stroke-width=".6" stroke-opacity=".7" d="M6 58V28C7 17 16 11 25 4.500C34 11 43 17 44 28V58"/></g></svg>'
+);
+const CLASICO_BG = "#050506";
+
 const CLASICO_VARS = {
-  "--bg": "#030303",
-  "--surface": "#0c0c0c",
-  "--surface-alt": "#1a1a1a",
+  "--bg": CLASICO_BG,
+  "--surface": "#111113",
+  "--surface-alt": "#1c1c1f",
   "--accent": "#ffffff",
-  "--accent2": "#ebe8e1",
-  "--text": "#ffffff",
-  "--text-muted": "#b5b5b5",
-  "--border": "rgba(255, 255, 255, 0.3)",
-  "--accent2-soft": "rgba(235, 232, 225, 0.16)",
-  "--accent2-softer": "rgba(235, 232, 225, 0.12)",
-  "--accent2-soft-border": "rgba(235, 232, 225, 0.55)",
+  "--accent2": "#d9dbe0",
+  "--text": "#f7f6f2",
+  "--text-muted": "#bdbdc2",
+  "--border": "rgba(217, 219, 224, 0.28)",
+  "--accent2-soft": "rgba(217, 219, 224, 0.16)",
+  "--accent2-softer": "rgba(217, 219, 224, 0.12)",
+  "--accent2-soft-border": "rgba(217, 219, 224, 0.55)",
   "--accent-soft": "rgba(255, 255, 255, 0.16)",
   "--accent-softer": "rgba(255, 255, 255, 0.12)",
   "--accent-soft-border": "rgba(255, 255, 255, 0.55)",
-  // Domo de perla: reflejo especular fino arriba (la elipse chica) sobre
-  // una luz redondeada que se oscurece hacia abajo.
-  "--gradient-primary":
-    "radial-gradient(60% 22% at 50% 10%, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0) 100%), radial-gradient(130% 100% at 50% 0%, #ffffff 0%, #f1eee7 38%, #d9d4c9 70%, #b9b3a6 100%)",
-  "--gradient-text": "linear-gradient(180deg, #ffffff 0%, #ffffff 50%, #d6d3cc 100%)",
-  "--surface-sheen":
-    "radial-gradient(140% 50% at 50% 0%, rgba(255, 255, 255, 0.09), rgba(255, 255, 255, 0) 70%), #0a0a0a",
-  // Bisel curvo: línea especular fina en el borde superior, luz que baja
-  // desde arriba e izquierda, sombra abajo y derecha, y sombra externa.
-  "--shine":
-    "inset 0 1px 0 rgba(255, 255, 255, 0.75), inset 0 6px 10px rgba(255, 255, 255, 0.07), inset 3px 0 5px rgba(255, 255, 255, 0.1), inset 0 -6px 10px rgba(0, 0, 0, 0.9), inset -3px 0 5px rgba(0, 0, 0, 0.6), inset 0 0 0 4px rgba(255, 255, 255, 0.03), 0 1px 0 rgba(255, 255, 255, 0.12), 0 14px 30px rgba(0, 0, 0, 0.8)",
-  "--field-shine":
-    "inset 0 3px 6px rgba(0, 0, 0, 0.9), inset 0 -1px 0 rgba(255, 255, 255, 0.18), 0 1px 0 rgba(255, 255, 255, 0.22), 0 -1px 0 rgba(0, 0, 0, 0.8), 0 0 0 2px rgba(255, 255, 255, 0.06)",
-  "--chip-shine":
-    "inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 4px 6px rgba(255, 255, 255, 0.12), inset 2px 0 3px rgba(255, 255, 255, 0.12), inset 0 -4px 6px rgba(0, 0, 0, 0.9), inset -2px 0 3px rgba(0, 0, 0, 0.6), 0 1px 0 rgba(255, 255, 255, 0.12), 0 6px 14px rgba(0, 0, 0, 0.8)",
+  // Plata pulida con letra negra.
+  "--gradient-primary": CLASICO_SILVER,
+  "--on-primary": "#08080a",
+  "--gradient-text": "linear-gradient(180deg, #ffffff 40%, #c9cbd0)",
   "--button-shine":
-    "inset 0 1px 1px rgba(255, 255, 255, 1), inset 0 -4px 8px rgba(90, 80, 65, 0.35), inset 0 0 0 1px rgba(255, 255, 255, 0.5), 0 1px 0 rgba(255, 255, 255, 0.15), 0 4px 6px rgba(0, 0, 0, 0.7), 0 12px 24px rgba(0, 0, 0, 0.75)",
+    "inset 0 1px 0 #ffffff, inset 0 -2px 3px rgba(30, 30, 36, 0.4), 0 0 0 1px #000000, 0 0 0 2px rgba(217, 219, 224, 0.28), 0 5px 12px rgba(0, 0, 0, 0.75)",
   "--button-shine-pressed":
-    "inset 0 1px 1px rgba(255, 255, 255, 0.8), inset 0 -2px 6px rgba(90, 80, 65, 0.45), inset 0 0 0 1px rgba(255, 255, 255, 0.4), 0 2px 3px rgba(0, 0, 0, 0.7)",
-  "--tab-bg":
-    "radial-gradient(120% 100% at 50% 0%, rgba(255, 255, 255, 0.16), rgba(255, 255, 255, 0) 60%), #0a0a0a",
-  "--tab-active-bg":
-    "radial-gradient(60% 22% at 50% 10%, rgba(255, 255, 255, 1), rgba(255, 255, 255, 0) 100%), radial-gradient(130% 100% at 50% 0%, #ffffff 0%, #f1eee7 38%, #d9d4c9 70%, #b9b3a6 100%)",
-  "--tab-active-text": "#050505",
-  "--bar-bg": "linear-gradient(180deg, #121212, #030303)",
+    "inset 0 2px 5px rgba(20, 20, 26, 0.55), 0 0 0 1px #000000, 0 0 0 2px rgba(217, 219, 224, 0.28), 0 1px 3px rgba(0, 0, 0, 0.75)",
+  // Tarjetas: paño con luz arriba a la izquierda, pespunte, encaje y un
+  // ribete de satén (--shine).
+  "--surface-sheen": [
+    `${CLASICO_LACE} 100% 100% / 56px 56px no-repeat`,
+    clasicoStitch(90, "50% 9px", "calc(100% - 124px) 1px"),
+    clasicoStitch(90, "50% calc(100% - 9px)", "calc(100% - 124px) 1px"),
+    clasicoStitch(0, "9px 50%", "1px calc(100% - 124px)"),
+    clasicoStitch(0, "calc(100% - 9px) 50%", "1px calc(100% - 124px)"),
+    `${CLASICO_TWILL} 0 0 / 5px 5px`,
+    "radial-gradient(110% 70% at 20% 0%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 70%)",
+    "linear-gradient(170deg, #1b1b1e, #0f0f11 60%, #09090a)",
+  ].join(", "),
+  "--shine":
+    "inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 4px #1d1e21, inset 0 5px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 5px rgba(0, 0, 0, 0.85), inset 0 -22px 30px rgba(0, 0, 0, 0.4), 0 16px 30px rgba(0, 0, 0, 0.8)",
+  "--field-shine": "inset 0 3px 7px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.1)",
+  "--chip-shine":
+    "inset 0 1px 0 rgba(255, 255, 255, 0.3), inset 0 -5px 8px rgba(0, 0, 0, 0.6), 0 4px 10px rgba(0, 0, 0, 0.65)",
+  "--tab-bg": "linear-gradient(180deg, #34353a 0%, #1a1a1d 45%, #0d0d0f 100%)",
+  "--tab-active-bg": CLASICO_SILVER,
+  "--tab-active-text": "#08080a",
+  "--control-ring": "0 0 0 1px rgba(217, 219, 224, 0.6)",
+  // Barra de arriba de satén; la de abajo, el fajín con sus pliegues.
+  "--bar-bg":
+    "linear-gradient(100deg, transparent 20%, rgba(255, 255, 255, 0.1) 42%, transparent 60%), linear-gradient(180deg, #232327, #0b0b0d)",
   "--bottom-bar-bg":
-    "radial-gradient(120% 160% at 50% 0%, rgba(255, 255, 255, 0.12), rgba(255, 255, 255, 0) 55%), linear-gradient(180deg, #181818, #050505)",
-  "--bottom-bar-shine":
-    "inset 0 1px 0 rgba(255, 255, 255, 0.8), inset 0 6px 10px rgba(255, 255, 255, 0.06), 0 -10px 24px rgba(0, 0, 0, 0.85)",
+    "radial-gradient(60% 130% at 32% 40%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 75%), repeating-linear-gradient(180deg, #34353a 0, #1f1f23 2px, #131316 8px, #050506 11.4px, #000000 12.4px)",
+  "--bottom-bar-shine": "inset 0 1px 0 rgba(235, 236, 240, 0.55), 0 -12px 22px rgba(0, 0, 0, 0.8)",
+  // Aro de Momentos sin ver y de mensajes nuevos: el de siempre, más fino y
+  // con menos halo, porque en blanco tapaba los nombres de abajo y la
+  // palabra "Chat" de la barra.
+  "--moment-unseen-shadow":
+    "0 0 0 1px var(--surface), 0 0 0 2px var(--accent2), 0 0 6px 2px rgba(217, 219, 224, 0.22)",
+  "--moment-glow-shadow":
+    "0 0 0 1px var(--surface), 0 0 0 2px var(--accent), 0 0 8px 2px rgba(255, 255, 255, 0.28)",
+  "--nav-active-color": "#ffffff",
+  "--nav-active-mark": `${CLASICO_ARCH} 0 0 / 100% 100% no-repeat`,
   "--unread-edge": "rgba(255, 255, 255, 0.75)",
+  // El fondo de verdad es el traje (SuitLayer.jsx); esto se ve mientras
+  // baja.
   "--page-bg": "transparent",
-  "--page-glare":
-    "linear-gradient(115deg, rgba(255, 255, 255, 0) 18%, rgba(255, 255, 255, 0.05) 26%, rgba(255, 255, 255, 0) 34%), linear-gradient(115deg, rgba(255, 255, 255, 0) 55%, rgba(255, 255, 255, 0.07) 66%, rgba(255, 255, 255, 0.02) 72%, rgba(255, 255, 255, 0) 80%), radial-gradient(ellipse at 85% 30%, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0) 45%), #030303",
-  // Punto 112, ronda 2 (GleamLayer.jsx): reflejo de satén blanco (la
-  // tenuidad la pone la animación), volutas de humo gris claro, su versión
-  // iluminada dentro del rayo de luz, y el rayo.
-  "--gleam": "#ffffff",
-  "--gleam-soft": "rgba(255, 255, 255, 0.45)",
-  "--smoke": "#c4c8d2",
-  "--smoke-lit": "#f4f5ff",
-  "--smoke-beam": "rgba(225, 230, 248, 0.075)",
+  "--page-glare": `linear-gradient(180deg, #0e0e10, ${CLASICO_BG} 60%)`,
+  // Conversación: color liso; tu burbuja, satén negro con filo de plata.
+  "--chat-bg": CLASICO_BG,
+  "--mine-bg": "linear-gradient(168deg, #2f3035, #16161a 55%, #202024)",
+  "--mine-text": "#f7f6f2",
+  "--mine-shine": "inset 0 0 0 1px rgba(201, 203, 209, 0.75)",
+  // Botón "Eliminar" de la lista de chats y errores del Muro: rojo claro
+  // con letra oscura, porque el mismo color se usa como texto sobre negro.
+  "--danger": "#f2777c",
+  "--on-danger": "#1a0506",
 };
 
 // Pinky (punto 73), rosa pastel: el primer tema claro. Texto ciruela,
@@ -910,11 +960,14 @@ export const THEMES = {
     labelKey: "theme.elegante",
     emoji: "♛",
     vars: CLASICO_VARS,
-    // Activa .pt-relief (index.css) en los botones blancos.
+    // Activa .pt-relief (index.css) en los botones de plata.
     relief: true,
-    // Punto 112, ronda 2: puntitos de luz tenues y un brillo diagonal de
-    // vez en cuando (GleamLayer.jsx).
-    bgFx: "gleam",
+    // Punto 146: íconos de línea en la barra inferior, como Ángel, y un
+    // arco de plata en la pestaña activa (App.js).
+    lineIcons: true,
+    navArch: true,
+    // El smoking gótico y el humo (SuitLayer.jsx).
+    bgFx: "suit",
   },
   // Pinky (punto 73): sin emoji, su ícono es PinkyHeartIcon.jsx (App.js,
   // THEME_SVG_ICONS). Clave nueva: tiene que estar en firestore.rules.
@@ -928,8 +981,8 @@ export const THEMES = {
     bgFx: "petals",
   },
   // Ángel (punto 85): clave "angel" (sin tilde), en firestore.rules. Ícono
-  // propio (AngelWingsIcon.jsx) y, solo en este tema, íconos de línea en la
-  // barra inferior (lineIcons, App.js).
+  // propio (AngelWingsIcon.jsx) e íconos de línea en la barra inferior
+  // (lineIcons, App.js).
   angel: {
     labelKey: "theme.angel",
     vars: ANGEL_VARS,

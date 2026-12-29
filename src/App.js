@@ -40,7 +40,6 @@ import PetalsLayer from "./PetalsLayer";
 import BubblesLayer from "./BubblesLayer";
 import OceanLayer from "./OceanLayer";
 import EmbersLayer from "./EmbersLayer";
-import GleamLayer from "./GleamLayer";
 import FeathersLayer from "./FeathersLayer";
 import TiltPrompt from "./TiltPrompt";
 import { disableTilt, enableTilt, tiltNeedsPermission, tiltSupported, useTiltPref } from "./deviceTilt";
@@ -81,6 +80,13 @@ const SavedPosts = lazyWithReload(() => import(/* webpackChunkName: "saved" */ "
 const PostView = lazyWithReload(() => import(/* webpackChunkName: "post" */ "./PostView"));
 const GroupView = lazyWithReload(() => import(/* webpackChunkName: "group" */ "./GroupView"));
 const EventView = lazyWithReload(() => import(/* webpackChunkName: "event" */ "./EventView"));
+
+// Punto 146: el smoking de Classic (dibujos y humo) baja aparte, solo con
+// ese tema puesto. Si no se puede bajar, queda el fondo negro liso: nunca
+// recarga ni tumba la app por un adorno.
+const SuitLayer = React.lazy(() =>
+  import(/* webpackChunkName: "suit" */ "./SuitLayer").catch(() => ({ default: () => null }))
+);
 
 // Las etiquetas de las pestañas dependen del idioma activo (LanguageContext),
 // así que se arman con "t" en vez de ser un arreglo fijo a nivel de módulo.
@@ -131,7 +137,7 @@ function StoreIcon({ size = 18 }) {
 }
 
 // Íconos de línea de la barra inferior para los temas con lineIcons
-// (punto 85, solo Ángel): mismo trazo que StoreIcon, en currentColor
+// (punto 85, Ángel y, desde el 146, Classic): mismo trazo que StoreIcon, en currentColor
 // (monocromos, el color activo/inactivo del botón). En los otros temas
 // siguen los emojis de getBottomTabs.
 const LINE_ICON_PATHS = {
@@ -479,11 +485,21 @@ function LogoTitle() {
 // encendido: la nieve de los temas especiales con snow: true (punto 108) y,
 // desde el punto 112, las estrellas de Violet Night y los pétalos de Pinky
 // y, en la ronda 2, los de Rainbow, Ocean, Sunset, Classic y Angel (bgFx en
-// themes.js). Con "Rotativo", los del tema del día.
-function ThemeBackgroundFx() {
+// themes.js). Con "Rotativo", los del tema del día. Classic (punto 146) es
+// el único que se dibuja también con los efectos apagados: el traje es su
+// fondo, quieto y sin humo. `calm`: pantalla con texto directo sobre el
+// fondo, sin tarjeta; solo lo usa Classic, para oscurecer el traje.
+function ThemeBackgroundFx({ calm }) {
   const { themeKey, bgFxEnabled } = useTheme();
-  if (!bgFxEnabled) return null;
   const def = getThemeDef(resolveThemeKey(themeKey));
+  if (def?.bgFx === "suit") {
+    return (
+      <Suspense fallback={null}>
+        <SuitLayer animated={bgFxEnabled} calm={calm} />
+      </Suspense>
+    );
+  }
+  if (!bgFxEnabled) return null;
   if (def?.snow) return <SnowLayer />;
   if (def?.bgFx === "stars") return <StarsLayer />;
   if (def?.bgFx === "petals") return <PetalsLayer />;
@@ -491,7 +507,6 @@ function ThemeBackgroundFx() {
   if (def?.bgFx === "bubbles") return <BubblesLayer />;
   if (def?.bgFx === "ocean") return <OceanLayer />;
   if (def?.bgFx === "embers") return <EmbersLayer />;
-  if (def?.bgFx === "gleam") return <GleamLayer />;
   if (def?.bgFx === "feathers") return <FeathersLayer />;
   return null;
 }
@@ -638,6 +653,19 @@ const bottomNavStyles = {
     height: "3px",
     marginLeft: "-14px",
     borderRadius: "2px",
+    background: "var(--nav-active-mark)",
+    pointerEvents: "none",
+  },
+  // Punto 146 (navArch, solo Classic): en vez de la línea, un arco de
+  // plata alrededor de la pestaña activa. Es un dibujo de fondo: el botón
+  // mide y se toca igual.
+  activeArch: {
+    position: "absolute",
+    top: "1px",
+    bottom: 0,
+    left: "50%",
+    width: "54px",
+    marginLeft: "-27px",
     background: "var(--nav-active-mark)",
     pointerEvents: "none",
   },
@@ -1103,7 +1131,9 @@ function ThemeMenu() {
 function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, myIdentity }) {
   const { t } = useLanguage();
   const { themeKey } = useTheme();
-  const lineIcons = !!getThemeDef(resolveThemeKey(themeKey))?.lineIcons;
+  const themeDef = getThemeDef(resolveThemeKey(themeKey));
+  const lineIcons = !!themeDef?.lineIcons;
+  const activeMarkStyle = themeDef?.navArch ? bottomNavStyles.activeArch : bottomNavStyles.activeMark;
   return (
     <nav style={bottomNavStyles.bar} aria-label={t("nav.main")}>
       {getBottomTabs(t).map((tab) => {
@@ -1145,7 +1175,7 @@ function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, my
               {tab.key === "feed" && <VideoJobBadge style={chatAlertStyles.mobileBadge} />}
             </span>
             <span style={bottomNavStyles.label}>{tab.label}</span>
-            {isActive && <span style={bottomNavStyles.activeMark} aria-hidden="true" />}
+            {isActive && <span style={activeMarkStyle} aria-hidden="true" />}
           </button>
         );
       })}
@@ -1342,6 +1372,10 @@ function App() {
   const anyOverlayOpen =
     !!viewingProfileUid || viewingSaved || !!viewingPostId || !!viewingGroupId || !!viewingEventId;
 
+  // Punto 146: el Muro con publicaciones es la pantalla donde casi todo el
+  // texto va en tarjetas; en las demás hay texto directo sobre el fondo.
+  const onWallCards = view === "feed" && !anyOverlayOpen && (feedTab === "todos" || feedTab === "siguiendo");
+
   // Punto 92: un perfil o un post abierto desde el Chat ya es otra sección.
   const { unreadCount: chatUnread, showEnergy: chatEnergy } = useChatUnread(
     currentUid,
@@ -1491,7 +1525,7 @@ function App() {
 
   return (
     <div style={{ paddingBottom: isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 8}px + ${SAFE_BOTTOM})` : 0 }}>
-      <ThemeBackgroundFx />
+      <ThemeBackgroundFx calm={!onWallCards} />
       <ThemeSweep />
       <TiltPrompt bottom={isMobile ? `calc(${BOTTOM_NAV_HEIGHT + 12}px + ${SAFE_BOTTOM})` : "20px"} />
       <header style={isMobile ? navStyles.bar : { ...navStyles.bar, ...navStyles.stickyBar(scrolled) }}>

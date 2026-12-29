@@ -17,6 +17,7 @@ import { videoDownloadState } from "./momentVideoDownload";
 import { isSoundMuted } from "./sound";
 import { stopMomentMusic, useMomentMusic } from "./useMomentMusic";
 import { useSavedPhoto } from "./photoStore";
+import { usePauseAmbient } from "./ambientPause";
 import { MOMENT_PHOTO_GROUP, momentPhotoStore, prepareMomentPhoto } from "./momentImages";
 import {
   MAX_REPLY_LENGTH,
@@ -496,6 +497,8 @@ export default function MomentViewer({
   onUseSong,
 }) {
   const { t, language } = useLanguage();
+  // Punto 146: el fondo animado de Classic, en pausa con el visor abierto.
+  usePauseAmbient(true);
   const {
     currentUid,
     myIndex,
