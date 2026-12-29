@@ -98,6 +98,29 @@ const EFFECT_DEFAULTS = {
     "0 0 0 2px var(--surface), 0 0 0 4px var(--accent), 0 0 14px 6px var(--accent-soft-border)",
   "--moment-ring-image": "none",
   "--moment-ring-halo": "none",
+  // Lo mismo, solo para las fotos de perfil (Avatar.jsx): por defecto, las
+  // de arriba, que también usa el botón Chat (App.js). Classic las cambia
+  // sin tocar el botón. En --avatar-new-halo y --avatar-new-glow, 1em es el
+  // tamaño de la foto.
+  "--avatar-new-shadow": "var(--moment-unseen-shadow)",
+  "--avatar-new-image": "var(--moment-ring-image)",
+  "--avatar-new-halo": "var(--moment-ring-halo)",
+  "--avatar-new-glow": "var(--moment-glow-shadow)",
+  "--avatar-new-beat": "2.6s",
+  // Destello que recorre el aro: "none" (no existe) o "block".
+  "--avatar-new-spark": "none",
+  "--avatar-seen-shadow": "0 0 0 2px var(--surface), 0 0 0 3px var(--border)",
+  // Anillo de quien no tiene bandera en su identidad: sin Momento, con uno
+  // nuevo y con todos vistos.
+  "--avatar-ring": "linear-gradient(135deg, var(--accent), var(--accent2))",
+  "--avatar-ring-new": "linear-gradient(135deg, var(--accent), var(--accent2))",
+  "--avatar-ring-seen": "linear-gradient(135deg, var(--accent), var(--accent2))",
+  // Tira de Momentos: espacio para que el resplandor no se corte, y el
+  // nombre de quien tiene uno nuevo.
+  "--moments-row-padding": "8px 6px 4px",
+  "--moments-row-margin": "0",
+  "--moments-new-name": "var(--text-muted)",
+  "--moments-name-position": "static",
   // Barra inferior (App.js): color de la pestaña activa y marca debajo
   // (ninguna salvo en Ángel).
   "--nav-active-color": "var(--accent2)",
@@ -812,9 +835,28 @@ const CLASICO_VARS = {
   "--bottom-bar-bg":
     "radial-gradient(60% 130% at 32% 40%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 75%), repeating-linear-gradient(180deg, #34353a 0, #1f1f23 2px, #131316 8px, #050506 11.4px, #000000 12.4px)",
   "--bottom-bar-shine": "inset 0 1px 0 rgba(235, 236, 240, 0.55), 0 -12px 22px rgba(0, 0, 0, 0.8)",
-  // Aro de Momentos sin ver y de mensajes nuevos: el de siempre, más fino y
-  // con menos halo, porque en blanco tapaba los nombres de abajo y la
-  // palabra "Chat" de la barra.
+  // Momentos en las fotos de perfil, en blanco y plata (nada de colores
+  // Pride). Nuevo: aro blanco con resplandor amplio que late despacio y un
+  // destello que lo recorre. Visto: gris apagado. Sin Momento: filo de
+  // plata.
+  "--avatar-new-shadow": "0 0 0 1px var(--surface), 0 0 0 3px #ffffff",
+  "--avatar-new-halo": "0 0 0.19em 1px rgba(255, 255, 255, 0.7)",
+  "--avatar-new-glow":
+    "0 0 0 1px var(--surface), 0 0 0 3px #ffffff, 0 0 0.22em 0.08em rgba(255, 255, 255, 0.65)",
+  "--avatar-new-beat": "3.6s",
+  "--avatar-new-spark": "block",
+  "--avatar-seen-shadow": "0 0 0 2px var(--surface), 0 0 0 3px #4a4b51",
+  "--avatar-ring": "radial-gradient(closest-side, #17181b calc(100% - 2px), #9a9da5 calc(100% - 1.5px))",
+  "--avatar-ring-new": "linear-gradient(135deg, #ffffff, #d9dbe0 50%, #ffffff)",
+  "--avatar-ring-seen": "linear-gradient(135deg, #45464c, #303136)",
+  // El resplandor llega a unos 22px: la tira se estira hasta el borde de la
+  // tarjeta sin mover las fotos (a la derecha, solo hasta el encaje).
+  "--moments-row-padding": "22px 20px 4px",
+  "--moments-row-margin": "-14px -4px 0 -14px",
+  "--moments-new-name": "var(--text)",
+  "--moments-name-position": "relative",
+  // Aviso de mensajes nuevos del botón Chat: el de siempre, más fino y con
+  // menos halo, porque en blanco tapaba la palabra "Chat" de la barra.
   "--moment-unseen-shadow":
     "0 0 0 1px var(--surface), 0 0 0 2px var(--accent2), 0 0 6px 2px rgba(217, 219, 224, 0.22)",
   "--moment-glow-shadow":

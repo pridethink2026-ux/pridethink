@@ -100,14 +100,20 @@ const loadedThisSession = new Set();
   Tamaños: "sm" (comentarios), "md" (posts, contactos), "lg" (perfil).
 */
 
-// "unseen" y el destello que pulsa vienen del tema (--moment-unseen-shadow,
-// --moment-glow-shadow; por defecto, los de siempre). En Ángel (punto 85)
-// el aro es arcoíris: una capa de fondo detrás del avatar
-// (--moment-ring-image, vacía en los otros temas) asoma entre el corte de
-// --surface y el borde de 4px.
+// "unseen" y el destello que pulsa vienen del tema (--avatar-new-*; por
+// defecto, las --moment-* de siempre). En Ángel (punto 85) el aro es
+// arcoíris: una capa de fondo detrás del avatar (--moment-ring-image, vacía
+// en los otros temas) asoma entre el corte de --surface y el borde de 4px.
+// En Classic (punto 146), blanco y plata, con un destello que lo recorre.
 const MOMENT_RING_SHADOW = {
-  unseen: "var(--moment-unseen-shadow)",
-  seen: "0 0 0 2px var(--surface), 0 0 0 3px var(--border)",
+  unseen: "var(--avatar-new-shadow)",
+  seen: "var(--avatar-seen-shadow)",
+};
+
+// Anillo de quien no tiene una bandera en su identidad.
+const PLAIN_RING = {
+  unseen: "var(--avatar-ring-new)",
+  seen: "var(--avatar-ring-seen)",
 };
 
 // Capa del destello que pulsa (momentRing="unseen"): el envoltorio tiene
@@ -124,9 +130,32 @@ const glowLayerStyle = {
   position: "absolute",
   inset: 0,
   borderRadius: "50%",
-  boxShadow: "var(--moment-glow-shadow)",
+  boxShadow: "var(--avatar-new-glow)",
+  animationDuration: "var(--avatar-new-beat)",
   pointerEvents: "none",
   opacity: 0,
+};
+
+// Destello que recorre el aro (solo existe si el tema lo pide): el círculo
+// de afuera queda quieto y recorta; adentro gira la capa con la lucecita
+// (.pt-ring-spark, index.css).
+const sparkWrapStyle = {
+  display: "var(--avatar-new-spark)",
+  position: "absolute",
+  inset: "-12px",
+  borderRadius: "50%",
+  overflow: "hidden",
+  pointerEvents: "none",
+};
+const sparkStyle = {
+  position: "absolute",
+  inset: 0,
+  opacity: 0,
+  background: [
+    "radial-gradient(10px 1.5px at 50% 10px, #ffffff, rgba(255, 255, 255, 0))",
+    "radial-gradient(1.5px 10px at 50% 10px, #ffffff, rgba(255, 255, 255, 0))",
+    "radial-gradient(circle 6px at 50% 10px, #ffffff 25%, rgba(255, 255, 255, 0))",
+  ].join(", "),
 };
 
 // Aro arcoíris de Ángel, detrás del avatar (va antes en el DOM y el aro es
@@ -135,8 +164,8 @@ const ringImageStyle = {
   position: "absolute",
   inset: "-4px",
   borderRadius: "50%",
-  background: "var(--moment-ring-image)",
-  boxShadow: "var(--moment-ring-halo)",
+  background: "var(--avatar-new-image)",
+  boxShadow: "var(--avatar-new-halo)",
   pointerEvents: "none",
 };
 
@@ -257,10 +286,10 @@ export default function Avatar({
   const hue2 = (hue + 40) % 360;
 
   const identityColors = getIdentityColors(identity);
-  const ringStops =
+  const ringBackground =
     identityColors && identityColors.length > 0
-      ? identityColors
-      : ["var(--accent)", "var(--accent2)"];
+      ? `linear-gradient(135deg, ${identityColors.join(", ")})`
+      : PLAIN_RING[momentRing] || "var(--avatar-ring)";
 
   const ringStyle = {
     position: "relative",
@@ -268,7 +297,7 @@ export default function Avatar({
     height: `${box}px`,
     minWidth: `${box}px`,
     borderRadius: "50%",
-    background: `linear-gradient(135deg, ${ringStops.join(", ")})`,
+    background: ringBackground,
     padding: `${ring}px`,
     boxSizing: "border-box",
     display: "flex",
@@ -362,12 +391,18 @@ export default function Avatar({
   // Destello que "respira" (punto 68): una capa hermana del aro, del mismo
   // tamaño, con el destello en accent; la clase .pt-moment-glow (index.css)
   // solo le cambia la opacidad. No va adentro del aro porque su
-  // overflow: hidden la recortaría.
+  // overflow: hidden la recortaría. fontSize: 1em = el tamaño de la foto,
+  // para que el resplandor sea proporcional. El destello no sale a la vez
+  // en todas las fotos.
+  const em = { fontSize: `${box}px` };
   return (
     <div style={glowWrapStyle(box)}>
-      <span style={ringImageStyle} aria-hidden="true" />
+      <span style={{ ...ringImageStyle, ...em }} aria-hidden="true" />
       {avatar}
-      <span className="pt-moment-glow" style={glowLayerStyle} aria-hidden="true" />
+      <span className="pt-moment-glow" style={{ ...glowLayerStyle, ...em }} aria-hidden="true" />
+      <span style={sparkWrapStyle} aria-hidden="true">
+        <span className="pt-ring-spark" style={{ ...sparkStyle, animationDelay: `-${hue % 8}s` }} />
+      </span>
     </div>
   );
 }

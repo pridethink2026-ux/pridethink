@@ -193,6 +193,27 @@ code {
   }
 }
 
+/* Destello que recorre el aro de un Momento nuevo (Avatar.jsx, punto 146;
+   solo Classic): una vuelta y una pausa larga. Solo transform y opacity;
+   con "reducir movimiento" no se ve y queda el resplandor fijo. */
+.pt-ring-spark {
+  animation: pt-ring-spark 8s linear infinite;
+}
+
+@keyframes pt-ring-spark {
+  0% {
+    transform: rotate(-40deg);
+    opacity: 0;
+  }
+  4%, 20% {
+    opacity: 1;
+  }
+  24%, 100% {
+    transform: rotate(320deg);
+    opacity: 0;
+  }
+}
+
 .pt-like-pop {
   display: inline-block;
   animation: pt-like-pop 0.35s ease;

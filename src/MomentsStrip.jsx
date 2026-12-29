@@ -117,8 +117,10 @@ const styles = {
     display: "flex",
     gap: "14px",
     overflowX: "auto",
-    // Margen para que el destello (box-shadow) no lo recorte el scroll.
-    padding: "8px 6px 4px",
+    // Margen para que el destello (box-shadow) no lo recorte el scroll. En
+    // Classic, más grande y compensado con margen negativo (punto 146).
+    padding: "var(--moments-row-padding)",
+    margin: "var(--moments-row-margin)",
   },
   item: {
     display: "flex",
@@ -188,6 +190,14 @@ const styles = {
     fontFamily: "var(--font-body)",
     fontSize: "14px",
   },
+};
+
+// Nombre de quien tiene un Momento nuevo: en Classic va más claro y por
+// encima del resplandor, para que se lea; en los otros temas, igual.
+styles.labelNew = {
+  ...styles.label,
+  color: "var(--moments-new-name)",
+  position: "var(--moments-name-position)",
 };
 
 export default function MomentsStrip({ currentUid, myProfile }) {
@@ -530,7 +540,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
                   momentRing={a.state}
                 />
               </div>
-              <span style={styles.label}>{user?.displayName || ""}</span>
+              <span style={a.state === "unseen" ? styles.labelNew : styles.label}>{user?.displayName || ""}</span>
             </button>
           );
         })}
