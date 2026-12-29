@@ -193,6 +193,25 @@ code {
   }
 }
 
+/* Círculos de la tira de Momentos (MomentsStrip.jsx, punto 147): flotan
+   2,5px. Quietos mientras se toca o se desliza la tira (data-still). */
+.pt-moment-float {
+  animation: pt-moment-float 3s ease-in-out infinite alternate;
+}
+
+[data-still] .pt-moment-float {
+  animation-play-state: paused;
+}
+
+@keyframes pt-moment-float {
+  from {
+    transform: translateY(-2.5px);
+  }
+  to {
+    transform: translateY(2.5px);
+  }
+}
+
 /* Destello que recorre el aro de un Momento nuevo (Avatar.jsx, punto 146;
    solo Classic): una vuelta y una pausa larga. Solo transform y opacity;
    con "reducir movimiento" no se ve y queda el resplandor fijo. */

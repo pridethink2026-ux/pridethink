@@ -115,12 +115,6 @@ const EFFECT_DEFAULTS = {
   "--avatar-ring": "linear-gradient(135deg, var(--accent), var(--accent2))",
   "--avatar-ring-new": "linear-gradient(135deg, var(--accent), var(--accent2))",
   "--avatar-ring-seen": "linear-gradient(135deg, var(--accent), var(--accent2))",
-  // Tira de Momentos: espacio para que el resplandor no se corte, y el
-  // nombre de quien tiene uno nuevo.
-  "--moments-row-padding": "8px 6px 4px",
-  "--moments-row-margin": "0",
-  "--moments-new-name": "var(--text-muted)",
-  "--moments-name-position": "static",
   // Barra inferior (App.js): color de la pestaña activa y marca debajo
   // (ninguna salvo en Ángel).
   "--nav-active-color": "var(--accent2)",
@@ -214,7 +208,7 @@ const EFFECT_DEFAULTS = {
   // defecto, la tarjeta y los colores de los botones, como siempre; Classic
   // pone un color liso y satén negro.
   "--chat-bg": "var(--surface-sheen)",
-  // Tarjetas grandes del Muro (escribir, publicaciones y Momentos): igual
+  // Tarjetas grandes del Muro (escribir y publicaciones): igual
   // que las demás; en Classic llevan además el encaje de la esquina.
   "--big-card-bg": "var(--surface-sheen)",
   "--mine-bg": "var(--gradient-primary)",
@@ -849,12 +843,6 @@ const CLASICO_VARS = {
   "--avatar-ring": "radial-gradient(closest-side, #17181b calc(100% - 2px), #9a9da5 calc(100% - 1.5px))",
   "--avatar-ring-new": "linear-gradient(135deg, #ffffff, #d9dbe0 50%, #ffffff)",
   "--avatar-ring-seen": "linear-gradient(135deg, #45464c, #303136)",
-  // El resplandor llega a unos 22px: la tira se estira hasta el borde de la
-  // tarjeta sin mover las fotos (a la derecha, solo hasta el encaje).
-  "--moments-row-padding": "22px 20px 4px",
-  "--moments-row-margin": "-14px -4px 0 -14px",
-  "--moments-new-name": "var(--text)",
-  "--moments-name-position": "relative",
   // Aviso de mensajes nuevos del botón Chat: el de siempre, más fino y con
   // menos halo, porque en blanco tapaba la palabra "Chat" de la barra.
   "--moment-unseen-shadow":

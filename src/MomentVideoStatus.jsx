@@ -54,8 +54,9 @@ const styles = {
     transition: "width 0.2s linear",
   }),
   muted: { fontSize: "12px", color: "var(--text-muted)", fontFamily: "var(--font-body)" },
+  // Va dentro de `box`: la tira ya no tiene una tarjeta detrás (punto 147).
   error: {
-    margin: "8px 0 0",
+    margin: 0,
     padding: "8px 12px",
     borderRadius: "10px",
     background: "var(--accent2-soft)",
@@ -133,7 +134,7 @@ export default function MomentVideoStatus() {
 
   if (job.status === "error") {
     return (
-      <div>
+      <div style={styles.box}>
         <p style={styles.error}>{videoErrorText(t, job, MAX_MOMENT_VIDEO_SECONDS)}</p>
         <div style={styles.actions}>
           {job.canRetry && (
@@ -152,7 +153,7 @@ export default function MomentVideoStatus() {
   if (job.status === "uploadError") {
     const limit = job.reason === "limit";
     return (
-      <div>
+      <div style={styles.box}>
         <p style={styles.error}>
           {limit ? t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS }) : t("moments.videoErrorUpload")}
         </p>

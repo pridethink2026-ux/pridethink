@@ -10,6 +10,9 @@ import MomentVideoStatus from "./MomentVideoStatus";
 import VideoTrimmer from "./VideoTrimmer";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useLanguage } from "./LanguageContext";
+import { useTheme } from "./ThemeContext";
+import useAmbientMotion from "./useAmbientMotion";
+import { useAmbientPaused } from "./ambientPause";
 import { lazyWithReload } from "./lazyLoad";
 import { useMoments } from "./MomentsContext";
 import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment } from "./moments";
@@ -105,22 +108,19 @@ const MAX_INPUT_MB = 10;
 const MOMENT_MAX_SIZE = 1080;
 
 const styles = {
-  card: {
-    background: "var(--big-card-bg)",
-    border: "1px solid var(--border)",
-    borderRadius: "20px",
-    boxShadow: "0 6px 20px rgba(var(--shadow-rgb), 0.18), var(--shine)",
-    padding: "14px 14px 10px",
-    marginBottom: "18px",
-  },
+  // Punto 147: sin tarjeta, los círculos van libres sobre el fondo.
+  strip: { marginBottom: "14px" },
+  // De lado a lado de la pantalla: (50vw - 50%) es lo que falta desde la
+  // columna del Muro hasta el borde; el mismo espacio va por dentro, así el
+  // primer círculo queda alineado con las tarjetas. Arriba y abajo hay
+  // lugar para el resplandor (hasta 22px) y la flotación, que el scroll
+  // recortaría.
   row: {
     display: "flex",
     gap: "14px",
     overflowX: "auto",
-    // Margen para que el destello (box-shadow) no lo recorte el scroll. En
-    // Classic, más grande y compensado con margen negativo (punto 146).
-    padding: "var(--moments-row-padding)",
-    margin: "var(--moments-row-margin)",
+    margin: "-12px calc(50% - 50vw) 0",
+    padding: "28px calc(50vw - 50%) 10px",
   },
   item: {
     display: "flex",
@@ -158,10 +158,20 @@ const styles = {
     cursor: "pointer",
     padding: 0,
   }),
+  // Nombre directo sobre el fondo: color del texto del tema y sombra suave
+  // del color del fondo (oscura con letra clara, clara con letra oscura),
+  // por encima del resplandor. El espacio de más, compensado con margen
+  // negativo, es para que el recorte del texto largo no corte la sombra.
   label: {
-    width: "100%",
+    position: "relative",
+    boxSizing: "border-box",
+    width: "calc(100% + 12px)",
+    margin: "-4px -6px",
+    padding: "4px 6px",
     fontSize: "11px",
-    color: "var(--text-muted)",
+    fontWeight: 600,
+    color: "var(--text)",
+    textShadow: "0 0 2px var(--bg), 0 0 4px var(--bg), 0 1px 4px var(--bg)",
     textAlign: "center",
     overflow: "hidden",
     textOverflow: "ellipsis",
@@ -171,7 +181,10 @@ const styles = {
     margin: "8px 0 0",
     padding: "8px 12px",
     borderRadius: "10px",
-    background: isError ? "var(--accent2-soft)" : "var(--accent-soft)",
+    // Fondo sólido debajo del color suave: ya no hay una tarjeta detrás.
+    background: isError
+      ? "linear-gradient(var(--accent2-soft), var(--accent2-soft)), var(--surface)"
+      : "linear-gradient(var(--accent-soft), var(--accent-soft)), var(--surface)",
     border: isError ? "1px solid var(--accent2-soft-border)" : "1px solid var(--accent-soft-border)",
     color: "var(--text)",
     fontFamily: "var(--font-body)",
@@ -192,17 +205,68 @@ const styles = {
   },
 };
 
-// Nombre de quien tiene un Momento nuevo: en Classic va más claro y por
-// encima del resplandor, para que se lea; en los otros temas, igual.
-styles.labelNew = {
-  ...styles.label,
-  color: "var(--moments-new-name)",
-  position: "var(--moments-name-position)",
-};
+/*
+  Flotación de los círculos (punto 147): .pt-moment-float (index.css) los
+  sube y baja 2,5px, cada uno con su duración y su punto de partida. Los
+  nombres no se mueven. Se apaga con "Efectos de fondo" o "reducir
+  movimiento", y se pausa con la app oculta, con un Momento abierto y
+  mientras se toca o se desliza la tira: eso último se marca directo en el
+  elemento (data-still), sin volver a dibujar.
+*/
+const FLOAT_RESUME_MS = 250;
+
+const floatStyle = (i, paused) => ({
+  ...styles.avatarWrap,
+  animationDuration: `${2.6 + ((i * 7) % 5) * 0.3}s`,
+  animationDelay: `-${((i * 1.7) % 5).toFixed(1)}s`,
+  ...(paused ? { animationPlayState: "paused" } : null),
+});
+
+function useStripStill() {
+  const rowRef = useRef(null);
+  const touching = useRef(false);
+  const timer = useRef(null);
+  useEffect(() => () => clearTimeout(timer.current), []);
+
+  const hold = () => {
+    clearTimeout(timer.current);
+    rowRef.current?.setAttribute("data-still", "");
+  };
+  const release = () => {
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      if (!touching.current) rowRef.current?.removeAttribute("data-still");
+    }, FLOAT_RESUME_MS);
+  };
+  const onTouchEnd = (e) => {
+    touching.current = e.touches.length > 0;
+    release();
+  };
+  return {
+    ref: rowRef,
+    onTouchStart: () => {
+      touching.current = true;
+      hold();
+    },
+    onTouchEnd,
+    onTouchCancel: onTouchEnd,
+    // También la inercia, después de soltar, y la rueda en la PC.
+    onScroll: () => {
+      hold();
+      release();
+    },
+  };
+}
 
 export default function MomentsStrip({ currentUid, myProfile }) {
   const { t } = useLanguage();
   const { myIndex, myMoments, authors } = useMoments();
+  const { bgFxEnabled } = useTheme();
+  const { reduced, paused: appHidden } = useAmbientMotion();
+  const covered = useAmbientPaused();
+  const stripStill = useStripStill();
+  const floatClass = bgFxEnabled && !reduced ? "pt-moment-float" : undefined;
+  const floatPaused = appHidden || covered;
   const allUsers = useAllUsersContext();
   const fileInputRef = useRef(null);
   const [editingFile, setEditingFile] = useState(null);
@@ -488,12 +552,13 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   };
 
   return (
-    <div style={styles.card}>
-      <div style={styles.row}>
+    <div style={styles.strip}>
+      <div style={styles.row} {...stripStill}>
         <div style={styles.item}>
           <div
             ref={addAnchorRef}
-            style={styles.avatarWrap}
+            className={floatClass}
+            style={floatStyle(0, floatPaused)}
             onClick={hasMine ? () => openViewer(currentUid) : () => startAdd()}
             role="button"
             aria-label={hasMine ? t("moments.viewMine") : t("moments.add")}
@@ -526,11 +591,11 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           </span>
         </div>
 
-        {authors.map((a) => {
+        {authors.map((a, i) => {
           const user = allUsers.find((u) => u.uid === a.uid);
           return (
             <button key={a.uid} type="button" style={styles.item} onClick={() => openViewer(a.uid)}>
-              <div style={styles.avatarWrap}>
+              <div className={floatClass} style={floatStyle(i + 1, floatPaused)}>
                 <Avatar
                   uid={a.uid}
                   name={user?.displayName}
@@ -540,7 +605,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
                   momentRing={a.state}
                 />
               </div>
-              <span style={a.state === "unseen" ? styles.labelNew : styles.label}>{user?.displayName || ""}</span>
+              <span style={styles.label}>{user?.displayName || ""}</span>
             </button>
           );
         })}

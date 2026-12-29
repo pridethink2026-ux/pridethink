@@ -1505,6 +1505,12 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
     - **Comprobado en la PC** (la app real con cuentas inventadas, fuera del proyecto): contraste mínimo 4,7 en botones desactivados y 5,1 en el resto; sin movimiento de lado a 320, 360 y 390 px; animaciones en 0 con una conversación o un Momento abierto, app oculta, efectos apagados y "reducir movimiento". Los otros 6 temas, comparados imagen por imagen con la versión anterior en 7 pantallas: iguales (Rainbow, 4 píxeles sueltos en una). Rotating y Navidad: mismas variables y mismo orden de días. CSS: solo cambian las animaciones de Classic.
     - **Falta probar (Rorby):** que vaya fluido en un Android sencillo y el movimiento con el teléfono, en iPhone y Android. **Sin medir en la PC:** el menú de una publicación, las ventanas (Reportar, Compartir, crear producto, grupo o evento), Mi Tienda, el menú "⋯" y los paneles del chat, y los textos y editores de Momentos.
     - **Visto de paso, sin tocar:** `--danger` y `--on-danger` (botón "Eliminar" al deslizar un chat y errores al editar en el Muro) solo estaban definidas en Pinky. Ahora también en Classic; en los otros 5 temas y en los Special Pride faltan.
+147. **Tira de Momentos sin marco, con los círculos flotando** (2026-12-28, pedido de Rorby, para los 7 temas y los Special Pride). **HECHO, falta probarlo en el teléfono.** Va en un commit propio ("feat: tira de Momentos sin marco…"): si no gusta, se devuelve con `git revert` de ese commit.
+    - Sin tarjeta, borde ni fondo. La tira va de lado a lado de la pantalla, con el primer círculo alineado con las tarjetas, y espacio arriba y abajo para que el resplandor no se corte (`MomentsStrip.jsx`).
+    - Cada círculo flota 2,5 px arriba y abajo a su ritmo (`.pt-moment-float`, solo `transform`); el nombre no se mueve. Quieto mientras se toca o se desliza, con la app oculta o un Momento abierto; apagado con "reducir movimiento" o sin "Efectos de fondo".
+    - Nombres con `--text` y sombra suave del color `--bg` del tema, sin caja.
+    - Los avisos conservan su recuadro, ahora con fondo sólido; los errores del video van dentro del recuadro de avance (`MomentVideoStatus.jsx`).
+    - Se quitaron las variables `--moments-*` del punto 146 (ya no hacen falta). El encaje de Classic queda en escribir y publicaciones.
 
 ## Pendientes / ideas para seguir
 
