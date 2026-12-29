@@ -151,11 +151,7 @@ const sparkStyle = {
   position: "absolute",
   inset: 0,
   opacity: 0,
-  background: [
-    "radial-gradient(10px 1.5px at 50% 10px, #ffffff, rgba(255, 255, 255, 0))",
-    "radial-gradient(1.5px 10px at 50% 10px, #ffffff, rgba(255, 255, 255, 0))",
-    "radial-gradient(circle 6px at 50% 10px, #ffffff 25%, rgba(255, 255, 255, 0))",
-  ].join(", "),
+  background: "var(--avatar-spark-bg)",
 };
 
 // Aro arcoíris de Ángel, detrás del avatar (va antes en el DOM y el aro es

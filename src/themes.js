@@ -24,6 +24,17 @@ const FONT_VARS = {
 // antes (el degradado de --accent a --accent2, la tarjeta de un color). Se
 // aplican siempre junto con las del tema (applyTheme): si no, al salir de
 // un tema que sí las define quedarían puestas las suyas.
+// Destello que recorre el aro de un Momento nuevo (Avatar.jsx, puntos 146 y
+// 149): dos rayitas en cruz y un punto de luz, siempre con la misma forma.
+// Cada valor son los colores del degradado, del centro hacia afuera.
+const sparkBg = (rayX, rayY, core) =>
+  [
+    `radial-gradient(10px 1.5px at 50% 10px, ${rayX})`,
+    `radial-gradient(1.5px 10px at 50% 10px, ${rayY})`,
+    `radial-gradient(circle 6px at 50% 10px, ${core})`,
+  ].join(", ");
+const WHITE_RAY = "#ffffff, rgba(255, 255, 255, 0)";
+
 const EFFECT_DEFAULTS = {
   "--gradient-primary": "linear-gradient(135deg, var(--accent), var(--accent2))",
   "--gradient-text": "linear-gradient(135deg, var(--accent), var(--accent2))",
@@ -109,6 +120,7 @@ const EFFECT_DEFAULTS = {
   "--avatar-new-beat": "2.6s",
   // Destello que recorre el aro: "none" (no existe) o "block".
   "--avatar-new-spark": "none",
+  "--avatar-spark-bg": sparkBg(WHITE_RAY, WHITE_RAY, "#ffffff 25%, rgba(255, 255, 255, 0)"),
   "--avatar-seen-shadow": "0 0 0 2px var(--surface), 0 0 0 3px var(--border)",
   // Anillo de quien no tiene bandera en su identidad: sin Momento, con uno
   // nuevo y con todos vistos.
@@ -258,6 +270,30 @@ const ANGEL_INK_MUTED = "#3d3364";
 // <symbol> (talla alargada y brillante redondo, con su destello) y se
 // reusa con <use>, para que el SVG pese poco.
 const svgUrl = (svg) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
+
+// Momento nuevo en las fotos de perfil (punto 149): el resplandor amplio, el
+// latido lento y el destello de Classic, con el color de cada tema. `halo`
+// queda fijo y `glow` late encima; el doble aro es el de siempre
+// (--moment-unseen-shadow). Mismas medidas que Classic: hasta unos 22px en
+// la foto grande, lo que deja libre la tira de Momentos.
+const momentGlow = (halo, glow) => ({
+  "--avatar-new-halo": `0 0 0.19em 1px ${halo}`,
+  "--avatar-new-glow": `0 0 0 2px var(--surface), 0 0 0 4px var(--accent), 0 0 0.22em 0.08em ${glow}`,
+  "--avatar-new-beat": "3.6s",
+  "--avatar-new-spark": "block",
+});
+// Resplandor de seis colores (Ángel): cada uno corrido hacia su lado del
+// aro, en el mismo ángulo que en --moment-ring-image.
+const rainbowGlow = (colors, shift, size) =>
+  colors
+    .split(", ")
+    .map((color, i) => {
+      const angle = (i * Math.PI) / 3;
+      const x = (Math.sin(angle) * shift).toFixed(3);
+      const y = (-Math.cos(angle) * shift).toFixed(3);
+      return `${x}em ${y}em ${size}em ${color}cc`;
+    })
+    .join(", ");
 // Destello: núcleo blanco brillante con cuatro rayos largos (con un filo
 // lila fino, si no el blanco se pierde sobre el perla) y dos cortos en
 // diagonal, sobre un halo. "g" es el halo blanco lila; "h", el
@@ -425,6 +461,16 @@ const ANGEL_VARS = {
   "--moment-ring-image": `conic-gradient(from 0deg, ${ANGEL_RAINBOW}, #ff3d57)`,
   "--moment-ring-halo": "0 0 12px 2px rgba(138, 77, 255, 0.35)",
   "--moment-glow-shadow": "0 0 0 2px var(--surface), 0 0 16px 6px rgba(138, 77, 255, 0.3)",
+  // Fotos de perfil (punto 149): resplandor y destello arcoíris, porque el
+  // blanco se pierde sobre el fondo perla.
+  ...momentGlow("transparent", "transparent"),
+  "--avatar-new-halo": rainbowGlow(ANGEL_RAINBOW, 0.07, 0.17),
+  "--avatar-new-glow": `0 0 0 2px var(--surface), ${rainbowGlow(ANGEL_RAINBOW, 0.1, 0.18)}`,
+  "--avatar-spark-bg": sparkBg(
+    "#ffffff, #2f8bff 45%, rgba(138, 77, 255, 0)",
+    "#ffffff, #ff3d57 45%, rgba(255, 138, 42, 0)",
+    "#ffffff 25%, #ff4fb0 50%, #8a4dff 75%, rgba(138, 77, 255, 0)"
+  ),
   "--close-hover-bg": "#d6d2df",
   // Lo mismo que Pinky (punto 83) para un tema claro.
   "--disabled-opacity": "0.85",
@@ -497,6 +543,7 @@ const NOCHE_STARS = [
 // arriba, profundidad hacia adentro), botones lila satinado en relieve (se
 // hunden y llevan el destello lila claro, como el Clásico).
 const NOCHE_VARS = {
+  ...momentGlow("rgba(255, 138, 196, 0.85)", "rgba(178, 150, 255, 0.85)"),
   "--bg": "#0d0a24",
   "--surface": "#1f1748",
   "--surface-alt": "#2a1f5e",
@@ -558,6 +605,7 @@ const NOCHE_VARS = {
 // pestaña activa naranja brasa en relieve (se hunden y llevan el destello
 // cálido, como el Clásico) y barra inferior con un filo encendido arriba.
 const ATARDECER_VARS = {
+  ...momentGlow("rgba(255, 107, 94, 0.85)", "rgba(255, 154, 77, 0.85)"),
   "--bg": "#140b08",
   "--surface": "#2a1610",
   "--surface-alt": "#3a1f16",
@@ -618,6 +666,7 @@ const ATARDECER_VARS = {
 // de espuma blanca a turquesa en relieve (se hunden y llevan el destello,
 // como el Clásico).
 const OCEANO_VARS = {
+  ...momentGlow("rgba(127, 212, 255, 0.8)", "rgba(79, 240, 216, 0.8)"),
   "--bg": "#062033",
   "--surface": "#0c3350",
   "--surface-alt": "#124266",
@@ -682,6 +731,7 @@ const OCEANO_VARS = {
 // activa amarillo sol con brillo, en relieve (se hunden y llevan el
 // destello, como el Clásico).
 const ARCOIRIS_VARS = {
+  ...momentGlow("rgba(255, 95, 162, 0.85)", "rgba(255, 210, 63, 0.8)"),
   "--bg": "#0e0820",
   "--surface": "#1d1238",
   "--surface-alt": "#281a4a",
@@ -873,6 +923,13 @@ const CLASICO_VARS = {
 // rosa oscuro (--on-primary), destello rosa y reflejos suaves en el
 // fondo. Sombras teñidas (--shadow-rgb).
 const PINKY_VARS = {
+  // Fucsia: el blanco (y el rosa claro) se pierden sobre el fondo rosa.
+  ...momentGlow("rgba(255, 30, 135, 0.8)", "rgba(230, 0, 115, 0.75)"),
+  "--avatar-spark-bg": sparkBg(
+    "#ffffff, #ff1e87 45%, rgba(255, 30, 135, 0)",
+    "#ffffff, #ff1e87 45%, rgba(255, 30, 135, 0)",
+    "#ffffff 25%, #ff1e87 55%, rgba(255, 30, 135, 0)"
+  ),
   "--bg": "#ffdbe5",
   "--surface": "#ffc4d4",
   "--surface-alt": "#ffb3c7",

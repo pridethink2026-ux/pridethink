@@ -1512,6 +1512,9 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
     - Los avisos conservan su recuadro, ahora con fondo sólido; los errores del video van dentro del recuadro de avance (`MomentVideoStatus.jsx`).
     - Se quitaron las variables `--moments-*` del punto 146 (ya no hacen falta). El encaje de Classic queda en escribir y publicaciones.
 148. **Íconos de línea en la barra de abajo de Violet Night, Rainbow, Ocean, Sunset y Pinky** (2026-12-28, pedido de Rorby). **HECHO, falta probarlo en el teléfono.** Buscar, Chat, Avisos y Perfil dejan los emojis y usan los mismos íconos que Angel y Classic (`lineIcons: true` en `themes.js`), con los colores de pestaña de cada tema. Mismos tamaños, textos, avisos y marca de la pestaña activa. Special Pride de Navidad sigue con emojis (no se pidió).
+149. **Momentos nuevos con el brillo de Classic en los otros 6 temas** (2026-12-28, pedido de Rorby). **HECHO, falta probarlo en el teléfono.** Resplandor más fuerte y amplio que late cada 3,6 s y el mismo destello que recorre el aro, con el color de cada tema: Violet Night rosa y lila, Rainbow rosa y amarillo, Ocean celeste y turquesa, Sunset coral y naranja, Pinky fucsia, Angel arcoíris (cada color en su lado del aro). En Pinky y Angel el destello es de color con centro blanco; en los demás, blanco.
+    - Mismas capas de `Avatar.jsx`; los colores salen de `momentGlow()`, `rainbowGlow()` y `sparkBg()` en `themes.js`, variable nueva `--avatar-spark-bg`. Mismos lugares que Classic: tira de Momentos, fotos del Muro y perfil.
+    - Sin cambios: doble aro, Momentos vistos, "Tu momento", Classic, el aviso del botón Chat y Special Pride de Navidad (no se pidió).
 
 ## Pendientes / ideas para seguir
 
