@@ -191,6 +191,9 @@ const EFFECT_DEFAULTS = {
   // defecto, la tarjeta y los colores de los botones, como siempre; Classic
   // pone un color liso y satén negro.
   "--chat-bg": "var(--surface-sheen)",
+  // Tarjetas grandes del Muro (escribir, publicaciones y Momentos): igual
+  // que las demás; en Classic llevan además el encaje de la esquina.
+  "--big-card-bg": "var(--surface-sheen)",
   "--mine-bg": "var(--gradient-primary)",
   "--mine-text": "var(--on-primary)",
   "--mine-shine": "0 0 0 0 transparent",
@@ -727,26 +730,40 @@ const CLASICO_SILVER =
 const CLASICO_TWILL = svgUrl(
   '<svg xmlns="http://www.w3.org/2000/svg" width="5" height="5"><path d="M-1 6L6 -1M-1 1L1 -1M4 6L6 4" stroke="#fff" stroke-opacity=".05" stroke-width=".9"/></svg>'
 );
-// Encaje de la esquina de abajo a la derecha de las tarjetas: una rosa con
-// volutas y el borde en ondas (arriba están los botones de la publicación).
+// Encaje de la esquina de abajo a la derecha, solo en las tarjetas grandes
+// (--big-card-bg): una tira en ondas que sigue la esquina redonda (20px). No
+// pasa de 10px desde el borde, para quedar en el margen de la tarjeta y no
+// tocar nunca botones ni textos.
+const CLASICO_LACE_DOTS = [
+  [48, 6],
+  [41, 6],
+  [34, 6],
+  [27, 6],
+  [20, 6],
+  [13, 7.9],
+  [7.9, 13],
+  [6, 20],
+  [6, 27],
+  [6, 34],
+  [6, 41],
+  [6, 48],
+];
 const CLASICO_LACE = svgUrl(
-  `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56"><g transform="translate(56 56) scale(-1 -1)"><g fill="#000" stroke="#dfe1e7" stroke-opacity=".18" stroke-width=".8">${[
-    [39.7, 5.2],
-    [37, 15.3],
-    [31.7, 24.4],
-    [24.4, 31.7],
-    [15.3, 37],
-    [5.2, 39.7],
-  ]
-    .map(([x, y]) => `<circle cx="${x}" cy="${y}" r="7"/>`)
-    .join(
-      ""
-    )}</g><path d="M0 0H40A40 40 0 0 1 0 40Z" fill="#050506"/><g fill="none" stroke="#dfe1e7" stroke-opacity=".2" stroke-width=".9" stroke-linecap="round"><path transform="translate(18 19) scale(.95)" d="M0-9C6-10 10-4 8 1C6 8-2 10-6 5C-10 0-7-6-2-6C3-6 5-1 2 2C0 4-3 2-2 0M8 1C14 2 13 10 7 10C3 13-4 13-6 5M-6 5C-13 4-13-5-7-7C-6-13 2-14 5-9"/><path d="M29 14C33 8 39 11 36 15C34 17 31 15 33 13M14 30C8 34 11 39 15 36C17 34 15 32 13 33M27 26C32 24 34 29 30 31C27 31 27 28 29 28"/></g></g></svg>`
+  `<svg xmlns="http://www.w3.org/2000/svg" width="56" height="56" viewBox="0 0 56 56"><g transform="translate(56 56) scale(-1 -1)"><g fill="#000" stroke="#dfe1e7" stroke-opacity=".2" stroke-width=".8">${CLASICO_LACE_DOTS.map(
+    ([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5"/>`
+  ).join(
+    ""
+  )}</g><path d="M0 0H51V6H20A14 14 0 0 0 6 20V51H0Z" fill="#050506"/><g fill="none" stroke="#dfe1e7" stroke-opacity=".2" stroke-width=".7">${CLASICO_LACE_DOTS.map(
+    ([x, y]) => `<circle cx="${x}" cy="${y}" r="1.3"/>`
+  ).join("")}</g></g></svg>`
 );
-// Pespunte de las tarjetas: cuatro líneas de puntadas que no llegan a las
-// esquinas.
-const clasicoStitch = (angle, position, size) =>
-  `repeating-linear-gradient(${angle}deg, rgba(226, 228, 234, 0.24) 0 4px, transparent 4px 7px) ${position} / ${size} no-repeat`;
+// Paño de las tarjetas: tejido con luz arriba a la izquierda, sin costuras
+// ni encaje (así va en las pastillas y tarjetas pequeñas).
+const CLASICO_CARD = [
+  `${CLASICO_TWILL} 0 0 / 5px 5px`,
+  "radial-gradient(110% 70% at 20% 0%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 70%)",
+  "linear-gradient(170deg, #1b1b1e, #0f0f11 60%, #09090a)",
+].join(", ");
 // Arco de plata de la pestaña activa de la barra inferior (navArch, App.js).
 const CLASICO_ARCH = svgUrl(
   '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="58" viewBox="0 0 50 58" preserveAspectRatio="none"><defs><linearGradient id="a" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff"/><stop offset=".6" stop-color="#b4b6bd"/><stop offset="1" stop-color="#b4b6bd" stop-opacity="0"/></linearGradient></defs><g fill="none" stroke="url(#a)"><path stroke-width="1.300" d="M3 58V27C4 15 15 8 25 1C35 8 46 15 47 27V58"/><path stroke-width=".6" stroke-opacity=".7" d="M6 58V28C7 17 16 11 25 4.500C34 11 43 17 44 28V58"/></g></svg>'
@@ -776,18 +793,10 @@ const CLASICO_VARS = {
     "inset 0 1px 0 #ffffff, inset 0 -2px 3px rgba(30, 30, 36, 0.4), 0 0 0 1px #000000, 0 0 0 2px rgba(217, 219, 224, 0.28), 0 5px 12px rgba(0, 0, 0, 0.75)",
   "--button-shine-pressed":
     "inset 0 2px 5px rgba(20, 20, 26, 0.55), 0 0 0 1px #000000, 0 0 0 2px rgba(217, 219, 224, 0.28), 0 1px 3px rgba(0, 0, 0, 0.75)",
-  // Tarjetas: paño con luz arriba a la izquierda, pespunte, encaje y un
-  // ribete de satén (--shine).
-  "--surface-sheen": [
-    `${CLASICO_LACE} 100% 100% / 56px 56px no-repeat`,
-    clasicoStitch(90, "50% 9px", "calc(100% - 124px) 1px"),
-    clasicoStitch(90, "50% calc(100% - 9px)", "calc(100% - 124px) 1px"),
-    clasicoStitch(0, "9px 50%", "1px calc(100% - 124px)"),
-    clasicoStitch(0, "calc(100% - 9px) 50%", "1px calc(100% - 124px)"),
-    `${CLASICO_TWILL} 0 0 / 5px 5px`,
-    "radial-gradient(110% 70% at 20% 0%, rgba(255, 255, 255, 0.1), rgba(255, 255, 255, 0) 70%)",
-    "linear-gradient(170deg, #1b1b1e, #0f0f11 60%, #09090a)",
-  ].join(", "),
+  // Tarjetas: paño y un ribete de satén (--shine); el encaje, solo en las
+  // grandes.
+  "--surface-sheen": CLASICO_CARD,
+  "--big-card-bg": `${CLASICO_LACE} 100% 100% / 56px 56px no-repeat, ${CLASICO_CARD}`,
   "--shine":
     "inset 0 1px 0 rgba(255, 255, 255, 0.34), inset 0 0 0 4px #1d1e21, inset 0 5px 0 rgba(255, 255, 255, 0.09), inset 0 0 0 5px rgba(0, 0, 0, 0.85), inset 0 -22px 30px rgba(0, 0, 0, 0.4), 0 16px 30px rgba(0, 0, 0, 0.8)",
   "--field-shine": "inset 0 3px 7px rgba(0, 0, 0, 0.8), 0 1px 0 rgba(255, 255, 255, 0.1)",

@@ -99,10 +99,11 @@ const BROCADE = `<pattern id="bq" width="56" height="92" patternUnits="userSpace
   [56, 22, ROSE_LINE],
 ]
   .map(([x, y, d]) => `<path transform="translate(${x} ${y})" d="${d}"/>`)
-  .join("")}<path d="M28 36V54M0 36V54M56 36V54M28 84V92M28 0V8M0 84V92M0 0V8M56 84V92M56 0V8"/></g></pattern>`;
+  .join("")}</g></pattern>`;
 
-// Paño negro con el hueco de las solapas, el fondo oscuro de la V, el
-// pespunte y el forro Pride: una línea fina en el borde de la solapa.
+// Paño negro con el hueco de las solapas, el fondo oscuro de la V y el
+// forro Pride: una línea fina en el borde de la solapa. Sin costuras ni
+// líneas cortadas (pedido de Rorby).
 export const CLOTH = svg(
   W,
   H,
@@ -132,7 +133,7 @@ export const CLOTH = svg(
   )}</linearGradient><clipPath id="k"><path clip-rule="evenodd" d="M0 0H${W}V${H}H0Z${LAPEL}"/></clipPath><clipPath id="kl"><path d="${LAPEL}"/></clipPath><clipPath id="kv"><path d="M78 -6${INNER}H${W}V-6Z"/></clipPath></defs>${both(
     `<path fill-rule="evenodd" d="${HALF}${LAPEL}" fill="url(#l)"/>`
   )}<path d="M78 -6C104 170 122 470 194 746C266 470 284 170 310 -6Z" fill="url(#v)"/>${both(
-    `<path fill-rule="evenodd" d="${HALF}${LAPEL}" fill="url(#t)"/><g clip-path="url(#k)"><path d="${OUTER}" fill="none" stroke="#000" stroke-width="20" stroke-opacity=".9" filter="url(#b)"/></g><g clip-path="url(#kv)"><path d="${ROLL}" fill="none" stroke="#000" stroke-width="26" stroke-opacity=".9" filter="url(#b)"/></g><g clip-path="url(#kl)"><rect width="194" height="${H}" fill="url(#bq)"/><path d="${ROLL}" fill="none" stroke="#000" stroke-width="10" stroke-opacity=".55" filter="url(#c)"/><path d="${OUTER}" fill="none" stroke="#eceef4" stroke-opacity=".5" stroke-width="2.4"/><path d="${OUTER}" fill="none" stroke="#f0f1f5" stroke-opacity=".2" stroke-width=".8" stroke-dasharray="3.500 3" transform="translate(4.500 3)"/><path d="M61 209L95 190" stroke="#000" stroke-opacity=".8" stroke-width="3"/><path d="M61 211L95 192" stroke="#fff" stroke-opacity=".28"/><path d="${COLLAR}" fill="none" stroke="#eceef4" stroke-opacity=".3" stroke-width="1.6"/></g><path d="${ROLL}" fill="none" stroke="#000" stroke-width="5"/><path d="${ROLL}" fill="none" stroke="url(#pr)" stroke-width="2.200" transform="translate(1.600 0)"/>`
+    `<path fill-rule="evenodd" d="${HALF}${LAPEL}" fill="url(#t)"/><g clip-path="url(#k)"><path d="${OUTER}" fill="none" stroke="#000" stroke-width="20" stroke-opacity=".9" filter="url(#b)"/></g><g clip-path="url(#kv)"><path d="${ROLL}" fill="none" stroke="#000" stroke-width="26" stroke-opacity=".9" filter="url(#b)"/></g><g clip-path="url(#kl)"><rect width="194" height="${H}" fill="url(#bq)"/><path d="${ROLL}" fill="none" stroke="#000" stroke-width="10" stroke-opacity=".55" filter="url(#c)"/><path d="${OUTER}" fill="none" stroke="#eceef4" stroke-opacity=".5" stroke-width="2.4"/><path d="M61 209L95 190" stroke="#000" stroke-opacity=".8" stroke-width="3"/><path d="M61 211L95 192" stroke="#fff" stroke-opacity=".28"/><path d="${COLLAR}" fill="none" stroke="#eceef4" stroke-opacity=".3" stroke-width="1.6"/></g><path d="${ROLL}" fill="none" stroke="#000" stroke-width="5"/><path d="${ROLL}" fill="none" stroke="url(#pr)" stroke-width="2.200" transform="translate(1.600 0)"/>`
   )}`,
   { stretch: true }
 );

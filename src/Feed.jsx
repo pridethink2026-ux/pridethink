@@ -179,7 +179,7 @@ const styles = {
     marginBottom: "12px",
   },
   composer: {
-    background: "var(--surface-sheen)",
+    background: "var(--big-card-bg)",
     border: "1px solid var(--border)",
     borderRadius: "20px",
     boxShadow: "0 6px 20px rgba(var(--shadow-rgb), 0.18), var(--shine)",
@@ -260,7 +260,7 @@ const styles = {
     fontWeight: 700,
   },
   post: {
-    background: "var(--surface-sheen)",
+    background: "var(--big-card-bg)",
     border: "1px solid var(--border)",
     borderRadius: "20px",
     boxShadow: "0 6px 20px rgba(var(--shadow-rgb), 0.18), var(--shine)",
