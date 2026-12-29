@@ -56,9 +56,13 @@ function warmMusicStep() {
   avisa en vez de intentar.
 
   "Usar esta canción" (tarjeta de música de MomentViewer, solo el visor
-  abierto desde esta tira): cierra el visor y abre el selector solo de
-  fotos; el paso de música trae esa canción y ese tramo ya elegidos
-  (initialMusic). Se puede cambiar el tramo o la canción, o quitarla.
+  abierto desde esta tira): cierra el visor y abre el selector de fotos o
+  videos (punto 144); el paso de música trae esa canción y ese tramo ya
+  elegidos (initialMusic). Se puede cambiar el tramo o la canción, o
+  quitarla. Con un video, el recorte no deja pasar del largo de la
+  canción (salvo los sonidos de naturaleza, que se repiten) y el paso de
+  música del video trae la canción, con sonido original, volumen y la
+  casilla de permiso como siempre.
 
   Video (punto 102, parte 4): el mismo "+" acepta foto o video. Un video
   abre el editor de recorte (VideoTrimmer.jsx, máximo 77 s) y con "Listo"
@@ -80,8 +84,8 @@ function warmMusicStep() {
   abra el selector de Google Fotos, que no trae cámara. Por eso en Android
   el "+" abre primero un menú flotante junto a tu foto (MediaPickerMenu.jsx,
   punto 135): Fototeca (lo ya guardado), Tomar foto y Grabar video (la
-  cámara). Se cierra tocando fuera. Con "Usar esta canción" no sale Grabar
-  video. En iPhone y computadora no hay menú: el "+" abre el selector
+  cámara). Se cierra tocando fuera. Desde el punto 144 sale Grabar video
+  también con "Usar esta canción". En iPhone y computadora no hay menú: el "+" abre el selector
   de siempre (el iPhone ya trae su propio menú con la cámara). Después de
   elegir, todo sigue por el mismo handleFile.
 */
@@ -195,8 +199,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const [textBlob, setTextBlob] = useState(null); // foto ya recortada, esperando el paso de texto
   const [musicStep, setMusicStep] = useState(null); // { blob, caption, initialMusic }: esperando el paso de música
   // "Usar esta canción" (tarjeta de música del visor): { track, startSec }
-  // que el paso de música trae ya elegida. Solo fotos (los videos no llevan
-  // música, punto 102).
+  // que el paso de música trae ya elegida, con foto o con video (punto 144).
   const [songToUse, setSongToUse] = useState(null);
   const [publishing, setPublishing] = useState(false);
   const [message, setMessage] = useState(null); // { text, isError }
@@ -247,7 +250,10 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [publishedVideoId]);
 
-  const handleTrimCancel = useCallback(() => setTrimVideo(null), []);
+  const handleTrimCancel = useCallback(() => {
+    setTrimVideo(null);
+    setSongToUse(null);
+  }, []);
 
   // Punto 140: calentar la pantalla de música cuando el teléfono esté libre.
   useEffect(() => {
@@ -264,6 +270,15 @@ export default function MomentsStrip({ currentUid, myProfile }) {
 
   const hasMine = myMoments.length > 0;
   const queue = [...(hasMine ? [currentUid] : []), ...authors.map((a) => a.uid)];
+
+  // Punto 144: con "Usar esta canción", el video no puede durar más que la
+  // canción (si no, firestore.rules, musicaDeVideoValida, lo rechazaría).
+  // Los sonidos de naturaleza (track.loop, punto 142) se repiten: sin límite.
+  const songTrack = songToUse ? songToUse.track : null;
+  const trimMaxSeconds =
+    songTrack && !songTrack.loop
+      ? Math.max(1, Math.min(MAX_MOMENT_VIDEO_SECONDS, Math.floor(songTrack.duration)))
+      : MAX_MOMENT_VIDEO_SECONDS;
 
   // `song`: { track, startSec } desde "Usar esta canción", o nada con el "+".
   // Tiene que correr dentro del toque: iOS solo abre el selector así.
@@ -284,12 +299,13 @@ export default function MomentsStrip({ currentUid, myProfile }) {
       setPickerOpen(true);
       return;
     }
-    openPicker("gallery", song);
+    openPicker("gallery");
   };
 
   // Abre el selector: "photo" y "video" van directo a la cámara (capture);
-  // "gallery" es lo de siempre. Tiene que correr dentro del toque.
-  const openPicker = (kind, song = songToUse) => {
+  // "gallery" es lo de siempre (foto o video, también con "Usar esta
+  // canción", punto 144). Tiene que correr dentro del toque.
+  const openPicker = (kind) => {
     setPickerOpen(false);
     const input = fileInputRef.current;
     if (!input) return;
@@ -304,7 +320,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
       input.accept = "video/*";
       input.setAttribute("capture", "environment");
     } else {
-      input.accept = song ? "image/*" : "image/*,video/*";
+      input.accept = "image/*,video/*";
       input.removeAttribute("capture");
     }
     input.click();
@@ -340,6 +356,13 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     } else {
       setEditingFile(file);
     }
+  };
+
+  // Cancelar la foto también olvida la canción de "Usar esta canción".
+  const cancelPhoto = () => {
+    setEditingFile(null);
+    setTextBlob(null);
+    setSongToUse(null);
   };
 
   const handleEdited = (blob) => {
@@ -388,7 +411,12 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   // `look` (punto 105): el filtro elegido, o null; `frame` ya viene con él.
   const handleTrimConfirm = ({ start, end, frame, look }) => {
     const file = trimVideo;
+    // Punto 144: la canción de "Usar esta canción" pasa al paso de música
+    // del video (MomentMusicStep la ajusta al largo del video).
+    const initialMusic = songToUse;
+    const maxSeconds = trimMaxSeconds;
     setTrimVideo(null);
+    setSongToUse(null);
     if (!file) return;
     if (myMoments.length >= MAX_ACTIVE_MOMENTS) {
       setMessage({ text: t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS }), isError: true });
@@ -397,13 +425,13 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     setMessage(null);
     momentVideoUid = currentUid;
     const momentId = doc(collection(db, "moments")).id;
-    startVideoJob(VIDEO_DEST_MOMENT, file, { start, end, maxSeconds: MAX_MOMENT_VIDEO_SECONDS, look });
+    startVideoJob(VIDEO_DEST_MOMENT, file, { start, end, maxSeconds, look });
     // Punto 133: el tramo de la música dura lo que el video, en segundos
     // enteros hacia arriba (así nunca pasa del largo de la canción).
     const segmentSec = Math.max(1, Math.ceil(end - start));
     // Sin cuadro de fondo (no se pudo sacar): sin texto, directo a la música.
-    if (frame) setVideoText({ frame, momentId, segmentSec });
-    else setVideoMusic({ frame: null, momentId, segmentSec, caption: "", texts: [] });
+    if (frame) setVideoText({ frame, momentId, segmentSec, initialMusic });
+    else setVideoMusic({ frame: null, momentId, segmentSec, initialMusic, caption: "", texts: [] });
   };
 
   // Después del texto, el paso de música del video (punto 133).
@@ -528,17 +556,15 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         items={[
           { key: "library", icon: "library", label: t("media.pickLibrary"), onSelect: () => openPicker("gallery") },
           { key: "photo", icon: "photo", label: t("media.takePhoto"), onSelect: () => openPicker("photo") },
-          // Con "Usar esta canción" solo fotos, como antes.
-          ...(songToUse
-            ? []
-            : [{ key: "video", icon: "video", label: t("media.recordVideo"), onSelect: () => openPicker("video") }]),
+          // También con "Usar esta canción" (punto 144).
+          { key: "video", icon: "video", label: t("media.recordVideo"), onSelect: () => openPicker("video") },
         ]}
       />
 
       {trimVideo && (
         <VideoTrimmer
           file={trimVideo}
-          maxSeconds={MAX_MOMENT_VIDEO_SECONDS}
+          maxSeconds={trimMaxSeconds}
           withFrame
           withFilters
           onConfirm={handleTrimConfirm}
@@ -566,7 +592,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           maxSize={MOMENT_MAX_SIZE}
           withFilters
           onConfirm={handleEdited}
-          onCancel={() => setEditingFile(null)}
+          onCancel={cancelPhoto}
           onError={() => {
             setEditingFile(null);
             setMessage({ text: t("image.errorRead"), isError: true });
@@ -579,7 +605,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           blob={textBlob}
           isPrivate={!!myProfile?.isPrivate}
           onConfirm={handleTextDone}
-          onCancel={() => setTextBlob(null)}
+          onCancel={cancelPhoto}
           onError={() => {
             setTextBlob(null);
             setMessage({ text: t("image.errorRead"), isError: true });
@@ -605,6 +631,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           <MomentMusicStep
             blob={videoMusic.frame}
             video={{ segmentSec: videoMusic.segmentSec }}
+            initialMusic={videoMusic.initialMusic}
             onPublish={handleVideoMusicPublish}
             onCancel={handleVideoMusicCancel}
           />

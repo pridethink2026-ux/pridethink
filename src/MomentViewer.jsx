@@ -1748,7 +1748,8 @@ export default function MomentViewer({
               {onUseSong && music.track.active && (
                 // Abre la creación de un momento con esta canción y este
                 // tramo ya elegidos. Se llama dentro del toque: MomentsStrip
-                // abre ahí mismo el selector de fotos (iOS lo exige).
+                // abre ahí mismo el selector de fotos o videos (iOS lo exige;
+                // video desde el punto 144).
                 <button
                   type="button"
                   style={styles.useSongBtn(creditHover === "use")}

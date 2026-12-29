@@ -51,6 +51,8 @@ import { isSoundMuted } from "./sound";
   - la casilla obligatoria "Este video lo grabé yo o tengo permiso para
     usarlo" (sin marcarla no se publica);
   - onPublish(music, { originalMuted, rightsConfirmed }), con music.level.
+  - `initialMusic` (desde "Usar esta canción", punto 144) también vale en
+    modo video: el tramo se ajusta al largo del video.
   Sin `video` todo queda igual que antes.
 */
 
@@ -246,7 +248,18 @@ export default function MomentMusicStep({
   const fits = (track) => !video || track.loop || Math.floor(track.duration) >= segmentSec;
   const [view, setView] = useState("main"); // "main" | "list" | "trim"
   const [wantLibrary, setWantLibrary] = useState(false);
-  const [music, setMusic] = useState(initialMusic); // { track, startSec } elegida
+  // { track, startSec } elegida. La de "Usar esta canción" (punto 144) se
+  // ajusta al tramo: con video, si el tramo se pasa del final se corre hacia
+  // atrás, y si la canción no alcanza para el video se empieza sin música
+  // (las reglas la rechazarían).
+  const [music, setMusic] = useState(() =>
+    initialMusic && fits(initialMusic.track)
+      ? {
+          track: initialMusic.track,
+          startSec: Math.min(Math.max(0, initialMusic.startSec || 0), maxStartSec(initialMusic.track, segmentSec)),
+        }
+      : null
+  );
   const [draft, setDraft] = useState(null); // { track, startSec } en "trim"
   const [playing, setPlaying] = useState(null); // "track:{id}" | "segment"
   const [styleFilter, setStyleFilter] = useState(null); // null = todas
