@@ -58,7 +58,8 @@
   Momento de video trae la marca de otra app, antes de dejar descargarlo
   con el logo de Pridethink (src/momentVideoDownload.js):
   - reviewMomentDownload: cuando approveMomentVideo aprueba el video,
-    revisa 4 cuadros (visionCheck.js) y escribe en el momento
+    revisa 8 cuadros del archivo guardado (visionCheck.js, punto 145;
+    antes 4) y escribe en el momento
     downloadReview: { status: "ok" | "blocked" | "error", ... }.
   - retryMomentDownloadReviews: cada hora, vuelve a intentar los que
     quedaron en "error" (hasta REVIEW_MAX_ATTEMPTS veces).
@@ -451,7 +452,8 @@ async function reviewMomentDownload(ref, data, momentId) {
       momentId,
       status: review.status,
       reason: result.reason,
-      frames: result.frames, // los cuadros que salieron (0..3)
+      frames: result.frames, // los cuadros que salieron (0..7, punto 145)
+      duration: result.duration, // la del archivo, la que se revisó
       attempts,
     });
   } catch (err) {
