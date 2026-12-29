@@ -137,9 +137,9 @@ function StoreIcon({ size = 18 }) {
 }
 
 // Íconos de línea de la barra inferior para los temas con lineIcons
-// (punto 85, Ángel y, desde el 146, Classic): mismo trazo que StoreIcon, en currentColor
-// (monocromos, el color activo/inactivo del botón). En los otros temas
-// siguen los emojis de getBottomTabs.
+// (punto 85, Ángel; 146, Classic; 148, los 7 temas): mismo trazo que
+// StoreIcon, en currentColor (monocromos, el color activo/inactivo del
+// botón). En los temas especiales siguen los emojis de getBottomTabs.
 const LINE_ICON_PATHS = {
   buscar: (
     <>

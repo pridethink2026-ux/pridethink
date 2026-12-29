@@ -955,6 +955,9 @@ export const THEMES = {
     vars: NOCHE_VARS,
     // Activa .pt-relief (index.css) en los botones principales.
     relief: true,
+    // Punto 148: íconos de línea en la barra inferior (App.js), en los 7
+    // temas. Los especiales siguen con los emojis.
+    lineIcons: true,
     // Punto 112: estrellitas que titilan y una fugaz (StarsLayer.jsx).
     bgFx: "stars",
   },
@@ -964,6 +967,7 @@ export const THEMES = {
     vars: ARCOIRIS_VARS,
     // Activa .pt-relief (index.css) en los botones amarillo sol.
     relief: true,
+    lineIcons: true,
     // Punto 112, ronda 2: burbujas de jabón con reflejos arcoíris
     // (BubblesLayer.jsx).
     bgFx: "bubbles",
@@ -974,6 +978,7 @@ export const THEMES = {
     vars: OCEANO_VARS,
     // Activa .pt-relief (index.css) en los botones de espuma.
     relief: true,
+    lineIcons: true,
     // Punto 112, ronda 2: ondas, burbujitas y destellos de sol
     // (OceanLayer.jsx).
     bgFx: "ocean",
@@ -984,6 +989,7 @@ export const THEMES = {
     vars: ATARDECER_VARS,
     // Activa .pt-relief (index.css) en los botones naranja brasa.
     relief: true,
+    lineIcons: true,
     // Punto 112, ronda 2: polvo de luz cálida y ráfagas de viento
     // (EmbersLayer.jsx).
     bgFx: "embers",
@@ -1014,6 +1020,7 @@ export const THEMES = {
     labelKey: "theme.pinky",
     vars: PINKY_VARS,
     relief: true,
+    lineIcons: true,
     metaColor: "#ffd0dc",
     // Punto 112: pétalos de cerezo que caen, brillitos y, de vez en cuando,
     // un unicornio que cruza galopando (PetalsLayer.jsx).
