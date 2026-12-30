@@ -29,6 +29,8 @@ import { useBackLayer } from "./backLayers";
   - El video es el MISMO reproductor del Muro (feedVideo.js,
     openVideoStage): no se vuelve a cargar ni suena doble.
   - "Atrás" y Escape cierran lo de más arriba (backLayers.js).
+  - Cerrar los comentarios devuelve a donde se abrieron: al Muro (fromWall)
+    o a la pantalla completa.
 
   Va en document.body, con el resto de la página en `inert`. `sheets`: las
   hojas de compartir y reacciones, que tienen que quedar encima.
@@ -345,6 +347,9 @@ export default function PostFullscreen({
   const { t } = useLanguage();
   const isVideo = !!slotId;
   const count = isVideo ? 1 : images.length;
+  // Se abrió con el botón de comentar del Muro: cerrar los comentarios
+  // vuelve directo al Muro, sin pasar por la pantalla completa.
+  const [fromWall] = useState(commentsOpen);
 
   const rootRef = useRef(null);
   const backRef = useRef(null);
@@ -505,6 +510,8 @@ export default function PostFullscreen({
   }, [index]);
 
   useLayoutEffect(() => {
+    const active = document.activeElement;
+    const opener = fromWall && postRef.current?.contains(active) ? active : null;
     wallTop.current = postRef.current ? postRef.current.getBoundingClientRect().top : 0;
     const page = document.getElementById("root");
     if (page) page.setAttribute("inert", "");
@@ -551,8 +558,10 @@ export default function PostFullscreen({
       root.removeEventListener("gesturestart", stop);
       if (page) page.removeAttribute("inert");
       restoreWall();
+      // El foco vuelve al botón de comentar o a la foto que se estaba viendo.
       const el = originEl(indexRef.current);
-      if (el) (el.querySelector("button") || el).focus({ preventScroll: true });
+      if (opener) opener.focus({ preventScroll: true });
+      else if (el) (el.querySelector("button") || el).focus({ preventScroll: true });
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -637,13 +646,18 @@ export default function PostFullscreen({
 
   const resetZoom = () => settle(240);
   const closeComments = () => {
+    if (fromWall) {
+      close();
+      return;
+    }
     if (document.activeElement) document.activeElement.blur();
     onCommentsOpen(false);
   };
 
-  // Lo de más arriba primero.
+  // Lo de más arriba primero. Desde el Muro, los comentarios y la pantalla
+  // completa son un solo paso.
   useBackLayer(!closing, close);
-  useBackLayer(commentsOpen && !closing, closeComments);
+  useBackLayer(commentsOpen && !fromWall && !closing, closeComments);
   useBackLayer(zoomed && !closing, resetZoom);
   useBackLayer(sheetOpen && !closing, onCloseSheets);
 
@@ -816,14 +830,16 @@ export default function PostFullscreen({
       if (enough && !cancelled) step(dx < 0 ? 1 : -1);
       else settle(200);
     } else if (mode === "y") {
-      if (!cancelled && (dy > 90 || (dy > 30 && dy / time > 0.6))) {
+      const enough = !cancelled && (dy > 90 || (dy > 30 && dy / time > 0.6));
+      if (enough && (fromWall || !commentsOpen)) {
         close();
         return;
       }
       setDragging(false);
       setRound(index, 0);
       backRef.current.style.opacity = 1;
-      settle(200);
+      if (enough) closeComments();
+      else settle(200);
     }
   };
 
