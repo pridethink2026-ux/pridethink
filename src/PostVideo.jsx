@@ -7,7 +7,6 @@ import {
   registerSlot,
   togglePlay,
   toggleSound,
-  enterFullscreen,
 } from "./feedVideo";
 import { videoPlaybackUrls } from "./videoStorage";
 
@@ -16,10 +15,11 @@ import { videoPlaybackUrls } from "./videoStorage";
 
   El video de un post (post.video, ver videoJob.js):
   - "approved": con UN reproductor compartido (feedVideo.js) que se pone en
-    este marco cuando el post está a la vista: arranca solo en silencio y
-    tocar el video pausa o sigue. Sobre el borde de abajo, medio afuera:
-    sonido con lo que falta (activa o silencia TODOS los videos) a la
-    derecha, y pantalla completa a la izquierda.
+    este marco cuando el post está a la vista: arranca solo en silencio.
+    Tocarlo lo abre a pantalla completa (onOpen(slotId), PostFullscreen.jsx;
+    ahí se pausa); sin onOpen (al editar), pausa o sigue. Sobre el borde de
+    abajo, medio afuera: sonido con lo que falta (activa o silencia TODOS
+    los videos).
   - "pending" / "rejected": un aviso. PostCard (Feed.jsx) solo deja llegar
     aquí al autor; a los demás no les muestra el post.
 
@@ -32,7 +32,7 @@ import { videoPlaybackUrls } from "./videoStorage";
   cualquiera y tiene que leerse siempre.
 */
 
-function formatTime(seconds) {
+export function formatTime(seconds) {
   const s = Math.max(0, Math.ceil(seconds || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
@@ -69,7 +69,7 @@ const tagStyle = {
 let instanceCounter = 0;
 
 // urls: { url, posterUrl } de videoStorage.js (videoPlaybackUrls).
-function ApprovedVideo({ postId, video, urls }) {
+function ApprovedVideo({ postId, video, urls, onOpen }) {
   const { t } = useLanguage();
   const frameRef = useRef(null);
   const mountRef = useRef(null);
@@ -102,7 +102,11 @@ function ApprovedVideo({ postId, video, urls }) {
   const showBigPlay = isActive
     ? player.paused && (player.userPaused || player.blocked || !autoplay)
     : !autoplay;
-  const playLabel = isActive && !player.paused ? t("video.pause") : t("video.play");
+  const tapLabel = onOpen
+    ? t("video.fullscreen")
+    : isActive && !player.paused
+    ? t("video.pause")
+    : t("video.play");
 
   const frameStyle = {
     position: "absolute",
@@ -159,8 +163,9 @@ function ApprovedVideo({ postId, video, urls }) {
         <button
           type="button"
           style={tapStyle}
-          onClick={() => togglePlay(slotId)}
-          aria-label={playLabel}
+          onClick={() => (onOpen ? onOpen(slotId) : togglePlay(slotId))}
+          aria-label={tapLabel}
+          data-video-slot={slotId}
         />
         {showBigPlay && (
           <span style={bigPlayStyle} aria-hidden="true">
@@ -168,16 +173,6 @@ function ApprovedVideo({ postId, video, urls }) {
           </span>
         )}
       </div>
-      <button
-        type="button"
-        className="pt-post-tag"
-        style={{ ...tagStyle, left: "14px" }}
-        onClick={() => enterFullscreen(slotId)}
-        aria-label={t("video.fullscreen")}
-        title={t("video.fullscreen")}
-      >
-        <LineIcon name="fullscreen" size={16} />
-      </button>
       <button
         type="button"
         className="pt-post-tag"
@@ -198,12 +193,12 @@ function ApprovedVideo({ postId, video, urls }) {
 const approvedUrls = (video) => (video.status === "approved" ? videoPlaybackUrls(video) : null);
 export const isVideoReady = (video) => !!video && !!approvedUrls(video);
 
-export default function PostVideo({ postId, video }) {
+export default function PostVideo({ postId, video, onOpen }) {
   const { t } = useLanguage();
 
   const urls = approvedUrls(video);
   if (urls) {
-    return <ApprovedVideo postId={postId} video={video} urls={urls} />;
+    return <ApprovedVideo postId={postId} video={video} urls={urls} onOpen={onOpen} />;
   }
 
   const noticeStyle = {

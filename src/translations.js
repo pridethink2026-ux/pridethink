@@ -510,6 +510,13 @@ export const translations = {
     "feed.seeReactions": "Ver quién reaccionó",
     "feed.reactionsMore": "y {n} más",
     "feed.reactionsOnly": "Reacciones: {n}",
+    "feed.commentsEmpty": "Todavía no hay comentarios.",
+
+    // Publicación a pantalla completa (PostFullscreen.jsx, punto 150, fase 2)
+    "full.title": "Publicación de {name}",
+    "full.hand": "Pasar los botones a la otra mano",
+    "full.photo": "Foto {n} de {total}",
+    "full.comments": "Comentarios",
 
     // Explorar (Explore.jsx, tercera pestaña dentro de Feed.jsx)
     "explore.trendingTitle": "Tendencias",
@@ -1490,6 +1497,13 @@ export const translations = {
     "feed.seeReactions": "See who reacted",
     "feed.reactionsMore": "and {n} more",
     "feed.reactionsOnly": "Reactions: {n}",
+    "feed.commentsEmpty": "No comments yet.",
+
+    // Post in full screen (PostFullscreen.jsx, point 150, phase 2)
+    "full.title": "Post by {name}",
+    "full.hand": "Move the buttons to the other hand",
+    "full.photo": "Photo {n} of {total}",
+    "full.comments": "Comments",
 
     // Explore (Explore.jsx, third tab inside Feed.jsx)
     "explore.trendingTitle": "Trending",

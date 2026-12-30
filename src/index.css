@@ -410,6 +410,26 @@ code {
   inset: -8px -6px;
 }
 
+/* Publicación a pantalla completa (PostFullscreen.jsx): los botones
+   aparecen y se van con opacity, y los comentarios suben con transform. */
+.pt-full-ui {
+  transition: opacity 0.16s ease, visibility 0.16s;
+}
+
+.pt-full-ui[data-hidden] {
+  opacity: 0;
+  visibility: hidden;
+}
+
+.pt-full-panel {
+  transition: transform 0.28s cubic-bezier(0.22, 0.8, 0.3, 1), visibility 0.28s;
+}
+
+.pt-full-panel[data-closed] {
+  transform: translate3d(0, 110%, 0);
+  visibility: hidden;
+}
+
 /* Lluvia de estrellas (punto 86, StarRain.jsx): cada estrella cae
    --pt-star-fall con una deriva y un giro propios, que pone el componente
    en línea. Solo transform y opacity, para que vaya en la GPU. Con

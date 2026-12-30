@@ -23,7 +23,7 @@ import PostVideo, { isVideoReady, videoRatio } from "./PostVideo";
 import MomentsStrip from "./MomentsStrip";
 import { useMoments } from "./MomentsContext";
 import { useSavedPosts } from "./SavedPostsContext";
-import ImageViewer from "./ImageViewer";
+import PostFullscreen from "./PostFullscreen";
 import PostPhotos from "./PostPhotos";
 import LineIcon from "./LineIcon";
 import { IdentityAvatar, IdentitySymbol, ReactionArt, ReactionStack } from "./IdentityParts";
@@ -533,6 +533,18 @@ const styles = {
     fontWeight: 600,
     cursor: "pointer",
   },
+  // En el panel de la pantalla completa (PostFullscreen.jsx).
+  panelComments: {
+    flex: 1,
+    minHeight: 0,
+    overflowX: "hidden",
+    overflowY: "auto",
+    overscrollBehavior: "contain",
+    touchAction: "pan-y",
+    padding: "14px 16px 8px",
+  },
+  panelEmpty: { margin: "18px 0", textAlign: "center", fontSize: "14px", color: "var(--text-muted)" },
+  panelForm: { flexShrink: 0, margin: 0, padding: "8px 14px 0" },
   empty: {
     textAlign: "center",
     color: "var(--text-muted)",
@@ -771,6 +783,118 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
   );
 }
 
+// Los comentarios de una publicación y el campo para escribir: en su hoja
+// debajo del post (solo texto) o, con inPanel, en el panel de la pantalla
+// completa (PostFullscreen.jsx): ahí la lista se desliza y el campo queda
+// siempre a la vista, abajo. Lo escrito (draft) lo guarda PostCard.
+function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, allUsers, onOpenProfile, inPanel }) {
+  const { t } = useLanguage();
+  const { blockedByMe, blockedMe } = useMyBlocks(currentUid);
+  const mention = useMentionAutocomplete(allUsers, currentUid, blockedByMe, blockedMe);
+  const listRef = useRef(null);
+  const sentRef = useRef(false);
+
+  // En el panel, al mandar un comentario se baja hasta verlo.
+  useEffect(() => {
+    if (!sentRef.current || !listRef.current) return;
+    sentRef.current = false;
+    listRef.current.scrollTop = listRef.current.scrollHeight;
+  }, [comments.length]);
+
+  const handleComment = async (e) => {
+    e.preventDefault();
+    if (!draft.trim()) return;
+    const trimmed = draft.trim();
+    const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
+    sentRef.current = inPanel;
+    await addDoc(collection(db, "posts", post.id, "comments"), {
+      authorId: currentUid,
+      authorName: myProfile?.displayName || "Sin nombre",
+      authorIdentity: myProfile?.identity || "",
+      text: trimmed,
+      mentionedUids,
+      createdAt: serverTimestamp(),
+    });
+    playCommentSound();
+    await notify(post.authorId, {
+      type: "comment",
+      fromUid: currentUid,
+      fromName: myProfile?.displayName || "Alguien",
+      fromIdentity: myProfile?.identity || "",
+    });
+    await Promise.all(
+      mentionedUids.map((uid) =>
+        notify(uid, {
+          type: "mention",
+          fromUid: currentUid,
+          fromName: myProfile?.displayName || "Alguien",
+          fromIdentity: myProfile?.identity || "",
+          postId: post.id,
+        })
+      )
+    );
+    setDraft("");
+    mention.closeMentions();
+  };
+
+  const rows = comments.map((c) => (
+    <CommentRow
+      key={c.id}
+      comment={c}
+      postId={post.id}
+      currentUid={currentUid}
+      myProfile={myProfile}
+      allUsers={allUsers}
+      onOpenProfile={onOpenProfile}
+    />
+  ));
+
+  return (
+    <>
+      {inPanel ? (
+        <div ref={listRef} style={styles.panelComments}>
+          {rows}
+          {comments.length === 0 && <p style={styles.panelEmpty}>{t("feed.commentsEmpty")}</p>}
+        </div>
+      ) : (
+        rows
+      )}
+      <form
+        style={inPanel ? { ...styles.commentForm, ...styles.panelForm } : styles.commentForm}
+        onSubmit={handleComment}
+      >
+        <div style={styles.commentInputWrapper}>
+          <input
+            ref={mention.inputRef}
+            style={inPanel ? { ...styles.commentInput, height: "44px" } : styles.commentInput}
+            type="text"
+            placeholder={t("feed.commentPlaceholder")}
+            aria-label={t("feed.commentPlaceholder")}
+            value={draft}
+            onChange={(e) => mention.handleMentionChange(e, setDraft)}
+          />
+          {mention.mentionOpen && (
+            <MentionSuggestions
+              suggestions={mention.mentionSuggestions}
+              onSelect={(u) => mention.selectMention(u, draft, setDraft)}
+              style={inPanel ? { top: "auto", bottom: "100%", margin: "0 0 4px", maxHeight: "160px" } : undefined}
+            />
+          )}
+        </div>
+        <button
+          type="submit"
+          className="pt-relief"
+          style={inPanel ? { ...styles.commentSendBtn, minHeight: "44px" } : styles.commentSendBtn}
+          // Que mandar no cierre el teclado.
+          onMouseDown={inPanel ? (e) => e.preventDefault() : undefined}
+        >
+          {t("feed.send")}
+        </button>
+      </form>
+    </>
+  );
+}
+
 export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtagClick = () => {} }) {
   const { t } = useLanguage();
   const [commentsOpen, setCommentsOpen] = useState(false);
@@ -790,11 +914,13 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const [shareOpen, setShareOpen] = useState(false);
   const [reactionsOpen, setReactionsOpen] = useState(false);
   // Punto 61: fotos del post (siempre un array, [] si no tiene ninguna) y
-  // el visor de imagen completa — cada PostCard maneja el suyo, así los
-  // 4 lugares que reusan PostCard (UserProfile.jsx, SavedPosts.jsx,
-  // PostView.jsx, GroupView.jsx) lo obtienen gratis, sin tocar ninguno.
+  // la pantalla completa (PostFullscreen.jsx, punto 150) — cada PostCard
+  // maneja la suya, así los lugares que reusan PostCard (UserProfile.jsx,
+  // SavedPosts.jsx, PostView.jsx, GroupView.jsx) la obtienen gratis.
   const images = post.imageUrls || [];
-  const [viewer, setViewer] = useState(null); // { startIndex } | null
+  const postRef = useRef(null);
+  // { index, slotId (el del video, o null), comments (panel abierto) } | null
+  const [viewer, setViewer] = useState(null);
   // Punto 116: si el autor cambió o quitó fotos, se borran las copias
   // viejas guardadas en el teléfono (wallImages.js).
   const imagesKey = images.join("\n");
@@ -807,7 +933,6 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const { getMomentState } = useMoments();
   const { blockedByMe, blockedMe } = useMyBlocks(currentUid);
   const editMention = useMentionAutocomplete(allUsers, currentUid, blockedByMe, blockedMe);
-  const commentMention = useMentionAutocomplete(allUsers, currentUid, blockedByMe, blockedMe);
   // Badge de verificado y foto de perfil: el post guarda
   // authorName/authorIdentity como copia del momento en que se publicó,
   // pero isVerified y photoURL se buscan en vivo en allUsers (ya cargado
@@ -844,8 +969,9 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   // por post, sin listener). Abiertos, cada cambio actualiza esa caché,
   // así el número queda exacto al cerrarlos.
   const commentCount = useCommentCount(post.id);
+  const listenComments = commentsOpen || !!viewer?.comments;
   useEffect(() => {
-    if (!commentsOpen) {
+    if (!listenComments) {
       setComments([]);
       return;
     }
@@ -866,7 +992,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
       () => setComments([])
     );
     return unsub;
-  }, [post.id, commentsOpen]);
+  }, [post.id, listenComments]);
 
   const setMyReaction = async (type) => {
     const postRef = doc(db, "posts", post.id);
@@ -896,41 +1022,6 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const handleQuickReact = () => {
     if (consumeLongPress()) return;
     setMyReaction(myReaction ? null : "like");
-  };
-
-  const handleComment = async (e) => {
-    e.preventDefault();
-    if (!commentText.trim()) return;
-    const trimmed = commentText.trim();
-    const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
-    await addDoc(collection(db, "posts", post.id, "comments"), {
-      authorId: currentUid,
-      authorName: myProfile?.displayName || "Sin nombre",
-      authorIdentity: myProfile?.identity || "",
-      text: trimmed,
-      mentionedUids,
-      createdAt: serverTimestamp(),
-    });
-    playCommentSound();
-    await notify(post.authorId, {
-      type: "comment",
-      fromUid: currentUid,
-      fromName: myProfile?.displayName || "Alguien",
-      fromIdentity: myProfile?.identity || "",
-    });
-    await Promise.all(
-      mentionedUids.map((uid) =>
-        notify(uid, {
-          type: "mention",
-          fromUid: currentUid,
-          fromName: myProfile?.displayName || "Alguien",
-          fromIdentity: myProfile?.identity || "",
-          postId: post.id,
-        })
-      )
-    );
-    setCommentText("");
-    commentMention.closeMentions();
   };
 
   // Abrir el editor con el texto y las fotos que el post tiene AHORA.
@@ -1055,17 +1146,87 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
     </>
   );
   const videoReady = isVideoReady(post.video);
+  const openViewer = (index, slotId = null, withComments = false) =>
+    setViewer({ index, slotId, comments: withComments });
   const videoBox = (children) => (
     <div className="pt-post-media" style={{ "--r": videoRatio(post.video) }}>
-      <PostVideo postId={post.id} video={post.video} />
+      <PostVideo
+        postId={post.id}
+        video={post.video}
+        onOpen={editing ? undefined : (slotId) => openViewer(0, slotId)}
+      />
       {children}
     </div>
   );
   const text = post.text ? renderPostText(post.text, allUsers, onHashtagClick, onOpenProfile) : null;
   const hasMedia = videoReady || images.length > 0;
 
+  // Con foto o video, los comentarios se abren en la pantalla completa, con
+  // la imagen a la vista. Solo texto (o editando): en su hoja, debajo.
+  const handleCommentsButton = () => {
+    if (!hasMedia || editing || commentsOpen) {
+      setCommentsOpen((v) => !v);
+      return;
+    }
+    const slot = postRef.current.querySelector("[data-video-slot]");
+    openViewer(0, slot ? slot.dataset.videoSlot : null, true);
+  };
+
+  // Desde la pantalla completa, ir a otro lado la cierra.
+  const leaveTo = (go) => (target) => {
+    setViewer(null);
+    go(target);
+  };
+
+  const likeArt = (size) => (
+    <span style={{ position: "relative" }}>
+      <span className={likePop ? "pt-like-pop" : undefined} style={{ display: "block" }}>
+        {myReaction ? (
+          <ReactionArt type={myReaction} identity={myProfile?.identity} size={size} />
+        ) : (
+          <IdentitySymbol identity={myProfile?.identity} size={size} muted />
+        )}
+      </span>
+      {likePop &&
+        LIKE_DOTS.map((angle, i) => (
+          <span
+            key={angle}
+            className="pt-like-dot"
+            style={{ "--a": `${angle}deg`, background: i % 2 ? "var(--accent)" : "var(--accent2)" }}
+          />
+        ))}
+    </span>
+  );
+
+  const commentsProps = {
+    post,
+    comments,
+    draft: commentText,
+    setDraft: setCommentText,
+    currentUid,
+    myProfile,
+    allUsers,
+  };
+
+  const viewerOpen = !!viewer && hasMedia && !editing;
+  // En la pantalla completa van adentro de ella, para quedar encima.
+  const sheets = (
+    <>
+      {reactionsOpen && reactionCount > 0 && (
+        <ReactionsListModal
+          reactions={post.reactions}
+          currentUid={currentUid}
+          myProfile={myProfile}
+          onClose={() => setReactionsOpen(false)}
+          onOpenProfile={viewerOpen ? leaveTo(onOpenProfile) : onOpenProfile}
+        />
+      )}
+      {shareOpen && <SharePostModal post={post} currentUid={currentUid} onClose={() => setShareOpen(false)} />}
+    </>
+  );
+
   return (
-    <div className="pt-post">
+    <div ref={postRef} className="pt-post">
       {editing ? (
         <div style={styles.sheet}>
           <div style={{ position: "relative" }}>
@@ -1122,7 +1283,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               acc={currentUid}
               postId={post.id}
               images={images}
-              onOpen={(i) => setViewer({ startIndex: i })}
+              onOpen={(i) => openViewer(i)}
               head={head}
             />
           )}
@@ -1149,23 +1310,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               aria-label={reactionCount ? `${t("feed.like")}, ${reactionCount}` : t("feed.like")}
               aria-pressed={!!myReaction}
             >
-              <span style={{ position: "relative" }}>
-                <span className={likePop ? "pt-like-pop" : undefined} style={{ display: "block" }}>
-                  {myReaction ? (
-                    <ReactionArt type={myReaction} identity={myProfile?.identity} />
-                  ) : (
-                    <IdentitySymbol identity={myProfile?.identity} muted />
-                  )}
-                </span>
-                {likePop &&
-                  LIKE_DOTS.map((angle, i) => (
-                    <span
-                      key={angle}
-                      className="pt-like-dot"
-                      style={{ "--a": `${angle}deg`, background: i % 2 ? "var(--accent)" : "var(--accent2)" }}
-                    />
-                  ))}
-              </span>
+              {likeArt()}
               {reactionCount > 0 && reactionCount}
             </button>
             {pickerOpen && (
@@ -1200,7 +1345,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           <button
             type="button"
             style={styles.actionBtn(commentsOpen)}
-            onClick={() => setCommentsOpen((v) => !v)}
+            onClick={handleCommentsButton}
             aria-label={commentCount > 0 ? `${t("feed.comment")}, ${commentCount}` : t("feed.comment")}
             aria-expanded={commentsOpen}
             title={t("feed.comment")}
@@ -1229,64 +1374,52 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
         </div>
       </div>
 
-      {reactionsOpen && reactionCount > 0 && (
-        <ReactionsListModal
-          reactions={post.reactions}
-          currentUid={currentUid}
-          myProfile={myProfile}
-          onClose={() => setReactionsOpen(false)}
-          onOpenProfile={onOpenProfile}
-        />
-      )}
-
-      {shareOpen && (
-        <SharePostModal
-          post={post}
-          currentUid={currentUid}
-          onClose={() => setShareOpen(false)}
-        />
-      )}
+      {!viewerOpen && sheets}
 
       {commentsOpen && (
         <div style={styles.commentsSheet}>
-          {comments.map((c) => (
-            <CommentRow
-              key={c.id}
-              comment={c}
-              postId={post.id}
-              currentUid={currentUid}
-              myProfile={myProfile}
-              allUsers={allUsers}
-              onOpenProfile={onOpenProfile}
-            />
-          ))}
-
-          <form style={styles.commentForm} onSubmit={handleComment}>
-            <div style={styles.commentInputWrapper}>
-              <input
-                ref={commentMention.inputRef}
-                style={styles.commentInput}
-                type="text"
-                placeholder={t("feed.commentPlaceholder")}
-                value={commentText}
-                onChange={(e) => commentMention.handleMentionChange(e, setCommentText)}
-              />
-              {commentMention.mentionOpen && (
-                <MentionSuggestions
-                  suggestions={commentMention.mentionSuggestions}
-                  onSelect={(u) => commentMention.selectMention(u, commentText, setCommentText)}
-                />
-              )}
-            </div>
-            <button type="submit" className="pt-relief" style={styles.commentSendBtn}>
-              {t("feed.send")}
-            </button>
-          </form>
+          <PostComments {...commentsProps} onOpenProfile={onOpenProfile} />
         </div>
       )}
 
-      {viewer && (
-        <ImageViewer images={images} startIndex={viewer.startIndex} onClose={() => setViewer(null)} />
+      {viewerOpen && (
+        <PostFullscreen
+          post={post}
+          images={images}
+          slotId={viewer.slotId}
+          startIndex={viewer.index}
+          currentUid={currentUid}
+          myProfile={myProfile}
+          postRef={postRef}
+          text={
+            post.text
+              ? renderPostText(post.text, allUsers, leaveTo(onHashtagClick), leaveTo(onOpenProfile))
+              : null
+          }
+          like={{
+            mine: myReaction,
+            count: reactionCount,
+            art: likeArt,
+            quick: () => setMyReaction(myReaction ? null : "like"),
+            pick: setMyReaction,
+          }}
+          commentCount={commentCount}
+          saved={saved}
+          onSave={toggleSave}
+          onShare={() => setShareOpen(true)}
+          onSeeReactions={() => setReactionsOpen(true)}
+          commentsOpen={viewer.comments}
+          onCommentsOpen={(open) => setViewer((v) => (v ? { ...v, comments: open } : v))}
+          comments={<PostComments {...commentsProps} onOpenProfile={leaveTo(onOpenProfile)} inPanel />}
+          sheets={sheets}
+          sheetOpen={shareOpen || (reactionsOpen && reactionCount > 0)}
+          onCloseSheets={() => {
+            setShareOpen(false);
+            setReactionsOpen(false);
+          }}
+          onOpenProfile={leaveTo(onOpenProfile)}
+          onClose={() => setViewer(null)}
+        />
       )}
     </div>
   );

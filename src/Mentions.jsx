@@ -238,10 +238,11 @@ export function useMentionAutocomplete(users, currentUid, blockedByMe, blockedMe
 
 // Menú desplegable de sugerencias, pensado para colgar de un contenedor
 // con position:"relative" (el mismo que envuelve el textarea/input).
-export function MentionSuggestions({ suggestions, onSelect }) {
+// style (opcional): para abrirlo hacia arriba en la pantalla completa.
+export function MentionSuggestions({ suggestions, onSelect, style }) {
   if (!suggestions || suggestions.length === 0) return null;
   return (
-    <div style={styles.dropdown}>
+    <div style={{ ...styles.dropdown, ...style }}>
       {suggestions.map((u) => (
         <div
           key={u.uid}

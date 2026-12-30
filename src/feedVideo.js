@@ -22,8 +22,9 @@ import { videoDebug, videoDebugHeader } from "./feedVideoDebug";
   empieza a bajar ya; la espera de 300 ms solo retrasa el play, no la
   descarga. Si el video anterior sigue sonando, el nuevo tiene que verse
   al menos 10 puntos más (SWITCH_MARGIN) para quitarle el reproductor:
-  así no salta de uno a otro en el borde. Tocar el video lo pausa o lo
-  sigue; la bocina activa o silencia
+  así no salta de uno a otro en el borde. Tocar el video lo abre a pantalla
+  completa (PostFullscreen.jsx), con este MISMO reproductor
+  (openVideoStage); la bocina activa o silencia
   TODOS los videos mientras la pestaña esté abierta (al recargar vuelve a
   silencio: ningún navegador deja sonar sin un toque nuevo).
 
@@ -116,20 +117,6 @@ export function useFeedVideo(id) {
 // El elemento <video> (uno solo)
 // ---------------------------------------------------------------------
 
-function isFullscreen() {
-  return !!el && (document.fullscreenElement === el || el.webkitDisplayingFullscreen === true);
-}
-
-// En pantalla completa el video se ve ENTERO (contain) y con los
-// controles del navegador; en el Muro, recortado al marco (cover) y sin
-// controles.
-function applyFullscreenLook() {
-  if (!el) return;
-  const full = isFullscreen();
-  el.style.objectFit = full ? "contain" : "cover";
-  el.controls = full;
-}
-
 function ensureElement() {
   if (el) return el;
   el = document.createElement("video");
@@ -178,20 +165,7 @@ function ensureElement() {
       videoDebug(activeId, withBuffer ? `${label}(${bufferedAhead().toFixed(1)}s)` : label)
     )
   );
-  // Si se cambia el sonido desde los controles de pantalla completa, la
-  // bocina lo refleja (y vale para los siguientes videos).
-  el.addEventListener("volumechange", () => {
-    if (isFullscreen()) soundOn = !el.muted;
-    emit();
-  });
-  document.addEventListener("fullscreenchange", applyFullscreenLook);
-  el.addEventListener("webkitbeginfullscreen", applyFullscreenLook);
-  el.addEventListener("webkitendfullscreen", () => {
-    applyFullscreenLook();
-    // Al salir de la pantalla completa del iPhone el video queda en pausa:
-    // si la persona no lo pausó, sigue.
-    if (activeId && !userPaused) tryPlay();
-  });
+  el.addEventListener("volumechange", emit);
   return el;
 }
 
@@ -250,7 +224,7 @@ function activate(id, play = true) {
     userPaused = false;
     blocked = false;
     el.style.opacity = "0";
-    slot.mount.appendChild(el);
+    (stage && stage.id === id ? stage.mount : slot.mount).appendChild(el);
     // Si se soltó al salir de la pantalla, sigue desde donde iba.
     const start = resumeAt.get(id) || 0;
     resumeAt.delete(id);
@@ -293,7 +267,7 @@ function mostVisible() {
 // volver sigue desde ahí (activate). Es el mismo elemento, así que el
 // permiso de sonar de Safari se mantiene.
 function release() {
-  if (!el || !activeId || isFullscreen()) return;
+  if (!el || !activeId) return;
   resumeAt.set(activeId, el.currentTime || 0);
   stopElement();
   activeId = null;
@@ -319,8 +293,53 @@ export function setFeedVideoSuspended(value) {
   }
 }
 
+// Punto 150, fase 2: el video que está a pantalla completa ({ id, mount }).
+// Mientras tanto el Muro de atrás no decide nada.
+let stage = null;
+
+// Cambia el <video> de lugar sin volver a cargarlo. Algunos navegadores lo
+// pausan al moverlo: si estaba andando, sigue.
+function moveElement(mount) {
+  const playing = !el.paused;
+  mount.appendChild(el);
+  if (!playing) return;
+  const id = activeId;
+  const resume = () => {
+    if (activeId === id && el.paused && !userPaused) tryPlay();
+  };
+  resume();
+  setTimeout(resume, 80);
+}
+
+// Lleva el video `id` a `mount` (PostFullscreen.jsx) y lo hace andar; lo
+// que devuelve lo regresa a su post, donde iba y con el mismo sonido.
+export function openVideoStage(id, mount) {
+  stage = { id, mount };
+  clearTimeout(candidateTimer);
+  candidateTimer = null;
+  candidateId = null;
+  if (activeId === id) {
+    moveElement(mount);
+    if (el.paused) {
+      userPaused = false;
+      blocked = false;
+      tryPlay();
+    }
+    emit();
+  } else {
+    activate(id);
+  }
+  return () => {
+    if (!stage || stage.mount !== mount) return;
+    stage = null;
+    const slot = slots.get(id);
+    if (activeId === id && slot) moveElement(slot.mount);
+    decide();
+  };
+}
+
 function decide() {
-  if (suspended) return;
+  if (suspended || stage) return;
   const target = mostVisible();
   const activeRatio = activeId ? ratios.get(activeId) || 0 : 1;
   if (activeRatio === 0) {
@@ -396,7 +415,7 @@ function ensureObserver() {
 if (typeof document !== "undefined") {
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible" && activeId && !userPaused && el && el.paused) {
-      if ((ratios.get(activeId) || 0) >= VISIBLE_RATIO) tryPlay();
+      if (stage || (ratios.get(activeId) || 0) >= VISIBLE_RATIO) tryPlay();
     }
   });
 }
@@ -485,7 +504,7 @@ export function registerSlot(id, { observeEl, mount, url, duration }) {
   };
 }
 
-// Tocar el video: si no es el activo, lo activa; si lo es, pausa o sigue.
+// Pausar o seguir: si no es el activo, lo activa; si lo es, pausa o sigue.
 export function togglePlay(id) {
   if (activeId !== id) {
     activate(id);
@@ -514,20 +533,4 @@ export function toggleSound(id) {
   el.muted = !soundOn;
   if (el.paused && !userPaused) tryPlay();
   emit();
-}
-
-// Pantalla completa: el video entero, sin recorte, con los controles del
-// navegador. En iPhone es el reproductor nativo (webkitEnterFullscreen).
-export function enterFullscreen(id) {
-  if (activeId !== id) activate(id);
-  if (!el) return;
-  try {
-    if (document.fullscreenEnabled && el.requestFullscreen) {
-      el.requestFullscreen().catch(() => {});
-    } else if (el.webkitEnterFullscreen) {
-      el.webkitEnterFullscreen();
-    }
-  } catch (e) {
-    /* todavía sin datos: el segundo toque ya funciona */
-  }
 }
