@@ -7,18 +7,12 @@
 */
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { copyFileSync, mkdirSync } from "node:fs";
-import path from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
 import { assertSucceeds } from "@firebase/rules-unit-testing";
 import { getTestEnv, uid } from "./helpers.mjs";
 import { seedTienda } from "../../scripts/seed-tienda.mjs";
+import { importSrc } from "../../scripts/import-src.mjs";
 
-const here = path.dirname(fileURLToPath(import.meta.url));
-const generated = path.join(here, ".generated");
-mkdirSync(generated, { recursive: true });
-copyFileSync(path.join(here, "..", "..", "src", "productPages.js"), path.join(generated, "productPages.mjs"));
-const { fetchProductPage, PRODUCT_PAGE_SIZE } = await import(pathToFileURL(path.join(generated, "productPages.mjs")).href);
+const { buildSearchWords, fetchProductPage, parseSearchQuery, PRODUCT_PAGE_SIZE } = await importSrc("productPages");
 
 let env;
 before(async () => {
@@ -102,6 +96,7 @@ describe("Lista por páginas (1G), con 70 productos inventados", () => {
       await setDoc(doc(ctx.firestore(), "products", "seedNewOneabcdefghij"), {
         ...first.items[0],
         title: "#00 nuevo",
+        searchWords: ["00", "nuevo", "nu", "nue", "nuev"],
         createdAt: Timestamp.fromMillis(Date.UTC(2027, 0, 1)),
       });
     });
@@ -109,5 +104,193 @@ describe("Lista por páginas (1G), con 70 productos inventados", () => {
     const seen = new Set(first.items.map((p) => p.id));
     assert.ok(second.items.every((p) => !seen.has(p.id)), "repitió");
     assert.equal(num(second.items[0]), 25);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Búsqueda (opción A de Ernesto). Datos inventados: el título es
+// "#NN {cosa} de prueba", con cosa = THINGS[n % 10] (Taza n%10==0, Cojín 3,
+// Lámina 4) y categoría = CATEGORIES[n % 5] (Artesanías n%5==0).
+// ---------------------------------------------------------------------------
+const search = async (text, options = {}) => (await allPages(dbOf(uid("beto")), { ...options, words: parseSearchQuery(text) })).flat();
+const nums = (items) => items.map(num).sort((a, b) => a - b);
+
+describe("Búsqueda (palabras guardadas en el producto)", () => {
+  it("encuentra con mayúsculas, sin acentos y con acentos", async () => {
+    assert.deepEqual(nums(await search("TAZA")), [10, 20, 30, 40, 50, 60, 70]);
+    assert.deepEqual(nums(await search("cojin")), [3, 13, 23, 33, 43, 53, 63]);
+    assert.deepEqual(nums(await search("Cojín")), [3, 13, 23, 33, 43, 53, 63]);
+    assert.deepEqual(nums(await search("LÁMINA")), [4, 14, 24, 34, 44, 54, 64]);
+  });
+
+  it("solo palabras enteras: 'taz' no encuentra 'taza'", async () => {
+    assert.deepEqual(await search("taz"), []);
+    assert.deepEqual(await search("taza prue"), []);
+    assert.equal((await search("prueba")).length, 70);
+  });
+
+  it("con varias palabras, solo los que tienen TODAS", async () => {
+    assert.deepEqual(nums(await search("taza prueba")), [10, 20, 30, 40, 50, 60, 70]);
+    assert.deepEqual(nums(await search("  PRUEBA,  Taza!")), [10, 20, 30, 40, 50, 60, 70]);
+    assert.deepEqual(await search("taza camiseta"), []);
+    // "de" no cuenta (palabra vacía): igual que "taza prueba".
+    assert.deepEqual(nums(await search("taza de prueba")), [10, 20, 30, 40, 50, 60, 70]);
+  });
+
+  it("junto con la categoría", async () => {
+    assert.deepEqual(nums(await search("taza", { category: "Artesanías" })), [10, 20, 30, 40, 50, 60, 70]);
+    assert.deepEqual(await search("taza", { category: "Joyería" }), []);
+    assert.deepEqual(nums(await search("prueba", { category: "Joyería" })), [2, 7, 12, 17, 22, 27, 32, 37, 42, 47, 52, 57, 62, 67]);
+  });
+
+  it("de 24 en 24 al buscar, sin repetir ni saltarse (70 con 'prueba')", async () => {
+    const pages = await allPages(dbOf(uid("beto")), { words: parseSearchQuery("prueba") });
+    assert.deepEqual(
+      pages.map((p) => p.length),
+      [24, 24, 22]
+    );
+    assert.equal(new Set(pages.flat().map((p) => p.id)).size, 70);
+  });
+
+  it("nunca trae borradores ni productos de antes", async () => {
+    const items = await search("borrador");
+    assert.deepEqual(items, []);
+    assert.deepEqual(await search("viejo"), []);
+  });
+});
+
+describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
+  // Una tienda de verdad (con las reglas) para crear productos.
+  async function shopOf(owner) {
+    const { doc, serverTimestamp, writeBatch } = await import("firebase/firestore");
+    const db = dbOf(owner);
+    const { autoId } = await import("./helpers.mjs");
+    const shopId = autoId();
+    const name = `Tienda ${uid("n")}`;
+    const batch = writeBatch(db);
+    batch.set(doc(db, "shops", shopId), { name, nameKey: name.toLowerCase(), description: "", logoUrl: "", status: "active", createdAt: serverTimestamp(), updatedAt: serverTimestamp() });
+    batch.set(doc(db, "shopOwners", shopId), { ownerUid: owner, createdAt: serverTimestamp() });
+    batch.set(doc(db, "shopByOwner", owner), { shopId, createdAt: serverTimestamp() });
+    batch.set(doc(db, "shopNames", name.toLowerCase()), { shopId });
+    await assertSucceeds(batch.commit());
+    return { id: shopId, name };
+  }
+
+  async function productFor(owner, shop, title, searchWords, over = {}) {
+    const { doc, serverTimestamp, setDoc } = await import("firebase/firestore");
+    const { autoId } = await import("./helpers.mjs");
+    const id = over.id || autoId();
+    return setDoc(doc(dbOf(owner), "products", id), {
+      shopId: shop.id,
+      shopName: shop.name,
+      title,
+      description: "",
+      category: "Artesanías",
+      condition: "new",
+      manufacturer: "",
+      isPersonalDesign: false,
+      quantity: 1,
+      priceCents: 900,
+      currency: "USD",
+      freeShipping: false,
+      weightOz: 10,
+      lengthIn: 5,
+      widthIn: 5,
+      heightIn: 5,
+      tier: "standard",
+      catalogId: null,
+      status: "published",
+      imageUrls: [],
+      searchWords,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      ...(over.imageUrls ? { imageUrls: over.imageUrls } : {}),
+    });
+  }
+
+  it("la ñ se respeta: 'muñeca' encuentra 'Muñeca', 'muneca' no", async () => {
+    const ana = uid("ana");
+    const shop = await shopOf(ana);
+    await assertSucceeds(productFor(ana, shop, "Muñeca tejida ÑANDÚ", buildSearchWords("Muñeca tejida ÑANDÚ")));
+    await assertSucceeds(productFor(ana, shop, "ÁRBOL PEÑA Cojín", ["arbol", "peña", "cojin"]));
+    const { assertFails } = await import("@firebase/rules-unit-testing");
+    await assertFails(productFor(ana, shop, "Año nuevo", ["ano", "nuevo"]), "la ñ no se cambia por n");
+    assert.ok(buildSearchWords("Muñeca tejida ÑANDÚ").includes("ñandu"));
+    assert.equal((await search("muñeca")).length, 1);
+    assert.equal((await search("MUÑECA ñandú")).length, 1);
+    assert.equal((await search("muneca")).length, 0);
+  });
+
+  it("DEBE PASAR: las palabras de la app, también con 30 (el máximo) y 5 fotos", async () => {
+    const ana = uid("ana");
+    const shop = await shopOf(ana);
+    // Números de 2 cifras: 30 palabras caben en un título de 100 letras.
+    const many = Array.from({ length: 30 }, (_, i) => `${10 + i}`);
+    assert.equal(buildSearchWords(many.join(" ")).length, 30);
+    await assertSucceeds(productFor(ana, shop, many.join(" "), buildSearchWords(many.join(" "))));
+    // 33 palabras en el título: la app guarda solo 30.
+    const more = Array.from({ length: 33 }, (_, i) => `${50 + i}`).join(" ");
+    assert.equal(buildSearchWords(more).length, 30);
+    await assertSucceeds(productFor(ana, shop, more, buildSearchWords(more)));
+    await assertSucceeds(productFor(ana, shop, "Vela aromática", buildSearchWords("Vela aromática")));
+    await assertSucceeds(productFor(ana, shop, "Solo números 2026", buildSearchWords("Solo números 2026")));
+    await assertSucceeds(productFor(ana, shop, "Sin palabras", []));
+    // Con 5 fotos y 30 palabras no se pasa del tope de operaciones.
+    const { autoId } = await import("./helpers.mjs");
+    const pid = autoId();
+    const photo = () => `https://firebasestorage.googleapis.com/v0/b/pridethink-prototipo.firebasestorage.app/o/shopImages%2F${shop.id}%2F${pid}%2F${autoId()}.jpg?alt=media&token=0a1b2c3d`;
+    await assertSucceeds(productFor(ana, shop, many.join(" "), buildSearchWords(many.join(" ")), { id: pid, imageUrls: [photo(), photo(), photo(), photo(), photo()] }));
+  });
+
+  it("DEBE FALLAR: palabras que no están en el título, en mayúsculas, con acento, repetidas, vacías, a medias o más de 30", async () => {
+    const ana = uid("ana");
+    const shop = await shopOf(ana);
+    const title = "Taza de cerámica";
+    const ok = buildSearchWords(title);
+    assert.deepEqual(ok, ["taza", "ceramica"]);
+    const { assertFails } = await import("@firebase/rules-unit-testing");
+    for (const bad of [
+      [...ok, "iphone"],
+      [...ok, "gratis"],
+      ["Taza"],
+      ["cerámica"],
+      ["taza", "taza"],
+      ["taz"],
+      ["ramica"],
+      ["taza cer"],
+      [""],
+      "taza",
+      [123],
+      null,
+    ]) {
+      await assertFails(productFor(ana, shop, title, bad), JSON.stringify(bad));
+    }
+    // 31 palabras, todas del título (de 92 letras): más de 30.
+    const many = Array.from({ length: 31 }, (_, i) => `${10 + i}`);
+    await assertFails(productFor(ana, shop, many.join(" "), many));
+    await assertSucceeds(productFor(ana, shop, many.join(" "), many.slice(0, 30)));
+  });
+
+  it("DEBE FALLAR: cambiar el título sin cambiar las palabras (quedarían palabras viejas)", async () => {
+    const ana = uid("ana");
+    const shop = await shopOf(ana);
+    const { autoId } = await import("./helpers.mjs");
+    const { doc, serverTimestamp, setDoc, updateDoc } = await import("firebase/firestore");
+    const { assertFails } = await import("@firebase/rules-unit-testing");
+    const id = autoId();
+    // Igual que productFor, pero con id conocido.
+    await assertSucceeds(
+      setDoc(doc(dbOf(ana), "products", id), {
+        shopId: shop.id, shopName: shop.name, title: "Taza azul", description: "", category: "Artesanías",
+        condition: "new", manufacturer: "", isPersonalDesign: false, quantity: 1, priceCents: 900, currency: "USD",
+        freeShipping: false, weightOz: 10, lengthIn: 5, widthIn: 5, heightIn: 5, tier: "standard", catalogId: null,
+        status: "published", imageUrls: [], searchWords: buildSearchWords("Taza azul"),
+        createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+      })
+    );
+    await assertFails(updateDoc(doc(dbOf(ana), "products", id), { title: "Plato rojo", updatedAt: serverTimestamp() }));
+    await assertSucceeds(
+      updateDoc(doc(dbOf(ana), "products", id), { title: "Plato rojo", searchWords: buildSearchWords("Plato rojo"), updatedAt: serverTimestamp() })
+    );
   });
 });

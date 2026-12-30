@@ -14,10 +14,13 @@
       Luna Cerámica tiene 30 (su página: 24 y después 6);
     - 6 borradores (no deben salir en la lista) y 5 productos de los de
       antes (isPublished, tampoco deben salir con el interruptor encendido).
-  Sin fotos.
+  Sin fotos. Con sus palabras de búsqueda (buildSearchWords, como la app).
 */
 import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
 import { Timestamp, doc, setDoc, setLogLevel } from "firebase/firestore";
+import { importSrc } from "./import-src.mjs";
+
+const { buildSearchWords } = await importSrc("productPages");
 
 setLogLevel("silent");
 
@@ -26,6 +29,10 @@ if (!SEED_PROJECT.startsWith("demo-")) throw new Error("Solo con un proyecto dem
 
 const CATEGORIES = ["Artesanías", "Ropa y Moda", "Joyería", "Hogar y Decoración", "Arte y Diseño"];
 const THINGS = ["Taza", "Camiseta", "Pulsera", "Cojín", "Lámina", "Plato", "Bufanda", "Aretes", "Vela", "Póster"];
+
+function withWords(data) {
+  return { ...data, searchWords: buildSearchWords(data.title) };
+}
 
 function shopIdFor(n) {
   return `seedShop${String(n).padStart(2, "0")}abcdefghij`.slice(0, 20);
@@ -57,7 +64,7 @@ export async function seedTienda({ host = "127.0.0.1", port = 8080 } = {}) {
       await setDoc(doc(db, "shopByOwner", s.owner), { shopId: s.id, createdAt: now });
       await setDoc(doc(db, "shopNames", s.name.toLowerCase()), { shopId: s.id });
     }
-    const product = (n, shop, minutesAgo, over = {}) => ({
+    const product = (n, shop, minutesAgo, over = {}) => withWords({
       shopId: shop.id,
       shopName: shop.name,
       title: `#${String(n).padStart(2, "0")} ${THINGS[n % THINGS.length]} de prueba`,
@@ -83,6 +90,7 @@ export async function seedTienda({ host = "127.0.0.1", port = 8080 } = {}) {
       ...over,
     });
     for (let n = 1; n <= 70; n += 1) {
+      // (withWords: las palabras salen del título final)
       // #01 a #30: Luna; el resto, alternando las otras dos.
       const shop = n <= 30 ? shops[0] : shops[1 + (n % 2)];
       // Empates: #21 con la hora de #20 y #46 con la de #45.

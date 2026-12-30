@@ -18,6 +18,7 @@ import ShopScreen from "./ShopScreen";
 import { ShopLogo } from "./ShopLogoPicker";
 import { formatProductPrice, isShopProduct } from "./shopProducts";
 import { useProductPages } from "./useProductPages";
+import { parseSearchQuery } from "./productPages";
 import ProductListFooter from "./ProductListFooter";
 import ImageViewer from "./ImageViewer";
 
@@ -415,7 +416,19 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   // publicados, de 24 en 24, y la categoría se filtra en la consulta (revisa
   // todos, no solo los cargados). Los de antes ya no salen en la lista
   // (siguen abriendo por su enlace o desde Guardados) hasta la limpieza 1H.
-  const pages = useProductPages({ category, enabled: SHOPS_ENABLED && !!currentUid });
+  // Búsqueda (opción A): en todos los productos, no solo los cargados
+  // (productPages.js). Espera a que se deje de escribir (400 ms) para no
+  // consultar letra por letra.
+  const [searchWords, setSearchWords] = useState([]);
+  useEffect(() => {
+    if (!SHOPS_ENABLED) return undefined;
+    const timer = setTimeout(() => {
+      const next = parseSearchQuery(search);
+      setSearchWords((prev) => (prev.join(" ") === next.join(" ") ? prev : next));
+    }, 400);
+    return () => clearTimeout(timer);
+  }, [search]);
+  const pages = useProductPages({ category, words: searchWords, enabled: SHOPS_ENABLED && !!currentUid });
 
   // Foto de perfil del vendedor (punto 58): el producto guarda
   // sellerName/sellerIdentity como copia, pero la foto se resuelve en vivo
@@ -433,11 +446,9 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
 
   const searchLower = search.trim().toLowerCase();
   const filtered = useMemo(() => {
-    // Encendido: la categoría ya viene filtrada de la consulta; la búsqueda
-    // por texto, por ahora, solo en lo cargado (ver CONTEXTO.md, punto 151, 1G).
-    if (SHOPS_ENABLED) {
-      return pages.items.filter((p) => !searchLower || (p.title || "").toLowerCase().includes(searchLower));
-    }
+    // Encendido: la categoría y la búsqueda ya vienen filtradas de la
+    // consulta (productPages.js).
+    if (SHOPS_ENABLED) return pages.items;
     // Los de antes nunca son de tienda (isPublished), pero por si acaso se
     // descarta cualquiera con shopId de esa lista.
     return products.filter((p) => {
@@ -590,7 +601,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
         {SHOPS_ENABLED ? (
           // Punto 151 (1G): productos de tienda por páginas.
           <div style={styles.section}>
-            {searchLower && <p style={styles.empty}>{t("store.list.searchLoadedOnly", { count: pages.items.length })}</p>}
+            {searchWords.length > 0 && <p style={styles.empty}>{t("store.list.searchHint")}</p>}
             {filtered.length > 0 && (
               <div style={styles.grid}>
                 {filtered.map((p) => (
@@ -603,7 +614,13 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
               count={pages.items.length}
               onLoadMore={pages.loadMore}
               onRetry={pages.retry}
-              emptyText={category ? t("store.list.emptyCategory") : t("store.list.empty")}
+              emptyText={
+                searchWords.length > 0
+                  ? t("store.list.emptySearch")
+                  : category
+                  ? t("store.list.emptyCategory")
+                  : t("store.list.empty")
+              }
             />
           </div>
         ) : (

@@ -10,13 +10,18 @@ import { fetchProductPage } from "./productPages";
     status "loading" (pidiendo una página), "ready" (hay más por pedir),
     "end" (ya no hay más), "error" (falló; retry() vuelve a pedir la
     misma página).
-  Al cambiar el filtro (categoría o tienda) empieza de cero; si llega tarde
+  `words`: palabras a buscar (parseSearchQuery de productPages.js); con
+  búsqueda una página puede traer menos de 24 (o ninguno) y aun así haber
+  más: el final de la lista sigue pidiendo solo.
+  Al cambiar el filtro (categoría, tienda o búsqueda) empieza de cero; si llega tarde
   la respuesta de un filtro anterior, se ignora. Nunca agrega dos veces el
   mismo producto.
   `enabled` en false: no pide nada (interruptor apagado).
 */
 
-export function useProductPages({ shopId = null, category = null, enabled = true } = {}) {
+export function useProductPages({ shopId = null, category = null, words = null, enabled = true } = {}) {
+  // Las palabras como texto, para no empezar de cero en cada render.
+  const wordsKey = (words || []).join(" ");
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState(enabled ? "loading" : "end");
   const cursorRef = useRef(null);
@@ -29,7 +34,12 @@ export function useProductPages({ shopId = null, category = null, enabled = true
       busyRef.current = true;
       setStatus("loading");
       try {
-        const page = await fetchProductPage(db, { shopId, category, cursor: cursorRef.current });
+        const page = await fetchProductPage(db, {
+          shopId,
+          category,
+          words: wordsKey ? wordsKey.split(" ") : [],
+          cursor: cursorRef.current,
+        });
         if (token !== tokenRef.current) return; // cambió el filtro mientras tanto
         cursorRef.current = page.cursor;
         setItems((prev) => {
@@ -45,7 +55,7 @@ export function useProductPages({ shopId = null, category = null, enabled = true
         if (token === tokenRef.current) busyRef.current = false;
       }
     },
-    [shopId, category]
+    [shopId, category, wordsKey]
   );
 
   useEffect(() => {

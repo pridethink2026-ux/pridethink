@@ -25,6 +25,9 @@ import {
 } from "firebase/firestore";
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
 import { FAKE_JPEG, autoId, getTestEnv, uid } from "./helpers.mjs";
+import { importSrc } from "../../scripts/import-src.mjs";
+
+const { buildSearchWords } = await importSrc("productPages");
 
 let env;
 
@@ -76,8 +79,15 @@ function photoUrl(shopId, productId, fileName = `${autoId()}.jpg`) {
   );
 }
 
-// Producto de tienda completo, igual que saveShopProduct() en shopProducts.js.
+// Producto de tienda completo, igual que saveShopProduct() en shopProducts.js
+// (las palabras de búsqueda salen del título final, salvo que la prueba
+// las cambie a propósito).
 function productData(shop, productId, over = {}) {
+  const data = baseProductData(shop, productId, over);
+  return "searchWords" in over ? data : { ...data, searchWords: buildSearchWords(data.title) };
+}
+
+function baseProductData(shop, productId, over) {
   return {
     shopId: shop.shopId,
     shopName: shop.name,
@@ -175,7 +185,7 @@ describe("Tienda 1B/1C — lo que DEBE PASAR", () => {
     assert.equal(snap.size, 1);
     await assertSucceeds(getDoc(doc(db, "products", id)));
     await assertSucceeds(
-      updateDoc(doc(db, "products", id), { title: "Taza grande", priceCents: 1800, freeShipping: true, updatedAt: serverTimestamp() })
+      updateDoc(doc(db, "products", id), { title: "Taza grande", searchWords: buildSearchWords("Taza grande"), priceCents: 1800, freeShipping: true, updatedAt: serverTimestamp() })
     );
   });
 
@@ -286,7 +296,7 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
     const ana = uid("ana");
     const shop = await makeShop(ana);
     const db = dbOf(ana);
-    for (const k of ["freeShipping", "weightOz", "lengthIn", "widthIn", "heightIn", "priceCents", "shopName", "status", "imageUrls"]) {
+    for (const k of ["freeShipping", "weightOz", "lengthIn", "widthIn", "heightIn", "priceCents", "shopName", "status", "imageUrls", "searchWords"]) {
       const id = autoId();
       const data = productData(shop, id);
       delete data[k];
@@ -392,7 +402,7 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
     await assertFails(updateDoc(doc(db, "products", id), { createdAt: new Date(2020, 0, 1), updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(db, "products", id), { sellerId: ana, updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(db, "products", id), { viewCount: 5, updatedAt: serverTimestamp() }));
-    await assertFails(updateDoc(doc(db, "products", id), { title: "Sin hora" }));
+    await assertFails(updateDoc(doc(db, "products", id), { title: "Sin hora", searchWords: buildSearchWords("Sin hora") }));
     // Cambia el nombre de la tienda: ya no se puede guardar con el viejo.
     const newName = `Nueva ${uid("n")}`;
     const newKey = newName.toLowerCase();
@@ -401,7 +411,7 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
     batch.delete(doc(db, "shopNames", shop.nameKey));
     batch.update(doc(db, "shops", shop.shopId), { name: newName, nameKey: newKey, updatedAt: serverTimestamp() });
     await assertSucceeds(batch.commit());
-    await assertFails(updateDoc(doc(db, "products", id), { title: "Otra", updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(db, "products", id), { title: "Otra", searchWords: buildSearchWords("Otra"), updatedAt: serverTimestamp() }));
   });
 
   it("un producto de los de antes se hace pasar por uno de tienda", async () => {

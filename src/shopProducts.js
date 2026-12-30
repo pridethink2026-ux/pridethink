@@ -17,6 +17,7 @@ import { deleteObject, listAll, ref } from "firebase/storage";
 import { db } from "./firebase";
 import { storage } from "./firebaseStorage";
 import { findContactInfo } from "./shopContact";
+import { buildSearchWords } from "./productPages";
 
 /*
   shopProducts.js — punto 151, Tienda Fase 1, partes 1B y 1C
@@ -66,7 +67,7 @@ export const PRODUCT_FIELDS = [
   "shopId", "shopName", "title", "description", "category", "condition",
   "manufacturer", "isPersonalDesign", "quantity", "priceCents", "currency",
   "freeShipping", "weightOz", "lengthIn", "widthIn", "heightIn", "tier",
-  "catalogId", "status", "imageUrls", "createdAt", "updatedAt",
+  "catalogId", "status", "imageUrls", "searchWords", "createdAt", "updatedAt",
 ];
 
 export function isShopProduct(product) {
@@ -182,6 +183,8 @@ export function buildProductFields(form) {
     tier: form.tier === "prime" ? "prime" : "standard",
     catalogId: form.catalogId || null,
     imageUrls: Array.isArray(form.imageUrls) ? form.imageUrls.slice(0, PRODUCT_PHOTOS_MAX) : [],
+    // Búsqueda (productPages.js): sale del título, nunca se escribe a mano.
+    searchWords: buildSearchWords(form.title),
   };
 }
 
@@ -239,12 +242,14 @@ export async function saveShopProduct({ shop, productId, isNew, fields, status, 
   }
 }
 
-// Publicar o pasar a borrador. Lleva el nombre actual de la tienda (si
-// el producto se había quedado con el viejo, se arregla aquí también).
+// Publicar o pasar a borrador. Lleva el nombre actual de la tienda y las
+// palabras de búsqueda (si el producto se había quedado con el nombre
+// viejo o era de antes de la búsqueda, se arregla aquí también).
 export function setShopProductStatus(product, shop, status) {
   return updateDoc(doc(db, "products", product.id), {
     status: status === "published" ? "published" : "draft",
     shopName: shop.name,
+    searchWords: buildSearchWords(product.title),
     updatedAt: serverTimestamp(),
   });
 }
@@ -262,14 +267,21 @@ export async function deleteShopProduct(product) {
 }
 
 // Pone el nombre actual de la tienda en sus productos que tengan otro (ver
-// el docstring). De a 200 por batch. Devuelve cuántos cambió.
+// el docstring) y, de paso, las palabras de búsqueda a los que no las
+// tienen o las tienen distintas (productos creados antes de la búsqueda).
+// De a 200 por batch. Devuelve cuántos cambió.
 export async function syncShopNameInProducts(shop) {
   if (!shop?.id || !shop.name) return 0;
   const snap = await getDocs(query(collection(db, "products"), where("shopId", "==", shop.id)));
-  const stale = snap.docs.filter((d) => d.data().shopName !== shop.name);
+  const sameWords = (a, b) => Array.isArray(a) && a.length === b.length && a.every((w, i) => w === b[i]);
+  const stale = snap.docs
+    .map((d) => ({ ref: d.ref, data: d.data(), words: buildSearchWords(d.data().title) }))
+    .filter((x) => x.data.shopName !== shop.name || !sameWords(x.data.searchWords, x.words));
   for (let i = 0; i < stale.length; i += 200) {
     const batch = writeBatch(db);
-    stale.slice(i, i + 200).forEach((d) => batch.update(d.ref, { shopName: shop.name, updatedAt: serverTimestamp() }));
+    stale
+      .slice(i, i + 200)
+      .forEach((x) => batch.update(x.ref, { shopName: shop.name, searchWords: x.words, updatedAt: serverTimestamp() }));
     await batch.commit();
   }
   return stale.length;
