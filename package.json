@@ -19,7 +19,9 @@
     "deploy:rules": "firebase deploy --only firestore:rules",
     "deploy:storage-rules": "firebase deploy --only storage",
     "deploy:functions": "firebase deploy --only functions",
-    "migrate:post-privacy": "node scripts/migrate-post-privacy.js"
+    "migrate:post-privacy": "node scripts/migrate-post-privacy.js",
+    "emulador:tienda": "node scripts/emulador-tienda.js",
+    "deploy:indexes": "firebase deploy --only firestore:indexes"
   },
   "eslintConfig": {
     "extends": [

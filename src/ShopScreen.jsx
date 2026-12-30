@@ -4,13 +4,15 @@ import { ShopLogo } from "./ShopLogoPicker";
 import ProductPhoto from "./ProductPhoto";
 import { getProductImages } from "./storeData";
 import { useShop } from "./shops";
-import { formatProductPrice, useShopProducts } from "./shopProducts";
+import { formatProductPrice } from "./shopProducts";
+import { useProductPages } from "./useProductPages";
+import ProductListFooter from "./ProductListFooter";
 
 /*
   ShopScreen — punto 151, Tienda parte 1B
   ---------------------------------------
   La página pública de una tienda: logo, nombre, descripción y sus
-  productos publicados. Es lo que se abre al tocar al vendedor de un
+  productos publicados (de 24 en 24, 1G). Es lo que se abre al tocar al vendedor de un
   producto de tienda, NUNCA el perfil social de la persona (no se sabe
   quién es: shops/{shopId} no guarda el uid).
 */
@@ -74,7 +76,8 @@ const styles = {
 export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
   const { t } = useLanguage();
   const shop = useShop(shopId);
-  const { loading, products } = useShopProducts(shop ? shopId : null, { publishedOnly: true });
+  const active = !!shop && shop.status === "active";
+  const { items: products, status, loadMore, retry } = useProductPages({ shopId, enabled: active });
 
   return (
     <div style={styles.wrapper}>
@@ -97,11 +100,7 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
               </div>
             </div>
 
-            {loading ? (
-              <p>{t("common.loading")}</p>
-            ) : products.length === 0 ? (
-              <p style={styles.empty}>{t("store.shopPage.empty")}</p>
-            ) : (
+            {products.length > 0 && (
               <div style={styles.grid}>
                 {products.map((p) => {
                   const images = getProductImages(p);
@@ -122,6 +121,13 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
                 })}
               </div>
             )}
+            <ProductListFooter
+              status={status}
+              count={products.length}
+              onLoadMore={loadMore}
+              onRetry={retry}
+              emptyText={t("store.shopPage.empty")}
+            />
           </>
         )}
       </div>

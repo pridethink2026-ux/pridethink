@@ -1,0 +1,75 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { db } from "./firebase";
+import { fetchProductPage } from "./productPages";
+
+/*
+  useProductPages — punto 151, Tienda parte 1G
+  --------------------------------------------
+  La lista por páginas de productos de tienda publicados (productPages.js).
+  Devuelve { items, status, loadMore, retry }:
+    status "loading" (pidiendo una página), "ready" (hay más por pedir),
+    "end" (ya no hay más), "error" (falló; retry() vuelve a pedir la
+    misma página).
+  Al cambiar el filtro (categoría o tienda) empieza de cero; si llega tarde
+  la respuesta de un filtro anterior, se ignora. Nunca agrega dos veces el
+  mismo producto.
+  `enabled` en false: no pide nada (interruptor apagado).
+*/
+
+export function useProductPages({ shopId = null, category = null, enabled = true } = {}) {
+  const [items, setItems] = useState([]);
+  const [status, setStatus] = useState(enabled ? "loading" : "end");
+  const cursorRef = useRef(null);
+  const busyRef = useRef(false);
+  const tokenRef = useRef(0);
+
+  const load = useCallback(
+    async (token) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
+      setStatus("loading");
+      try {
+        const page = await fetchProductPage(db, { shopId, category, cursor: cursorRef.current });
+        if (token !== tokenRef.current) return; // cambió el filtro mientras tanto
+        cursorRef.current = page.cursor;
+        setItems((prev) => {
+          const seen = new Set(prev.map((p) => p.id));
+          return [...prev, ...page.items.filter((p) => !seen.has(p.id))];
+        });
+        setStatus(page.hasMore ? "ready" : "end");
+      } catch (err) {
+        if (token !== tokenRef.current) return;
+        console.error("tienda: no se pudo cargar la lista", err.code || err.message);
+        setStatus("error");
+      } finally {
+        if (token === tokenRef.current) busyRef.current = false;
+      }
+    },
+    [shopId, category]
+  );
+
+  useEffect(() => {
+    tokenRef.current += 1;
+    const token = tokenRef.current;
+    cursorRef.current = null;
+    busyRef.current = false;
+    setItems([]);
+    if (!enabled) {
+      setStatus("end");
+      return;
+    }
+    load(token);
+  }, [enabled, load]);
+
+  const loadMore = useCallback(() => {
+    if (!enabled || status !== "ready") return;
+    load(tokenRef.current);
+  }, [enabled, status, load]);
+
+  const retry = useCallback(() => {
+    if (!enabled || status !== "error") return;
+    load(tokenRef.current);
+  }, [enabled, status, load]);
+
+  return { items, status, loadMore, retry };
+}

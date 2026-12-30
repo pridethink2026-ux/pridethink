@@ -17,6 +17,8 @@ import ShopProductForm from "./ShopProductForm";
 import ShopScreen from "./ShopScreen";
 import { ShopLogo } from "./ShopLogoPicker";
 import { formatProductPrice, isShopProduct } from "./shopProducts";
+import { useProductPages } from "./useProductPages";
+import ProductListFooter from "./ProductListFooter";
 import ImageViewer from "./ImageViewer";
 
 /*
@@ -365,9 +367,6 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   // Tu perfil en vivo, de AllUsersContext (punto 70, commit 9c).
   const myProfile = useUserProfile(currentUid);
   const [products, setProducts] = useState([]);
-  // Punto 151 (1B): productos de tienda publicados (status), solo con el
-  // interruptor encendido. Apagado no se piden: la lista queda como antes.
-  const [shopProducts, setShopProducts] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(null);
   const [subView, setSubView] = useState({ type: "list" });
@@ -396,8 +395,10 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
 
   // Solo con sesión: firestore.rules exige sesión para leer "products", y
   // un listener abierto sin ella fallaba y no se volvía a abrir.
+  // Interruptor apagado: la lista de siempre (todos los publicados de antes,
+  // en vivo). Encendido: la de abajo, por páginas (1G).
   useEffect(() => {
-    if (!currentUid) {
+    if (!currentUid || SHOPS_ENABLED) {
       setProducts([]);
       return;
     }
@@ -410,18 +411,11 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
     return unsub;
   }, [currentUid]);
 
-  useEffect(() => {
-    if (!SHOPS_ENABLED || !currentUid) {
-      setShopProducts([]);
-      return undefined;
-    }
-    const q = query(collection(db, "products"), where("status", "==", "published"));
-    return onSnapshot(
-      q,
-      (snap) => setShopProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
-      () => setShopProducts([])
-    );
-  }, [currentUid]);
+  // Punto 151 (1G): con el interruptor encendido, solo productos de tienda
+  // publicados, de 24 en 24, y la categoría se filtra en la consulta (revisa
+  // todos, no solo los cargados). Los de antes ya no salen en la lista
+  // (siguen abriendo por su enlace o desde Guardados) hasta la limpieza 1H.
+  const pages = useProductPages({ category, enabled: SHOPS_ENABLED && !!currentUid });
 
   // Foto de perfil del vendedor (punto 58): el producto guarda
   // sellerName/sellerIdentity como copia, pero la foto se resuelve en vivo
@@ -439,16 +433,20 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
 
   const searchLower = search.trim().toLowerCase();
   const filtered = useMemo(() => {
+    // Encendido: la categoría ya viene filtrada de la consulta; la búsqueda
+    // por texto, por ahora, solo en lo cargado (ver CONTEXTO.md, punto 151, 1G).
+    if (SHOPS_ENABLED) {
+      return pages.items.filter((p) => !searchLower || (p.title || "").toLowerCase().includes(searchLower));
+    }
     // Los de antes nunca son de tienda (isPublished), pero por si acaso se
     // descarta cualquiera con shopId de esa lista.
-    const all = [...products.filter((p) => !isShopProduct(p)), ...shopProducts];
-    all.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-    return all.filter((p) => {
+    return products.filter((p) => {
+      if (isShopProduct(p)) return false;
       if (category && p.category !== category) return false;
       if (searchLower && !(p.title || "").toLowerCase().includes(searchLower)) return false;
       return true;
     });
-  }, [products, shopProducts, category, searchLower]);
+  }, [products, pages.items, category, searchLower]);
 
   const officialProducts = filtered.filter((p) => p.isOfficialBrand);
   const communityProducts = filtered.filter((p) => !p.isOfficialBrand);
@@ -589,36 +587,59 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
           ))}
         </div>
 
-        <div style={styles.section}>
-          <div style={styles.sectionHeader}>
-            <span style={styles.officialCheck} title={t("store.officialBadge")}>✓</span>
-            <h2 style={styles.sectionTitle}>{t("store.officialBrandsSection")}</h2>
+        {SHOPS_ENABLED ? (
+          // Punto 151 (1G): productos de tienda por páginas.
+          <div style={styles.section}>
+            {searchLower && <p style={styles.empty}>{t("store.list.searchLoadedOnly", { count: pages.items.length })}</p>}
+            {filtered.length > 0 && (
+              <div style={styles.grid}>
+                {filtered.map((p) => (
+                  <ProductCard key={p.id} product={p} onOpen={openProduct} onViewImages={openViewer} />
+                ))}
+              </div>
+            )}
+            <ProductListFooter
+              status={pages.status}
+              count={pages.items.length}
+              onLoadMore={pages.loadMore}
+              onRetry={pages.retry}
+              emptyText={category ? t("store.list.emptyCategory") : t("store.list.empty")}
+            />
           </div>
-          {officialProducts.length === 0 ? (
-            <p style={styles.empty}>{t("store.emptySection")}</p>
-          ) : (
-            <div style={styles.grid}>
-              {officialProducts.map((p) => (
-                <ProductCard key={p.id} product={p} sellerPhotoURL={sellerPhotos[p.sellerId]} onOpen={openProduct} onViewImages={openViewer} />
-              ))}
+        ) : (
+          <>
+          <div style={styles.section}>
+            <div style={styles.sectionHeader}>
+              <span style={styles.officialCheck} title={t("store.officialBadge")}>✓</span>
+              <h2 style={styles.sectionTitle}>{t("store.officialBrandsSection")}</h2>
             </div>
-          )}
-        </div>
+            {officialProducts.length === 0 ? (
+              <p style={styles.empty}>{t("store.emptySection")}</p>
+            ) : (
+              <div style={styles.grid}>
+                {officialProducts.map((p) => (
+                  <ProductCard key={p.id} product={p} sellerPhotoURL={sellerPhotos[p.sellerId]} onOpen={openProduct} onViewImages={openViewer} />
+                ))}
+              </div>
+            )}
+          </div>
 
-        <div style={styles.section}>
-          <div style={styles.sectionHeader}>
-            <h2 style={styles.sectionTitle}>{t("store.communitySection")}</h2>
-          </div>
-          {communityProducts.length === 0 ? (
-            <p style={styles.empty}>{t("store.emptySection")}</p>
-          ) : (
-            <div style={styles.grid}>
-              {communityProducts.map((p) => (
-                <ProductCard key={p.id} product={p} sellerPhotoURL={sellerPhotos[p.sellerId]} onOpen={openProduct} onViewImages={openViewer} />
-              ))}
+          <div style={styles.section}>
+            <div style={styles.sectionHeader}>
+              <h2 style={styles.sectionTitle}>{t("store.communitySection")}</h2>
             </div>
-          )}
-        </div>
+            {communityProducts.length === 0 ? (
+              <p style={styles.empty}>{t("store.emptySection")}</p>
+            ) : (
+              <div style={styles.grid}>
+                {communityProducts.map((p) => (
+                  <ProductCard key={p.id} product={p} sellerPhotoURL={sellerPhotos[p.sellerId]} onOpen={openProduct} onViewImages={openViewer} />
+                ))}
+              </div>
+            )}
+          </div>
+          </>
+        )}
       </div>
 
       {currentUid && (

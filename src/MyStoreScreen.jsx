@@ -272,8 +272,9 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
           <p style={styles.metaText}>{t("store.mine.quantityLabel", { count: product.quantity ?? 0 })}</p>
           {isShopProduct(product) ? (
             // Punto 151 (1B): sin vistas ni regalos; se ve que es de la tienda.
+            // 1D: con el interruptor encendido, tampoco en los de antes.
             <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
-          ) : (
+          ) : SHOPS_ENABLED ? null : (
             <>
               <p style={styles.metaText}>{t("store.mine.viewsLabel", { count: product.viewCount || 0 })}</p>
               <p style={styles.metaText}>{t("store.mine.giftsLabel", { count: product.giftCount || 0 })}</p>

@@ -1,11 +1,13 @@
 import { initializeApp } from "firebase/app";
 import {
+  connectAuthEmulator,
   initializeAuth,
   indexedDBLocalPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
 } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
@@ -23,11 +25,32 @@ const firebaseConfig = {
   appId: "1:796269545095:web:660430210bb2701e391a22",
 };
 
-// Exportada para firebaseStorage.js.
-export const app = initializeApp(firebaseConfig);
+// MODO EMULADOR (punto 151, 1G): solo en la computadora (localhost) y con
+// REACT_APP_EMULATOR=1 (npm run emulador:tienda lo explica). La app usa el
+// proyecto de mentira demo-pridethink y los emuladores locales (sesión,
+// Firestore y Storage): NUNCA toca el Firebase real. Sin la variable (y
+// siempre en Vercel), todo como siempre.
+export const USE_EMULATOR =
+  process.env.REACT_APP_EMULATOR === "1" &&
+  typeof window !== "undefined" &&
+  ["localhost", "127.0.0.1"].includes(window.location.hostname);
 
-// Antes de auth y db, para que sus peticiones lleven el token.
-startAppCheck(app);
+const activeConfig = USE_EMULATOR
+  ? {
+      apiKey: "demo-key",
+      authDomain: "demo-pridethink.firebaseapp.com",
+      projectId: "demo-pridethink",
+      storageBucket: "demo-pridethink.appspot.com",
+      appId: "1:000000000000:web:demo",
+    }
+  : firebaseConfig;
+
+// Exportada para firebaseStorage.js.
+export const app = initializeApp(activeConfig);
+
+// Antes de auth y db, para que sus peticiones lleven el token. En el modo
+// emulador no (los emuladores no lo piden).
+if (!USE_EMULATOR) startAppCheck(app);
 
 // initializeAuth en vez de getAuth: misma persistencia que getAuth (la
 // sesión guardada sigue valiendo), pero sin popupRedirectResolver, que al
@@ -38,6 +61,7 @@ startAppCheck(app);
 export const auth = initializeAuth(app, {
   persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
 });
+if (USE_EMULATOR) connectAuthEmulator(auth, "http://127.0.0.1:9099", { disableWarnings: true });
 
 // Punto 114 (paso 4): caché local de Firestore guardada en el teléfono
 // (IndexedDB). Al abrir la app, el Chat, el Muro y el resto muestran al
@@ -53,6 +77,7 @@ export const auth = initializeAuth(app, {
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 });
+if (USE_EMULATOR) connectFirestoreEmulator(db, "127.0.0.1", 8080);
 
 // Al cerrar sesión se borra la caché del teléfono (mensajes, posts y
 // perfiles de esa cuenta), para que quien use el teléfono después no los

@@ -40,3 +40,6 @@ scripts/backups/
 # Configuración local de Claude Code y archivos personales sueltos en la raíz
 /.claude/
 /WhatsApp Image 2026-10-27 at 21.28.192.jpeg
+
+# Copia que hacen las pruebas de src/productPages.js (lista-1g.test.mjs)
+tests/rules/.generated/

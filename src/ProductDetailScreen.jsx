@@ -22,7 +22,7 @@ import { notify } from "./utils";
 import GiftFriendModal from "./GiftFriendModal";
 import ImageViewer from "./ImageViewer";
 import { ShopLogo } from "./ShopLogoPicker";
-import { useShop } from "./shops";
+import { SHOPS_ENABLED, useShop } from "./shops";
 import { deleteShopProduct, formatProductPrice, isShopProduct } from "./shopProducts";
 
 /*
@@ -334,12 +334,17 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
   // Punto 151 (1B): la tienda del producto, en vivo (nombre y logo al día).
   const fromShop = isShopProduct(product);
   const liveShop = useShop(fromShop ? product.shopId : null);
+  // Punto 151 (1D): con el interruptor encendido, NINGÚN producto (tampoco
+  // los de antes) muestra reacciones, "Regalar" ni suma vistas. Apagado,
+  // los de antes siguen como siempre. Los datos no se tocan (1H).
+  const noExtras = fromShop || SHOPS_ENABLED;
 
   useEffect(() => {
     if (!product || viewCounted.current) return;
     viewCounted.current = true;
-    // Los de tienda no cuentan vistas (decisión de Ernesto, 1D).
-    if (isShopProduct(product)) return;
+    // Los de tienda no cuentan vistas, ni ninguno con el interruptor
+    // encendido (decisión de Ernesto, 1D).
+    if (isShopProduct(product) || SHOPS_ENABLED) return;
     updateDoc(doc(db, "products", productId), { viewCount: increment(1) }).catch(() => {});
   }, [product, productId]);
 
@@ -527,7 +532,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {currentUid && (
           <div style={styles.actionsRow}>
-            {!fromShop && (
+            {!noExtras && (
             <div ref={reactionRef} style={styles.reactionWrapper} {...reactionTriggerProps}>
               <button
                 style={styles.actionBtn(!!myReaction, reactionHover)}
@@ -577,7 +582,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
             </>
           ) : (
             <>
-              {currentUid && !fromShop && (
+              {currentUid && !noExtras && (
                 <button style={styles.giftBtn} onClick={() => setGiftOpen(true)}>
                   {t("store.detail.giftButton")}
                 </button>
