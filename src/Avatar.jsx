@@ -97,7 +97,8 @@ const loadedThisSession = new Set();
   movimiento" del sistema queda solo el destello fijo. Va con box-shadow,
   así que no cambia el tamaño del avatar.
 
-  Tamaños: "sm" (comentarios), "md" (posts, contactos), "lg" (perfil).
+  Tamaños: "sm" (comentarios), "md" (contactos), "post" (autor de una
+  publicación, punto 150), "lg" (perfil).
 */
 
 // "unseen" y el destello que pulsa vienen del tema (--avatar-new-*; por
@@ -165,9 +166,10 @@ const ringImageStyle = {
   pointerEvents: "none",
 };
 
-const SIZES = {
+export const AVATAR_SIZES = {
   sm: { box: 26, font: 11, ring: 3 },
   md: { box: 38, font: 15, ring: 3 },
+  post: { box: 60, font: 22, ring: 3 },
   lg: { box: 72, font: 26, ring: 4 },
 };
 
@@ -276,7 +278,7 @@ export default function Avatar({
     if (photoClickable) onPhotoClick(e);
   };
 
-  const { box, font, ring } = SIZES[size] || SIZES.md;
+  const { box, font, ring } = AVATAR_SIZES[size] || AVATAR_SIZES.md;
   const seed = uid || name || "?";
   const hue = hashToHue(seed);
   const hue2 = (hue + 40) % 360;

@@ -59,6 +59,11 @@ export default function PhotoFrame({
   // el chat y el Muro para guardarla en el teléfono (useSavedPhoto en
   // photoStore.js).
   onLoaded,
+  // Punto 150 (opcional): onNaturalSize(ancho, alto) al cargar, para quien
+  // pone el tamaño del marco desde afuera (PostPhotos.jsx).
+  onNaturalSize,
+  // Atributos extra del marco (teclado y lector de pantalla).
+  frameProps,
 }) {
   const { t } = useLanguage();
   const [attempt, setAttempt] = useState(0);
@@ -81,6 +86,7 @@ export default function PhotoFrame({
     if (!fixedRatio && img.naturalWidth && img.naturalHeight && frameRef.current) {
       heightBeforeRef.current = frameRef.current.getBoundingClientRect().height;
       setNatural({ w: img.naturalWidth, h: img.naturalHeight });
+      if (onNaturalSize) onNaturalSize(img.naturalWidth, img.naturalHeight);
     }
     setStatus("loaded");
     if (onLoaded) onLoaded();
@@ -124,6 +130,7 @@ export default function PhotoFrame({
       className={loaded ? undefined : "pt-skeleton"}
       style={{ position: "relative", overflow: "hidden", aspectRatio, ...frameStyle }}
       onClick={onClick}
+      {...frameProps}
     >
       {status === "error" ? (
         <button type="button" style={retryButtonStyle} onClick={retry}>

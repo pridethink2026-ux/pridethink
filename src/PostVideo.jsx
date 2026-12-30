@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import { useLanguage } from "./LanguageContext";
+import LineIcon from "./LineIcon";
 import {
   useFeedVideo,
   useAutoplayVideos,
@@ -14,44 +15,55 @@ import { videoPlaybackUrls } from "./videoStorage";
   PostVideo — punto 101 (videos en el Muro).
 
   El video de un post (post.video, ver videoJob.js):
-  - "approved": estilo Instagram, con UN reproductor compartido
-    (feedVideo.js) que se pone en este marco cuando el post está a la
-    vista: arranca solo en silencio, bocina abajo a la derecha (activa o
-    silencia TODOS los videos), contador de lo que falta arriba a la
-    derecha, tocar el video pausa o sigue, pantalla completa abajo a la
-    izquierda.
+  - "approved": con UN reproductor compartido (feedVideo.js) que se pone en
+    este marco cuando el post está a la vista: arranca solo en silencio y
+    tocar el video pausa o sigue. Sobre el borde de abajo, medio afuera:
+    sonido con lo que falta (activa o silencia TODOS los videos) a la
+    derecha, y pantalla completa a la izquierda.
   - "pending" / "rejected": un aviso. PostCard (Feed.jsx) solo deja llegar
     aquí al autor; a los demás no les muestra el post.
 
-  MARCO: como en Instagram, como máximo 4:5 de alto. Un video vertical
-  (9:16) se recorta arriba y abajo, centrado y sin deformar; uno
-  horizontal se ve completo. La miniatura usa el MISMO marco, así el Muro
-  no salta al empezar a reproducir. En pantalla completa se ve entero.
+  MARCO (punto 150): el video va ENTERO, sin recortar. El tamaño lo pone
+  .pt-post-media (index.css) con las medidas guardadas en el post
+  (videoRatio), así el Muro no salta. La miniatura usa el MISMO marco.
 
-  Los botones sobre el video usan negro translúcido y blanco fijos (no del
-  tema), igual que la "✕" de MultiImageUploader: van encima de una imagen
-  cualquiera y tienen que leerse siempre.
+  El ▶ grande sobre el video usa negro translúcido y blanco fijos (no del
+  tema), igual que la "✕" de MultiImageUploader: va encima de una imagen
+  cualquiera y tiene que leerse siempre.
 */
-
-const MIN_RATIO = 4 / 5; // ancho / alto: lo más alto que se muestra en el Muro
 
 function formatTime(seconds) {
   const s = Math.max(0, Math.ceil(seconds || 0));
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-function frameRatio(video) {
-  const width = video.width || 720;
-  const height = video.height || 1280;
-  return Math.max(width / height, MIN_RATIO);
+// Ancho / alto del video.
+export function videoRatio(video) {
+  return (video.width || 720) / (video.height || 1280);
 }
 
-const chipBase = {
+// Botones chicos sobre el borde de abajo (.pt-post-tag les da 44px al tacto).
+const tagStyle = {
   position: "absolute",
-  background: "rgba(0, 0, 0, 0.55)",
-  color: "#fff",
+  bottom: "-14px",
+  height: "28px",
+  minWidth: "44px",
+  padding: "0 10px",
   border: "none",
-  zIndex: 2,
+  borderRadius: "999px",
+  background: "var(--surface)",
+  boxShadow: "0 0 0 1px var(--border)",
+  color: "var(--text)",
+  fontFamily: "inherit",
+  fontSize: "13px",
+  fontWeight: 600,
+  fontVariantNumeric: "tabular-nums",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+  gap: "6px",
+  cursor: "pointer",
+  zIndex: 1,
 };
 
 let instanceCounter = 0;
@@ -93,13 +105,12 @@ function ApprovedVideo({ postId, video, urls }) {
   const playLabel = isActive && !player.paused ? t("video.pause") : t("video.play");
 
   const frameStyle = {
-    position: "relative",
-    width: "100%",
-    aspectRatio: String(frameRatio(video)),
-    marginTop: "10px",
-    borderRadius: "12px",
+    position: "absolute",
+    inset: 0,
+    borderRadius: "22px",
     overflow: "hidden",
     background: "var(--bg)",
+    boxShadow: "var(--post-drop)",
     // Capa propia (fallo del iPhone: el post de abajo quedaba en blanco,
     // con solo una rayita de su foto). Así el marco recorta sus esquinas
     // él mismo y los botones (zIndex 1 y 2) quedan contenidos aquí y no en
@@ -118,31 +129,6 @@ function ApprovedVideo({ postId, video, urls }) {
     background: "transparent",
     cursor: "pointer",
   };
-  const timeStyle = {
-    ...chipBase,
-    top: "10px",
-    right: "10px",
-    padding: "3px 9px",
-    borderRadius: "999px",
-    fontSize: "12px",
-    fontWeight: 600,
-    fontVariantNumeric: "tabular-nums",
-    pointerEvents: "none",
-  };
-  const roundBtn = {
-    ...chipBase,
-    bottom: "10px",
-    width: "36px",
-    height: "36px",
-    borderRadius: "50%",
-    padding: 0,
-    fontSize: "17px",
-    lineHeight: 1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    cursor: "pointer",
-  };
   const bigPlayStyle = {
     position: "absolute",
     top: "50%",
@@ -153,7 +139,6 @@ function ApprovedVideo({ postId, video, urls }) {
     borderRadius: "50%",
     background: "rgba(0, 0, 0, 0.5)",
     color: "#fff",
-    fontSize: "28px",
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
@@ -164,51 +149,59 @@ function ApprovedVideo({ postId, video, urls }) {
   };
 
   return (
-    <div ref={frameRef} style={frameStyle}>
-      {/* Sin loading="lazy": Safari pide esas imágenes casi al entrar en
-          pantalla y el marco se veía vacío un momento. Es un JPG chico. */}
-      {urls.posterUrl && <img src={urls.posterUrl} alt="" decoding="async" style={posterStyle} />}
-      {/* Aquí feedVideo.js pone el <video> compartido; React no lo toca. */}
-      <div ref={mountRef} style={fillStyle} />
+    <>
+      <div ref={frameRef} style={frameStyle}>
+        {/* Sin loading="lazy": Safari pide esas imágenes casi al entrar en
+            pantalla y el marco se veía vacío un momento. Es un JPG chico. */}
+        {urls.posterUrl && <img src={urls.posterUrl} alt="" decoding="async" style={posterStyle} />}
+        {/* Aquí feedVideo.js pone el <video> compartido; React no lo toca. */}
+        <div ref={mountRef} style={fillStyle} />
+        <button
+          type="button"
+          style={tapStyle}
+          onClick={() => togglePlay(slotId)}
+          aria-label={playLabel}
+        />
+        {showBigPlay && (
+          <span style={bigPlayStyle} aria-hidden="true">
+            <LineIcon name="play" size={32} filled />
+          </span>
+        )}
+      </div>
       <button
         type="button"
-        style={tapStyle}
-        onClick={() => togglePlay(slotId)}
-        aria-label={playLabel}
-      />
-      {showBigPlay && (
-        <span style={bigPlayStyle} aria-hidden="true">
-          ▶
-        </span>
-      )}
-      <span style={timeStyle}>{formatTime(remaining)}</span>
-      <button
-        type="button"
-        style={{ ...roundBtn, left: "10px", fontSize: "16px" }}
+        className="pt-post-tag"
+        style={{ ...tagStyle, left: "14px" }}
         onClick={() => enterFullscreen(slotId)}
         aria-label={t("video.fullscreen")}
         title={t("video.fullscreen")}
       >
-        ⛶
+        <LineIcon name="fullscreen" size={16} />
       </button>
       <button
         type="button"
-        style={{ ...roundBtn, right: "10px" }}
+        className="pt-post-tag"
+        style={{ ...tagStyle, right: "14px" }}
         onClick={() => toggleSound(slotId)}
         aria-label={soundOn ? t("video.soundOff") : t("video.soundOn")}
         aria-pressed={soundOn}
         title={soundOn ? t("video.soundOff") : t("video.soundOn")}
       >
-        {soundOn ? "🔈" : "🔇"}
+        <LineIcon name={soundOn ? "soundOn" : "soundOff"} size={18} />
+        {formatTime(remaining)}
       </button>
-    </div>
+    </>
   );
 }
+
+// Los links de un video aprobado, o null (en proceso o rechazado).
+const approvedUrls = (video) => (video.status === "approved" ? videoPlaybackUrls(video) : null);
+export const isVideoReady = (video) => !!video && !!approvedUrls(video);
 
 export default function PostVideo({ postId, video }) {
   const { t } = useLanguage();
 
-  const urls = video.status === "approved" ? videoPlaybackUrls(video) : null;
+  const urls = approvedUrls(video);
   if (urls) {
     return <ApprovedVideo postId={postId} video={video} urls={urls} />;
   }
@@ -225,7 +218,7 @@ export default function PostVideo({ postId, video }) {
   };
   return (
     <div style={noticeStyle} role="status">
-      🎥 {video.status === "rejected" ? t("video.rejected") : t("video.processing")}
+      {video.status === "rejected" ? t("video.rejected") : t("video.processing")}
     </div>
   );
 }

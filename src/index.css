@@ -253,6 +253,163 @@ code {
   }
 }
 
+/* Seis puntitos que salen del símbolo al dar like (punto 150, Feed.jsx).
+   Cada uno gira a su lado (--a) y se aleja. Con "reducir movimiento" no
+   salen. */
+.pt-like-dot {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 7px;
+  height: 7px;
+  margin: -3.5px;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0;
+  animation: pt-like-dot 0.5s ease-out;
+}
+
+@keyframes pt-like-dot {
+  0% {
+    transform: rotate(var(--a)) translateY(-6px) scale(0.3);
+    opacity: 1;
+  }
+  60% {
+    opacity: 1;
+  }
+  100% {
+    transform: rotate(var(--a)) translateY(-32px) scale(0.3);
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pt-like-dot {
+    display: none;
+  }
+}
+
+/* Publicaciones (punto 150; Feed.jsx, PostPhotos.jsx). La foto o el video va
+   entero, casi a todo el ancho, y solo se achica si no cabe de alto entre
+   las barras. --r: ancho / alto. Las pantallas tienen 24px de margen: en el
+   teléfono la publicación se come 16 (--post-bleed). Quien la ponga en otro
+   lugar (la tarjeta del perfil propio, AuthProfile.jsx) cambia --post-bleed
+   y --post-width.
+   Sin transform ni overflow aquí: los avisos a pantalla completa de la
+   publicación (compartir, reportar, visor) son position: fixed. */
+.pt-post {
+  --post-bleed-x: var(--post-bleed, 16px);
+  --post-w: var(--post-width, min(592px, calc(100vw - 16px)));
+  --post-max-h: calc(100vh - 69px - env(safe-area-inset-bottom, 0px));
+  --post-row-h: 360px;
+  --post-drop: 0 10px 24px rgba(var(--shadow-rgb), 0.36);
+  --post-chip: 0 0 0 1px var(--border), 0 5px 14px rgba(var(--shadow-rgb), 0.3);
+  position: relative;
+  padding-top: 40px;
+  margin: 0 calc(-1 * var(--post-bleed-x)) 76px;
+}
+
+@supports (height: 100svh) {
+  .pt-post {
+    --post-max-h: calc(100svh - 69px - env(safe-area-inset-bottom, 0px));
+  }
+}
+
+@media (min-width: 700px) {
+  .pt-post {
+    --post-bleed-x: var(--post-bleed, 0px);
+    --post-w: var(--post-width, 560px);
+    --post-max-h: min(680px, calc(100vh - 90px));
+    --post-row-h: 420px;
+  }
+}
+
+.pt-post-media {
+  position: relative;
+  width: min(100%, calc(var(--post-max-h) * var(--r)));
+  aspect-ratio: var(--r);
+  margin-inline: auto;
+}
+
+/* Varias fotos: todas del mismo alto (--wide: la más ancha), en fila. El
+   relleno de abajo deja lugar a la sombra. */
+.pt-post-row {
+  --h: min(var(--post-row-h), calc(var(--post-max-h) - 90px), calc(var(--post-w) / var(--wide)));
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scroll-snap-type: x proximity;
+  padding-bottom: 36px;
+  margin-bottom: -36px;
+  scrollbar-width: none;
+}
+
+.pt-post-row::-webkit-scrollbar {
+  display: none;
+}
+
+.pt-post-row-item {
+  position: relative;
+  flex: none;
+  height: var(--h);
+  width: calc(var(--h) * var(--r));
+  scroll-snap-align: start;
+}
+
+/* Flechas de la fila: solo con mouse (con el dedo se desliza). */
+.pt-post-arrow {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .pt-post-arrow {
+    position: absolute;
+    top: 50%;
+    margin-top: -22px;
+    width: 44px;
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    border-radius: 50%;
+    background: var(--surface);
+    color: var(--text);
+    box-shadow: var(--post-chip);
+    cursor: pointer;
+    z-index: 1;
+  }
+}
+
+/* Texto libre sobre el fondo del tema: una sombra suave del color del fondo
+   (y, donde el tema lo pide, un velo sin borde) para que se lea siempre. */
+.pt-post-free {
+  --halo: var(--post-halo, var(--bg));
+  --veil: var(--post-veil, var(--post-text-veil));
+  margin: 0 8px;
+  border-radius: 12px;
+  background: var(--veil);
+  box-shadow: 0 0 10px 7px var(--veil);
+  text-shadow: 0 0 2px var(--halo), 0 0 3px var(--halo), 0 1px 4px var(--halo), 0 0 6px var(--halo),
+    0 0 9px var(--halo), 0 0 12px var(--halo);
+}
+
+.pt-post-clamp {
+  display: -webkit-box;
+  -webkit-line-clamp: 3;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+/* Botones chicos sobre el borde del video: 28px a la vista, 44px al tacto. */
+.pt-post-tag::after {
+  content: "";
+  position: absolute;
+  inset: -8px -6px;
+}
+
 /* Lluvia de estrellas (punto 86, StarRain.jsx): cada estrella cae
    --pt-star-fall con una deriva y un giro propios, que pone el componente
    en línea. Solo transform y opacity, para que vaya en la GPU. Con

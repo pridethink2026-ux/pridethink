@@ -127,6 +127,9 @@ const EFFECT_DEFAULTS = {
   "--avatar-ring": "linear-gradient(135deg, var(--accent), var(--accent2))",
   "--avatar-ring-new": "linear-gradient(135deg, var(--accent), var(--accent2))",
   "--avatar-ring-seen": "linear-gradient(135deg, var(--accent), var(--accent2))",
+  // Publicaciones (punto 150): velo detrás del texto libre, solo en Ángel
+  // (las gemas del fondo cruzan las letras).
+  "--post-text-veil": "transparent",
   // Barra inferior (App.js): color de la pestaña activa y marca debajo
   // (ninguna salvo en Ángel).
   "--nav-active-color": "var(--accent2)",
@@ -385,6 +388,7 @@ export const ANGEL_GEM_TILES = [
 const ANGEL_GEM_SKY = ANGEL_GEM_TILES.map((t) => gemTile(t.size, t.gems)).join(", ");
 
 const ANGEL_VARS = {
+  "--post-text-veil": "rgba(229, 226, 236, 0.86)",
   "--bg": ANGEL_BG,
   "--surface": "#fafafc",
   "--surface-alt": "#e2dfe9",

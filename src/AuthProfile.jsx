@@ -468,7 +468,16 @@ function ProfileView({
       )}
 
       {profileTab === "posts" && (
-        <>
+        // Punto 150: aquí las publicaciones van dentro de una tarjeta de 420px
+        // con 28px de relleno, no sobre el fondo (ver .pt-post en index.css).
+        <div
+          style={{
+            "--post-bleed": "20px",
+            "--post-width": "calc(min(420px, 100vw - 48px) - 18px)",
+            "--post-halo": "var(--surface)",
+            "--post-veil": "transparent",
+          }}
+        >
           {myPosts.length === 0 ? (
             <p style={styles.blockedEmpty}>{t("profile.noPostsYet")}</p>
           ) : (
@@ -482,7 +491,7 @@ function ProfileView({
               />
             ))
           )}
-        </>
+        </div>
       )}
     </div>
   );

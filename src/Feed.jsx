@@ -15,23 +15,24 @@ import {
   setDoc,
   updateDoc,
 } from "firebase/firestore";
-import Avatar from "./Avatar";
 import MultiImageUploader from "./MultiImageUploader";
 import VideoPicker from "./VideoPicker";
 import MediaPickButton from "./MediaPickButton";
 import { useVideoJob, clearVideoJob, publishVideo, VIDEO_DEST_FEED } from "./videoJob";
-import PostVideo from "./PostVideo";
+import PostVideo, { isVideoReady, videoRatio } from "./PostVideo";
 import MomentsStrip from "./MomentsStrip";
 import { useMoments } from "./MomentsContext";
 import { useSavedPosts } from "./SavedPostsContext";
 import ImageViewer from "./ImageViewer";
-import PhotoFrame from "./PhotoFrame";
-import { useSavedPhoto } from "./photoStore";
+import PostPhotos from "./PostPhotos";
+import LineIcon from "./LineIcon";
+import { IdentityAvatar, IdentitySymbol, ReactionArt, ReactionStack } from "./IdentityParts";
+import ReactionsListModal from "./ReactionsListModal";
 import { postGroup, wallPhotoStore } from "./wallImages";
 import { notify, timeAgo, extractHashtags, splitTextWithHashtags } from "./utils";
 import { useLanguage } from "./LanguageContext";
 import ReportButton from "./ReportButton";
-import { getReactionEmoji, getReactionSummary, useReactionPicker, ReactionPicker } from "./Reactions";
+import { useReactionPicker, ReactionPicker } from "./Reactions";
 import SharePostModal from "./SharePostModal";
 import {
   useAllUsers,
@@ -108,11 +109,16 @@ import { playReactionSound, playCommentSound } from "./sound";
   `reactions.${uid}` (no se puede usar arrayUnion/arrayRemove porque ya no
   es un arreglo) y se borra con `deleteField()` cuando alguien quita su
   reacción. Un clic simple en el botón alterna entre "sin reacción" y
-  "❤️" (el comportamiento de "Me gusta" de siempre); mantener presionado
-  (mobile) o pasar el mouse (desktop) abre el selector con los 5 tipos.
+  "like" (el comportamiento de "Me gusta" de siempre); mantener presionado
+  (mobile) o pasar el mouse (desktop) abre el selector.
 
-  GUARDAR: el botón con el ícono de marcapáginas (BookmarkIcon, contorno/
-  relleno según el estado) en cada post crea/borra un documento en
+  DISEÑO (punto 150): foto o video enteros (PostPhotos.jsx, PostVideo.jsx,
+  .pt-post en index.css), autor flotando en la esquina, texto libre sobre
+  el fondo y el like con el símbolo de la identidad de cada quien
+  (IdentityParts.jsx). Quién reaccionó: ReactionsListModal.jsx.
+
+  GUARDAR: el botón con el ícono de marcapáginas (contorno/relleno según el
+  estado) en cada post crea/borra un documento en
   savedPosts/{miUid}/items/{postId} — SOLO una referencia (el id del post
   ya es el propio id del documento; no se copia texto ni autor), igual que
   el botón "Guardados" del perfil (SavedPosts.jsx) resuelve esa lista de
@@ -120,7 +126,7 @@ import { playReactionSound, playCommentSound } from "./sound";
   autogenerado) hace que "está guardado" sea tan simple como que el
   documento exista — nunca hay dos referencias al mismo post.
 
-  COMPARTIR POR CHAT: el botón 📤 abre SharePostModal.jsx (selector de
+  COMPARTIR POR CHAT: el botón de compartir abre SharePostModal.jsx (selector de
   contactos, mismo criterio de "quién es visible" que Chat.jsx) para
   mandar el post como un mensaje tipo "shared_post" en la conversación
   elegida — ver Chat.jsx para el formato de ese mensaje y cómo se muestra.
@@ -259,90 +265,123 @@ const styles = {
     cursor: "pointer",
     fontWeight: 700,
   },
-  post: {
-    background: "var(--big-card-bg)",
-    border: "1px solid var(--border)",
-    borderRadius: "20px",
-    boxShadow: "0 6px 20px rgba(var(--shadow-rgb), 0.18), var(--shine)",
-    padding: "18px 20px",
-    marginBottom: "16px",
-  },
-  postHeader: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: "10px",
-    marginBottom: "10px",
-  },
-  postHeaderText: { cursor: "pointer" },
-  authorName: {
-    fontSize: "14px",
-    fontWeight: 600,
-    margin: 0,
+  // Publicación (punto 150). La caja y los tamaños de fotos y video están en
+  // index.css (.pt-post…): dependen del alto de la pantalla.
+  // Autor: la foto medio afuera de la esquina de arriba y una pastilla.
+  // zIndex 0 lo agrupa sin taparle el paso a los menús de otras partes.
+  author: {
+    position: "absolute",
+    left: "-2px",
+    top: "-34px",
+    // Deja lugar al menú "⋮"; en una foto angosta puede asomarse.
+    maxWidth: "max(calc(100% - 46px), 230px)",
     display: "flex",
     alignItems: "center",
-    gap: "4px",
+    zIndex: 0,
   },
-  authorIdentity: { fontSize: "12px", color: "var(--text-muted)", margin: 0 },
-  timeText: { fontSize: "11px", color: "var(--text-muted)", margin: "2px 0 0" },
-  postText: { fontSize: "14px", lineHeight: 1.5, margin: "0 0 12px", whiteSpace: "pre-wrap" },
-  // Punto 61: fotos de un post. 1 foto = ancho completo, sin recortar
-  // (se ve tal cual, como en el visor); 2+ = grilla de 2 columnas con
-  // objectFit:cover (uniforme, a diferencia de las miniaturas de
-  // producto en StoreScreen.jsx que usan "contain" — acá se prioriza que
-  // la grilla quede pareja, tocar una imagen abre el original sin
-  // recortar en ImageViewer.jsx). Para 3 fotos, la segunda fila queda con
-  // una sola celda ocupada — interpretación más simple de "grilla 2x2".
-  // Punto 114 (paso 6): marco de PhotoFrame. 4:5 mientras carga y después
-  // la proporción de la foto (sigue sin recortar).
-  postImageSingle: {
-    width: "100%",
-    borderRadius: "14px",
-    cursor: "pointer",
-    marginBottom: "12px",
-  },
-  postImageGrid: {
-    display: "grid",
-    // minmax(0, …): las fotos no ensanchan la tarjeta (punto 94).
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    gap: "4px",
-    borderRadius: "14px",
-    overflow: "hidden",
-    marginBottom: "12px",
+  authorPill: {
     position: "relative",
-  },
-  // Marco de PhotoFrame (cuadrado fijo: la foto se recorta con "cover").
-  postImageGridItem: {
-    width: "100%",
-    borderRadius: 0, // las esquinas las pone la grilla (pt-skeleton trae 8px)
+    zIndex: -1, // detrás de la foto
+    minWidth: 0,
+    marginLeft: "-14px",
+    padding: "5px 16px 5px 26px",
+    border: "none",
+    borderRadius: "999px",
+    background: "var(--surface)",
+    boxShadow: "var(--post-chip)",
+    color: "var(--text)",
+    fontFamily: "inherit",
+    lineHeight: 1.25,
+    textAlign: "left",
     cursor: "pointer",
   },
-  // Mismo criterio que StoreScreen.jsx/ProductDetailScreen.jsx: indica
-  // que hay más de una foto (acá técnicamente ya se ven todas en la
-  // grilla, pero sirve como conteo rápido sin tener que contar celdas).
-  postImageCountBadge: {
-    position: "absolute",
-    bottom: "8px",
-    right: "8px",
-    padding: "3px 9px",
-    borderRadius: "999px",
-    background: "rgba(0,0,0,0.55)",
-    color: "#fff",
-    fontSize: "11px",
+  authorName: { display: "flex", alignItems: "center", gap: "4px", fontSize: "15px", fontWeight: 700 },
+  authorSub: { fontSize: "13px", color: "var(--text-muted)" },
+  oneLine: { display: "block", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
+  // Menú "⋮": sin transform ni zIndex, porque adentro se abre el aviso de
+  // reportar a pantalla completa.
+  menuCorner: { position: "absolute", right: 0, top: "-43px" },
+  menuDots: {
+    width: "44px",
+    height: "44px",
+    border: "none",
+    background: "none",
+    padding: 0,
+    fontSize: "24px",
+    lineHeight: 1,
     fontWeight: 700,
+    color: "var(--text)",
+    textShadow: "0 0 3px var(--post-halo, var(--bg)), 0 0 6px var(--post-halo, var(--bg))",
+    cursor: "pointer",
+  },
+  menuPanel: {
+    position: "absolute",
+    top: "42px",
+    right: 0,
+    minWidth: "160px",
+    padding: "6px",
+    borderRadius: "14px",
+    border: "1px solid var(--border)",
+    background: "var(--surface)",
+    boxShadow: "0 10px 30px rgba(var(--shadow-rgb), 0.4)",
+    zIndex: 20,
+  },
+  menuItem: {
+    display: "block",
+    width: "100%",
+    minHeight: "44px",
+    padding: "8px 12px",
+    border: "none",
+    borderRadius: "10px",
+    background: "transparent",
+    color: "var(--text)",
+    fontFamily: "inherit",
+    fontSize: "15px",
+    fontWeight: 500,
+    textAlign: "left",
+    cursor: "pointer",
+  },
+  // Hoja: publicaciones de solo texto, el editor y el aviso del video.
+  sheet: {
+    position: "relative",
+    padding: "40px 20px 24px",
+    borderRadius: "22px",
+    background: "var(--surface-sheen)",
+    boxShadow: "var(--post-chip)",
+  },
+  // Hoja de comentarios, debajo de los botones.
+  commentsSheet: {
+    marginTop: "12px",
+    padding: "16px",
+    borderRadius: "22px",
+    background: "var(--surface-sheen)",
+    boxShadow: "var(--post-chip)",
+  },
+  postText: { margin: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" },
+  soloText: (short) => ({
+    fontSize: short ? "20px" : "16px",
+    fontWeight: short ? 500 : 400,
+    lineHeight: short ? 1.45 : 1.5,
+  }),
+  captionText: { fontSize: "16px", lineHeight: 1.5 },
+  readMore: {
+    display: "block",
+    minHeight: "44px",
+    marginBottom: "-10px",
+    padding: 0,
+    border: "none",
+    background: "none",
+    color: "var(--accent2)",
+    font: "inherit",
+    fontSize: "16px",
+    fontWeight: 700,
+    textShadow: "inherit",
+    cursor: "pointer",
   },
   hashtag: {
     color: "var(--accent2)",
     fontWeight: 600,
     cursor: "pointer",
-  },
-  headerRight: { marginLeft: "auto", display: "flex", gap: "10px" },
-  smallLink: {
-    background: "none",
-    border: "none",
-    cursor: "pointer",
-    fontSize: "12px",
-    color: "var(--text-muted)",
-    padding: 0,
   },
   editTextarea: {
     width: "100%",
@@ -358,7 +397,7 @@ const styles = {
     fontFamily: "inherit",
     marginBottom: "8px",
   },
-  editRow: { display: "flex", gap: "8px", marginBottom: "12px" },
+  editRow: { display: "flex", gap: "8px", marginTop: "12px" },
   editError: { margin: "8px 0", fontSize: "13px", color: "var(--danger)" },
   smallBtn: {
     padding: "6px 14px",
@@ -383,41 +422,60 @@ const styles = {
   },
   actionsRow: {
     display: "flex",
-    gap: "16px",
-    borderTop: "1px solid var(--border)",
-    paddingTop: "10px",
+    // En lugares angostos con números grandes, pasa a otro renglón.
+    flexWrap: "wrap",
+    justifyContent: "space-between",
+    gap: "8px",
+    marginTop: "12px",
+  },
+  actionsPill: {
+    display: "flex",
+    alignItems: "center",
+    height: "50px",
+    padding: "0 5px",
+    borderRadius: "999px",
+    background: "var(--surface)",
+    boxShadow: "var(--post-chip)",
   },
   reactionWrapper: {
     position: "relative",
   },
   actionBtn: (active) => ({
-    background: "none",
+    minWidth: "44px",
+    height: "48px",
+    padding: "0 6px",
     border: "none",
+    background: "none",
     cursor: "pointer",
-    fontSize: "13px",
+    fontFamily: "inherit",
+    fontSize: "15px",
     fontWeight: 600,
-    color: active ? "var(--accent2)" : "var(--text-muted)",
+    fontVariantNumeric: "tabular-nums",
+    color: active ? "var(--accent2)" : "var(--text)",
     display: "flex",
     alignItems: "center",
+    justifyContent: "center",
     gap: "6px",
-    padding: 0,
+    // Dejar el dedo presionado abre las reacciones, no selecciona el texto.
+    userSelect: "none",
+    WebkitUserSelect: "none",
+    WebkitTouchCallout: "none",
+    touchAction: "manipulation",
   }),
-  commentsBox: {
-    marginTop: "12px",
-    paddingTop: "12px",
-    borderTop: "1px solid var(--border)",
-  },
   comment: {
     display: "flex",
-    gap: "8px",
-    marginBottom: "10px",
+    gap: "10px",
+    marginBottom: "6px",
   },
+  // Lugar para el detalle que asoma sobre la foto.
+  commentAvatar: { paddingTop: "8px" },
   commentBubble: {
     background: "var(--surface-alt)",
     borderRadius: "10px",
     padding: "8px 12px",
-    fontSize: "13px",
+    fontSize: "14px",
     lineHeight: 1.4,
+    overflowWrap: "anywhere",
   },
   commentAuthor: { fontWeight: 600, marginRight: "6px", cursor: "pointer" },
   commentBody: { flex: 1, minWidth: 0 },
@@ -425,19 +483,26 @@ const styles = {
     position: "relative",
     display: "flex",
     alignItems: "center",
-    marginTop: "4px",
+    width: "fit-content",
   },
   commentReactionBtn: (active) => ({
     background: "none",
     border: "none",
     cursor: "pointer",
-    fontSize: "12px",
+    fontFamily: "inherit",
+    fontSize: "13px",
     fontWeight: 600,
     color: active ? "var(--accent2)" : "var(--text-muted)",
     display: "flex",
     alignItems: "center",
-    gap: "4px",
-    padding: 0,
+    gap: "6px",
+    minWidth: "44px",
+    minHeight: "44px",
+    padding: "0 10px",
+    userSelect: "none",
+    WebkitUserSelect: "none",
+    WebkitTouchCallout: "none",
+    touchAction: "manipulation",
   }),
   commentForm: {
     display: "flex",
@@ -490,16 +555,9 @@ const styles = {
     fontWeight: 600,
     cursor: "pointer",
   },
-  skeletonCard: {
-    background: "var(--surface)",
-    border: "1px solid var(--border)",
-    borderRadius: "20px",
-    padding: "18px 20px",
-    marginBottom: "16px",
-  },
-  skeletonHeader: { display: "flex", alignItems: "center", gap: "10px", marginBottom: "14px" },
-  skeletonAvatar: { width: "38px", height: "38px", borderRadius: "50%", flexShrink: 0 },
-  skeletonLine: (width, height) => ({ width, height, marginBottom: "8px" }),
+  skeletonMedia: { position: "absolute", inset: 0, borderRadius: "22px" },
+  skeletonAvatar: { width: "60px", height: "60px", borderRadius: "50%", flexShrink: 0 },
+  skeletonPill: (width, height) => ({ width, height, borderRadius: "999px" }),
 };
 
 // Convierte el texto de un post en piezas de texto normal + hashtags
@@ -525,57 +583,113 @@ function renderPostText(text, users, onHashtagClick, onOpenProfile) {
 
 function PostSkeleton() {
   return (
-    <div style={styles.skeletonCard}>
-      <div style={styles.skeletonHeader}>
-        <div className="pt-skeleton" style={styles.skeletonAvatar} />
-        <div style={{ flex: 1 }}>
-          <div className="pt-skeleton" style={styles.skeletonLine("40%", "12px")} />
-          <div className="pt-skeleton" style={styles.skeletonLine("25%", "10px")} />
+    <div className="pt-post" aria-hidden="true">
+      <div className="pt-post-media" style={{ "--r": 0.8 }}>
+        <div className="pt-skeleton" style={styles.skeletonMedia} />
+        <div style={styles.author}>
+          <div className="pt-skeleton" style={styles.skeletonAvatar} />
+          <div style={{ ...styles.authorPill, cursor: "default", width: "120px", height: "34px" }} />
         </div>
       </div>
-      <div className="pt-skeleton" style={styles.skeletonLine("100%", "12px")} />
-      <div className="pt-skeleton" style={styles.skeletonLine("70%", "12px")} />
+      <div style={styles.actionsRow}>
+        <div className="pt-skeleton" style={styles.skeletonPill("110px", "50px")} />
+        <div className="pt-skeleton" style={styles.skeletonPill("150px", "50px")} />
+      </div>
     </div>
   );
 }
 
-// Ícono de "guardar" con 2 estados reales (contorno / relleno). Antes era
-// directo el emoji 🔖: como los emojis a color ignoran el CSS `color` (a
-// diferencia de un ícono vectorial con `fill`/`stroke: currentColor`),
-// `styles.actionBtn(saved)` cambiaba el color del botón "por dentro" pero
-// nada se veía distinto al guardar un post — bug reportado en producción,
-// 2026-07-29. Mismo patrón que ya usan `MicIcon`/`StopIcon` en `Chat.jsx`.
-function BookmarkIcon({ filled }) {
+// Menú "⋮" de tus publicaciones (punto 150). En las de los demás va
+// ReportButton, con el mismo aspecto.
+function OwnPostMenu({ onEdit, onDelete }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const wrapperRef = useRef(null);
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOutside = (e) => {
+      if (!wrapperRef.current?.contains(e.target)) setOpen(false);
+    };
+    document.addEventListener("mousedown", closeOutside);
+    return () => document.removeEventListener("mousedown", closeOutside);
+  }, [open]);
+
+  const choose = (action) => () => {
+    setOpen(false);
+    action();
+  };
   return (
-    <svg
-      width="15"
-      height="15"
-      viewBox="0 0 24 24"
-      fill={filled ? "currentColor" : "none"}
-      stroke="currentColor"
-      strokeWidth="2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-    >
-      <path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2v16z" />
-    </svg>
+    <div ref={wrapperRef} style={{ position: "relative" }}>
+      <button
+        type="button"
+        style={styles.menuDots}
+        onClick={() => setOpen((v) => !v)}
+        aria-label={t("feed.options")}
+        aria-expanded={open}
+      >
+        ⋮
+      </button>
+      {open && (
+        <div style={styles.menuPanel}>
+          <button type="button" style={styles.menuItem} onClick={choose(onEdit)}>
+            {t("feed.edit")}
+          </button>
+          <button type="button" style={styles.menuItem} onClick={choose(onDelete)}>
+            {t("feed.delete")}
+          </button>
+        </div>
+      )}
+    </div>
   );
 }
+
+// El texto que acompaña una foto o un video: largo, se ve en 3 renglones
+// con "Leer más" (punto 150).
+const CLAMP_CHARS = 170;
+const CLAMP_LINES = 4;
+function PostCaption({ text, children }) {
+  const { t } = useLanguage();
+  const [expanded, setExpanded] = useState(false);
+  const long = text.length > CLAMP_CHARS || text.split("\n").length > CLAMP_LINES;
+  return (
+    <div className="pt-post-free" style={{ ...styles.captionText, marginTop: "14px" }}>
+      <p className={long && !expanded ? "pt-post-clamp" : undefined} style={styles.postText}>
+        {children}
+      </p>
+      {long && (
+        <button
+          type="button"
+          style={styles.readMore}
+          onClick={() => setExpanded((v) => !v)}
+          aria-expanded={expanded}
+        >
+          {t(expanded ? "feed.readLess" : "feed.readMore")}
+        </button>
+      )}
+    </div>
+  );
+}
+
+// Una publicación de solo texto va en letra grande si es corta.
+const SOLO_BIG_CHARS = 240;
+
+// Los seis puntitos al dar like (.pt-like-dot en index.css).
+const LIKE_DOTS = [0, 60, 120, 180, 240, 300];
 
 // Cada comentario es su propio componente (no un simple .map() inline)
 // por la misma razón exacta por la que Chat.jsx extrae MessageBubble:
 // useReactionPicker() es un hook y cada comentario necesita su propia
 // instancia de estado (si abrís el selector de uno no debe abrirse el de
-// todos). Mismo sistema de 5 emojis que posts/mensajes (Reactions.jsx):
-// reacciones guardadas como reactions:{[uid]:tipo} directo en el propio
-// documento del comentario (posts/{postId}/comments/{commentId}), nunca un
-// contador aparte — el resumen por emoji se deriva en vivo con
-// getReactionSummary, igual que en PostCard.
+// todos). Mismo sistema de reacciones que posts/mensajes (Reactions.jsx):
+// guardadas como reactions:{[uid]:tipo} directo en el propio documento del
+// comentario (posts/{postId}/comments/{commentId}), nunca un contador
+// aparte — el total se deriva en vivo, igual que en PostCard.
 function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenProfile }) {
+  const { t } = useLanguage();
   const { open: pickerOpen, setOpen: setPickerOpen, containerRef: reactionRef, triggerProps: reactionTriggerProps, consumeLongPress } =
     useReactionPicker();
   const myReaction = (comment.reactions || {})[currentUid] || null;
-  const reactionSummary = getReactionSummary(comment.reactions);
+  const reactionCount = Object.keys(comment.reactions || {}).length;
   // Foto de perfil en vivo desde allUsers (ya recibido como prop para las
   // menciones), mismo criterio que en PostCard — ver el comentario ahi.
   const commentAuthor = allUsers.find((u) => u.uid === comment.authorId);
@@ -606,14 +720,16 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
 
   return (
     <div style={styles.comment}>
-      <Avatar
-        uid={comment.authorId}
-        name={comment.authorName || comment.authorIdentity}
-        identity={comment.authorIdentity}
-        photoURL={commentAuthor?.photoURL}
-        size="sm"
-        onClick={() => onOpenProfile(comment.authorId)}
-      />
+      <div style={styles.commentAvatar}>
+        <IdentityAvatar
+          uid={comment.authorId}
+          name={comment.authorName || comment.authorIdentity}
+          identity={comment.authorIdentity}
+          photoURL={commentAuthor?.photoURL}
+          size="sm"
+          onClick={() => onOpenProfile(comment.authorId)}
+        />
+      </div>
       <div style={styles.commentBody}>
         <div style={styles.commentBubble}>
           <span style={styles.commentAuthor} onClick={() => onOpenProfile(comment.authorId)}>
@@ -622,13 +738,25 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
           {renderTextWithMentions(comment.text, allUsers, onOpenProfile)}
         </div>
         <div ref={reactionRef} style={styles.commentReactionRow} {...reactionTriggerProps}>
-          <button style={styles.commentReactionBtn(!!myReaction)} onClick={handleQuickReact}>
-            {myReaction ? getReactionEmoji(myReaction) : "🤍"}
-            {reactionSummary.length > 0 &&
-              reactionSummary.map((r) => `${r.emoji} ${r.count}`).join(" · ")}
+          <button
+            type="button"
+            style={styles.commentReactionBtn(!!myReaction)}
+            onClick={handleQuickReact}
+            aria-label={reactionCount ? `${t("feed.like")}, ${reactionCount}` : t("feed.like")}
+            aria-pressed={!!myReaction}
+          >
+            {myReaction ? (
+              <ReactionArt type={myReaction} identity={myProfile?.identity} size={22} />
+            ) : (
+              <IdentitySymbol identity={myProfile?.identity} size={22} muted />
+            )}
+            {reactionCount > 0 && reactionCount}
+            {/* Solo si alguien más reaccionó: la tuya ya se ve. */}
+            {reactionCount > (myReaction ? 1 : 0) && <ReactionStack reactions={comment.reactions} size={22} />}
           </button>
           {pickerOpen && (
             <ReactionPicker
+              renderIcon={(type) => <ReactionArt type={type} identity={myProfile?.identity} size={32} />}
               myReaction={myReaction}
               onSelect={(type) => {
                 setMyReaction(type);
@@ -641,17 +769,6 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
       </div>
     </div>
   );
-}
-
-// Punto 116: una foto de un post. Si ya se vio en este teléfono sale de
-// ahí al instante (wallImages.js, useSavedPhoto); si no, baja de internet
-// y al terminar se guarda.
-function PostPhoto({ acc, postId, src, ratio = "4 / 5", frameStyle, ...frameProps }) {
-  const photo = useSavedPhoto(wallPhotoStore, acc, postGroup(postId), src, src);
-  if (photo.reading) {
-    return <div className="pt-skeleton" style={{ aspectRatio: ratio, ...frameStyle }} onClick={frameProps.onClick} />;
-  }
-  return <PhotoFrame src={photo.src} ratio={ratio} frameStyle={frameStyle} onLoaded={photo.onLoaded} {...frameProps} />;
 }
 
 export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtagClick = () => {} }) {
@@ -671,6 +788,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const editUploaderRef = useRef(null);
   const [likePop, setLikePop] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
+  const [reactionsOpen, setReactionsOpen] = useState(false);
   // Punto 61: fotos del post (siempre un array, [] si no tiene ninguna) y
   // el visor de imagen completa — cada PostCard maneja el suyo, así los
   // 4 lugares que reusan PostCard (UserProfile.jsx, SavedPosts.jsx,
@@ -703,7 +821,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const authorIsVerified = !!author?.isVerified;
 
   const myReaction = (post.reactions || {})[currentUid] || null;
-  const reactionSummary = getReactionSummary(post.reactions);
+  const reactionCount = Object.keys(post.reactions || {}).length;
   const isMine = post.authorId === currentUid;
 
   // "Está guardado" = existe savedPosts/{miUid}/items/{postId} (el id del
@@ -757,7 +875,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
     if (type) {
       if (!hadReaction) {
         setLikePop(true);
-        setTimeout(() => setLikePop(false), 350);
+        setTimeout(() => setLikePop(false), 520);
       }
       await updateDoc(postRef, { [`reactions.${currentUid}`]: type });
       if (!hadReaction) {
@@ -774,7 +892,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   };
 
   // Clic simple (sin long-press ni hover previo): alterna "sin reacción" /
-  // "❤️", igual que el botón de "Me gusta" de siempre.
+  // "like", igual que el botón de "Me gusta" de siempre.
   const handleQuickReact = () => {
     if (consumeLongPress()) return;
     setMyReaction(myReaction ? null : "like");
@@ -892,49 +1010,64 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   // podría verlo igual). El autor sí lo ve, con "Procesando…".
   if (post.video && post.video.status !== "approved" && !isMine) return null;
 
-  return (
-    <div style={styles.post}>
-      <div style={styles.postHeader}>
-        <Avatar
+  // Punto 150: el autor y el menú van sobre la esquina de lo que se muestre
+  // (la foto, el video o la hoja), después en el DOM para quedar encima.
+  const head = (
+    <>
+      <div style={styles.author}>
+        <IdentityAvatar
           uid={post.authorId}
           name={post.authorName || post.authorIdentity}
           identity={post.authorIdentity}
           photoURL={author?.photoURL}
-          size="md"
+          size="post"
+          shadow="0 0 0 2px var(--post-halo, var(--bg)), var(--post-drop)"
           onClick={() => onOpenProfile(post.authorId)}
           // Punto 66: el destello solo avisa que hay momentos sin ver;
           // tocar sigue llevando al perfil (se abren desde la tira o
           // desde el avatar grande del perfil).
           momentRing={getMomentState(post.authorId) === "unseen" ? "unseen" : null}
         />
-        <div style={styles.postHeaderText} onClick={() => onOpenProfile(post.authorId)}>
-          <p style={styles.authorName}>
-            {post.authorName}
+        <button type="button" style={styles.authorPill} onClick={() => onOpenProfile(post.authorId)}>
+          <span style={styles.authorName}>
+            <span style={styles.oneLine}>{post.authorName}</span>
             {authorIsVerified && <VerifiedBadge size="sm" />}
-          </p>
-          <p style={styles.authorIdentity}>{post.authorIdentity}</p>
-          <p style={styles.timeText}>{timeAgo(post.createdAt, t)}</p>
-        </div>
-        {isMine ? (
-          !editing && (
-            <div style={styles.headerRight}>
-              <button style={styles.smallLink} onClick={startEdit}>
-                {t("feed.edit")}
-              </button>
-              <button style={styles.smallLink} onClick={handleDelete}>
-                {t("feed.delete")}
-              </button>
-            </div>
-          )
-        ) : (
-          <div style={styles.headerRight}>
-            <ReportButton targetType="post" targetId={post.id} currentUid={currentUid} />
-          </div>
-        )}
+          </span>
+          <span style={{ ...styles.oneLine, ...styles.authorSub }}>
+            {[post.authorIdentity, timeAgo(post.createdAt, t)].filter(Boolean).join(" · ")}
+          </span>
+        </button>
       </div>
+      {!editing && (
+        <div style={styles.menuCorner}>
+          {isMine ? (
+            <OwnPostMenu onEdit={startEdit} onDelete={handleDelete} />
+          ) : (
+            <ReportButton
+              targetType="post"
+              targetId={post.id}
+              currentUid={currentUid}
+              menuButtonStyle={styles.menuDots}
+            />
+          )}
+        </div>
+      )}
+    </>
+  );
+  const videoReady = isVideoReady(post.video);
+  const videoBox = (children) => (
+    <div className="pt-post-media" style={{ "--r": videoRatio(post.video) }}>
+      <PostVideo postId={post.id} video={post.video} />
+      {children}
+    </div>
+  );
+  const text = post.text ? renderPostText(post.text, allUsers, onHashtagClick, onOpenProfile) : null;
+  const hasMedia = videoReady || images.length > 0;
 
+  return (
+    <div className="pt-post">
       {editing ? (
-        <>
+        <div style={styles.sheet}>
           <div style={{ position: "relative" }}>
             <textarea
               ref={editMention.inputRef}
@@ -952,7 +1085,9 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           {/* Punto 116 (paso 9): las fotos del post, con la ✕ en cada una
               y "+" para agregar (hasta 4, como al publicar). Un post con
               video no lleva fotos: el video se ve igual, sin editarse. */}
-          {post.video ? (
+          {videoReady ? (
+            videoBox()
+          ) : post.video ? (
             <PostVideo postId={post.id} video={post.video} />
           ) : (
             <MultiImageUploader
@@ -974,93 +1109,135 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               {t("feed.cancelEdit")}
             </button>
           </div>
-        </>
-      ) : (
+          {head}
+        </div>
+      ) : hasMedia ? (
         <>
-          {post.text && (
-            <p style={styles.postText}>{renderPostText(post.text, allUsers, onHashtagClick, onOpenProfile)}</p>
-          )}
-          {/* Punto 114 (paso 6): PhotoFrame reserva el lugar de la foto
-              antes de que cargue (antes la tarjeta no sabía cuánto iba a
-              medir y una descarga cortada dejaba un hueco vacío), solo baja
-              las que están por verse y deja reintentar si falla. */}
-          {images.length === 1 ? (
-            <PostPhoto
+          {/* Fotos: PostPhotos reserva el lugar antes de que carguen, solo
+              baja las que están por verse y deja reintentar si falla. */}
+          {videoReady ? (
+            <div style={{ marginBottom: "22px" }}>{videoBox(head)}</div>
+          ) : (
+            <PostPhotos
               acc={currentUid}
               postId={post.id}
-              src={images[0]}
-              frameStyle={styles.postImageSingle}
-              onClick={() => setViewer({ startIndex: 0 })}
+              images={images}
+              onOpen={(i) => setViewer({ startIndex: i })}
+              head={head}
             />
-          ) : (
-            images.length > 1 && (
-              <div style={styles.postImageGrid}>
-                {images.map((url, i) => (
-                  <PostPhoto
-                    key={url + i}
-                    acc={currentUid}
-                    postId={post.id}
-                    src={url}
-                    ratio="1 / 1"
-                    fixedRatio
-                    frameStyle={styles.postImageGridItem}
-                    onClick={() => setViewer({ startIndex: i })}
-                  />
-                ))}
-                <span style={styles.postImageCountBadge}>📷 {images.length}</span>
-              </div>
-            )
           )}
-          {post.video && <PostVideo postId={post.id} video={post.video} />}
+          {text && <PostCaption text={post.text}>{text}</PostCaption>}
         </>
+      ) : (
+        <div style={styles.sheet}>
+          {text && (
+            <p style={{ ...styles.postText, ...styles.soloText(post.text.length <= SOLO_BIG_CHARS) }}>{text}</p>
+          )}
+          {/* Un video en proceso o rechazado (solo llega aquí su autor). */}
+          {post.video && <PostVideo postId={post.id} video={post.video} />}
+          {head}
+        </div>
       )}
 
       <div style={styles.actionsRow}>
-        <div ref={reactionRef} style={styles.reactionWrapper} {...reactionTriggerProps}>
-          <button style={styles.actionBtn(!!myReaction)} onClick={handleQuickReact}>
-            <span className={likePop ? "pt-like-pop" : ""}>
-              {myReaction ? getReactionEmoji(myReaction) : "🤍"}
-            </span>{" "}
-            {reactionSummary.length > 0
-              ? reactionSummary.map((r) => `${r.emoji} ${r.count}`).join(" · ")
-              : t("feed.like")}
-          </button>
-          {pickerOpen && (
-            // bottom: "100%" pega el borde inferior del selector justo al
-            // borde superior del botón (cero espacio entre los dos), para
-            // que mover el mouse de uno a otro no pase por una "zona
-            // muerta" fuera de ambos que dispare el cierre por accidente.
-            <ReactionPicker
-              myReaction={myReaction}
-              onSelect={(type) => {
-                setMyReaction(type);
-                setPickerOpen(false);
-              }}
-              style={{ bottom: "100%", left: 0 }}
-            />
+        <div style={styles.actionsPill}>
+          <div ref={reactionRef} style={styles.reactionWrapper} {...reactionTriggerProps}>
+            <button
+              type="button"
+              style={styles.actionBtn(!!myReaction)}
+              onClick={handleQuickReact}
+              aria-label={reactionCount ? `${t("feed.like")}, ${reactionCount}` : t("feed.like")}
+              aria-pressed={!!myReaction}
+            >
+              <span style={{ position: "relative" }}>
+                <span className={likePop ? "pt-like-pop" : undefined} style={{ display: "block" }}>
+                  {myReaction ? (
+                    <ReactionArt type={myReaction} identity={myProfile?.identity} />
+                  ) : (
+                    <IdentitySymbol identity={myProfile?.identity} muted />
+                  )}
+                </span>
+                {likePop &&
+                  LIKE_DOTS.map((angle, i) => (
+                    <span
+                      key={angle}
+                      className="pt-like-dot"
+                      style={{ "--a": `${angle}deg`, background: i % 2 ? "var(--accent)" : "var(--accent2)" }}
+                    />
+                  ))}
+              </span>
+              {reactionCount > 0 && reactionCount}
+            </button>
+            {pickerOpen && (
+              // bottom: "100%" pega el borde inferior del selector justo al
+              // borde superior del botón (cero espacio entre los dos), para
+              // que mover el mouse de uno a otro no pase por una "zona
+              // muerta" fuera de ambos que dispare el cierre por accidente.
+              <ReactionPicker
+                renderIcon={(type) => <ReactionArt type={type} identity={myProfile?.identity} size={32} />}
+                myReaction={myReaction}
+                onSelect={(type) => {
+                  setMyReaction(type);
+                  setPickerOpen(false);
+                }}
+                style={{ bottom: "100%", left: 0 }}
+              />
+            )}
+          </div>
+          {reactionCount > 0 && (
+            <button
+              type="button"
+              style={{ ...styles.actionBtn(false), padding: "0 6px 0 0" }}
+              onClick={() => setReactionsOpen(true)}
+              aria-label={t("feed.seeReactions")}
+              title={t("feed.seeReactions")}
+            >
+              <ReactionStack reactions={post.reactions} />
+            </button>
           )}
         </div>
-        <button
-          style={styles.actionBtn(commentsOpen)}
-          onClick={() => setCommentsOpen((v) => !v)}
-        >
-          💬 {commentCount > 0 ? commentCount : t("feed.comment")}
-        </button>
-        <button
-          style={{ ...styles.actionBtn(false), marginLeft: "auto" }}
-          onClick={() => setShareOpen(true)}
-          title={t("feed.sharePost")}
-        >
-          📤
-        </button>
-        <button
-          style={styles.actionBtn(saved)}
-          onClick={toggleSave}
-          title={t(saved ? "feed.unsavePost" : "feed.savePost")}
-        >
-          <BookmarkIcon filled={saved} />
-        </button>
+        <div style={styles.actionsPill}>
+          <button
+            type="button"
+            style={styles.actionBtn(commentsOpen)}
+            onClick={() => setCommentsOpen((v) => !v)}
+            aria-label={commentCount > 0 ? `${t("feed.comment")}, ${commentCount}` : t("feed.comment")}
+            aria-expanded={commentsOpen}
+            title={t("feed.comment")}
+          >
+            <LineIcon name="comment" />
+            {commentCount > 0 && commentCount}
+          </button>
+          <button
+            type="button"
+            style={styles.actionBtn(false)}
+            onClick={() => setShareOpen(true)}
+            aria-label={t("feed.sharePost")}
+            title={t("feed.sharePost")}
+          >
+            <LineIcon name="share" />
+          </button>
+          <button
+            type="button"
+            style={styles.actionBtn(saved)}
+            onClick={toggleSave}
+            aria-label={t(saved ? "feed.unsavePost" : "feed.savePost")}
+            title={t(saved ? "feed.unsavePost" : "feed.savePost")}
+          >
+            <LineIcon name="save" filled={saved} />
+          </button>
+        </div>
       </div>
+
+      {reactionsOpen && reactionCount > 0 && (
+        <ReactionsListModal
+          reactions={post.reactions}
+          currentUid={currentUid}
+          myProfile={myProfile}
+          onClose={() => setReactionsOpen(false)}
+          onOpenProfile={onOpenProfile}
+        />
+      )}
 
       {shareOpen && (
         <SharePostModal
@@ -1071,7 +1248,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
       )}
 
       {commentsOpen && (
-        <div style={styles.commentsBox}>
+        <div style={styles.commentsSheet}>
           {comments.map((c) => (
             <CommentRow
               key={c.id}

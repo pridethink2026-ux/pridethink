@@ -29,12 +29,18 @@ import { useLanguage } from "./LanguageContext";
     tocar/clickear afuera. En desktop, cerrar por "mouse afuera" tiene un
     pequeño retraso (ver CLOSE_DELAY_MS) para poder mover el mouse del
     botón al selector sin que se cierre en el camino.
-  - ReactionPicker: la fila de botones con los 5 emojis.
+  - ReactionPicker: la fila de botones con las reacciones. Con `renderIcon`
+    (publicaciones y comentarios, punto 150) dibuja eso en vez del emoji,
+    en botones de 44px.
+
+  `retired` (aplausos, decisión de Rorby, punto 150): las que ya existen se
+  siguen viendo, pero no se ofrecen más; solo aparece en el selector de
+  quien ya la tiene puesta, para que pueda quitarla.
 */
 
 export const REACTION_TYPES = [
   { value: "like", emoji: "❤️", labelKey: "reaction.like" },
-  { value: "applause", emoji: "👏", labelKey: "reaction.applause" },
+  { value: "applause", emoji: "👏", labelKey: "reaction.applause", retired: true },
   { value: "fire", emoji: "🔥", labelKey: "reaction.fire" },
   { value: "pride", emoji: "🏳️‍🌈", labelKey: "reaction.pride" },
   { value: "funny", emoji: "😂", labelKey: "reaction.funny" },
@@ -191,19 +197,21 @@ const pickerStyles = {
 
 // children: botones extra al final de la fila (el chat suma "Responder",
 // punto 115). El muro no pasa ninguno.
-export function ReactionPicker({ myReaction, onSelect, style, children }) {
+export function ReactionPicker({ myReaction, onSelect, style, children, renderIcon }) {
   const { t } = useLanguage();
+  const size = renderIcon ? { width: "44px", height: "44px" } : null;
   return (
     <div style={{ ...pickerStyles.wrapper, ...style }} onClick={(e) => e.stopPropagation()}>
-      {REACTION_TYPES.map((r) => (
+      {REACTION_TYPES.filter((r) => !r.retired || myReaction === r.value).map((r) => (
         <button
           key={r.value}
           type="button"
-          style={pickerStyles.btn(myReaction === r.value)}
+          style={{ ...pickerStyles.btn(myReaction === r.value), ...size }}
           onClick={() => onSelect(myReaction === r.value ? null : r.value)}
           title={t(r.labelKey)}
+          aria-label={t(r.labelKey)}
         >
-          {r.emoji}
+          {renderIcon ? renderIcon(r.value) : r.emoji}
         </button>
       ))}
       {children}

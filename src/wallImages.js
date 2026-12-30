@@ -1,4 +1,5 @@
 import { createPhotoStore } from "./photoStore";
+import { clearPhotoRatios } from "./photoRatios";
 
 /*
   wallImages.js (punto 116, 2026-12-13)
@@ -31,4 +32,7 @@ export const postGroup = (postId) => `post:${postId}`;
 export const productGroup = (productId) => `product:${productId}`;
 
 export const preloadWallImages = (acc) => wallPhotoStore.preload(acc);
-export const clearWallImages = () => wallPhotoStore.clear();
+export const clearWallImages = () => {
+  clearPhotoRatios();
+  return wallPhotoStore.clear();
+};

@@ -498,6 +498,18 @@ export const translations = {
     "feed.savePost": "Guardar publicación",
     "feed.unsavePost": "Quitar de guardados",
     "feed.sharePost": "Compartir por chat",
+    // Punto 150 (publicaciones nuevas)
+    "feed.options": "Opciones",
+    "feed.readMore": "Leer más",
+    "feed.readLess": "Leer menos",
+    "feed.photoCount": "{n} fotos",
+    "feed.openPhoto": "Ver foto {n} de {total}",
+    "feed.prevPhoto": "Foto anterior",
+    "feed.nextPhoto": "Foto siguiente",
+    "feed.reactions": "Reacciones",
+    "feed.seeReactions": "Ver quién reaccionó",
+    "feed.reactionsMore": "y {n} más",
+    "feed.reactionsOnly": "Reacciones: {n}",
 
     // Explorar (Explore.jsx, tercera pestaña dentro de Feed.jsx)
     "explore.trendingTitle": "Tendencias",
@@ -1467,6 +1479,17 @@ export const translations = {
     "feed.savePost": "Save post",
     "feed.unsavePost": "Remove from saved",
     "feed.sharePost": "Share via chat",
+    "feed.options": "Options",
+    "feed.readMore": "Read more",
+    "feed.readLess": "Read less",
+    "feed.photoCount": "{n} photos",
+    "feed.openPhoto": "View photo {n} of {total}",
+    "feed.prevPhoto": "Previous photo",
+    "feed.nextPhoto": "Next photo",
+    "feed.reactions": "Reactions",
+    "feed.seeReactions": "See who reacted",
+    "feed.reactionsMore": "and {n} more",
+    "feed.reactionsOnly": "Reactions: {n}",
 
     // Explore (Explore.jsx, third tab inside Feed.jsx)
     "explore.trendingTitle": "Trending",
