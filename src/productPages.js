@@ -31,10 +31,17 @@ import { collection, getDocsFromServer, limit, orderBy, query, startAfter, where
   palabras enteras, no comienzos ("taz" no encuentra "taza"): revisar
   comienzos una por una en las reglas pasaba el tope de 1000 operaciones
   que Firestore permite por escritura.
-  Firestore solo deja buscar UNA palabra por consulta (array-contains), así
-  que con varias palabras: se busca en Firestore la más larga (la que
-  menos productos suele tener) y las demás se revisan en el teléfono en
-  cada producto que llega; si con eso no se juntan 24, se pide la página
+  VARIANTES (del lado de quien busca, sin cambiar lo guardado ni las
+  reglas): cada palabra buscada se prueba también en singular y plural,
+  en español e inglés ("tazas" ↔ "taza", "luz" ↔ "luces", "box" ↔
+  "boxes", "candy" ↔ "candies") y con o sin ñ ("muneca" ↔ "muñeca"):
+  searchVariants. Un producto tiene la palabra si alguna palabra de su
+  título es una de sus variantes.
+  Firestore solo deja buscar UNA palabra por consulta, así que con varias
+  palabras: se busca en Firestore la más larga (la que menos productos
+  suele tener) con TODAS sus variantes a la vez (array-contains-any, hasta
+  30; usa el mismo índice que array-contains) y las demás se revisan en el
+  teléfono en cada producto que llega; si con eso no se juntan 24, se pide la página
   siguiente de Firestore, hasta SEARCH_SCAN_MAX páginas por vez. Así nunca
   se salta ninguno (se recorre en orden todo lo que tiene esa palabra) y
   cada producto mostrado tiene TODAS las palabras.
@@ -85,18 +92,62 @@ export function parseSearchQuery(text) {
   return [...new Set(usefulWords(text))];
 }
 
-// ¿El producto tiene TODAS las palabras buscadas (enteras) en su título?
-export function productMatchesWords(product, words) {
-  const titleWords = new Set(usefulWords(product.title));
-  return words.every((q) => titleWords.has(q));
+export const SEARCH_VARIANTS_MAX = 30; // tope de array-contains-any
+
+// Singular y plural de una palabra ya normalizada, en español e inglés.
+// Sobran variantes que no son palabras ("flore" de "flores"): no hacen
+// daño, ningún título las tiene.
+function pluralVariants(w) {
+  const out = [w];
+  const last = w[w.length - 1];
+  if ("aeiou".includes(last)) out.push(`${w}s`); // taza → tazas, vela → velas
+  else if (last === "z") out.push(`${w.slice(0, -1)}ces`); // luz → luces
+  else if (last === "y") out.push(`${w}s`, `${w.slice(0, -1)}ies`); // toy → toys, candy → candies
+  else if (/(s|x|sh|ch)$/.test(w)) out.push(`${w}es`); // box → boxes, glass → glasses
+  else out.push(`${w}es`, `${w}s`); // flor → flores, mug → mugs
+  if (w.endsWith("ces")) out.push(`${w.slice(0, -3)}z`); // luces → luz
+  if (w.endsWith("ies")) out.push(`${w.slice(0, -3)}y`); // candies → candy
+  if (w.endsWith("es")) out.push(w.slice(0, -2)); // flores → flor, boxes → box
+  if (w.endsWith("s")) out.push(w.slice(0, -1)); // tazas → taza, mugs → mug
+  return out;
 }
 
-export function productPageQuery(db, { shopId = null, category = null, searchWord = null, cursor = null, pageSize = PRODUCT_PAGE_SIZE } = {}) {
+// Con y sin ñ: "muneca" → "muñeca" (cada n por separado y todas juntas),
+// "muñeca" → "muneca" (por si el vendedor la escribió sin ñ).
+function enieVariants(w) {
+  const out = [w];
+  if (w.includes("ñ")) out.push(w.replace(/ñ/g, "n"));
+  const ns = [...w].map((c, i) => (c === "n" ? i : -1)).filter((i) => i >= 0);
+  if (ns.length > 0 && ns.length <= 4) {
+    for (const i of ns) out.push(`${w.slice(0, i)}ñ${w.slice(i + 1)}`);
+    if (ns.length > 1) out.push(w.replace(/n/g, "ñ"));
+  }
+  return out;
+}
+
+// Todas las formas en que una palabra buscada puede estar en un título
+// (ver arriba). La palabra tal cual va primero; hasta 30, de 2 letras o más.
+export function searchVariants(word) {
+  const out = new Set([word]);
+  for (const e of enieVariants(word)) for (const v of pluralVariants(e)) if (v.length >= 2) out.add(v);
+  return [...out].slice(0, SEARCH_VARIANTS_MAX);
+}
+
+// ¿El producto tiene TODAS las palabras buscadas (enteras, o alguna de sus
+// variantes) en su título?
+export function productMatchesWords(product, words) {
+  const titleWords = new Set(usefulWords(product.title));
+  return words.every((q) => searchVariants(q).some((v) => titleWords.has(v)));
+}
+
+// searchAny: lista de palabras (las variantes de una buscada); el producto
+// tiene que tener al menos una.
+export function productPageQuery(db, { shopId = null, category = null, searchAny = null, cursor = null, pageSize = PRODUCT_PAGE_SIZE } = {}) {
   const parts = [];
   if (shopId) parts.push(where("shopId", "==", shopId));
   parts.push(where("status", "==", "published"));
   if (category) parts.push(where("category", "==", category));
-  if (searchWord) parts.push(where("searchWords", "array-contains", searchWord));
+  if (searchAny && searchAny.length > 0) parts.push(where("searchWords", "array-contains-any", searchAny));
   parts.push(orderBy("createdAt", "desc"));
   if (cursor) parts.push(startAfter(cursor));
   parts.push(limit(pageSize + 1));
@@ -122,12 +173,13 @@ export async function fetchProductPage(db, options = {}) {
 
   // La más larga va a Firestore; el resto se revisa aquí.
   const searchWord = [...words].sort((a, b) => b.length - a.length)[0];
+  const searchAny = searchVariants(searchWord);
   const others = words.filter((w) => w !== searchWord);
   const items = [];
   let cursor = options.cursor || null;
   let hasMore = true;
   for (let scanned = 0; scanned < SEARCH_SCAN_MAX && hasMore && items.length < pageSize; scanned += 1) {
-    const raw = await fetchRawPage(db, { shopId: options.shopId, category: options.category, searchWord, cursor }, pageSize);
+    const raw = await fetchRawPage(db, { shopId: options.shopId, category: options.category, searchAny, cursor }, pageSize);
     for (const p of raw.items) if (productMatchesWords(p, others)) items.push(p);
     cursor = raw.cursor;
     hasMore = raw.hasMore;

@@ -208,7 +208,7 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
     });
   }
 
-  it("la ñ se respeta: 'muñeca' encuentra 'Muñeca', 'muneca' no", async () => {
+  it("la ñ se guarda tal cual (y las reglas no aceptan cambiarla por n); al buscar, 'muneca' también encuentra 'Muñeca'", async () => {
     const ana = uid("ana");
     const shop = await shopOf(ana);
     await assertSucceeds(productFor(ana, shop, "Muñeca tejida ÑANDÚ", buildSearchWords("Muñeca tejida ÑANDÚ")));
@@ -218,7 +218,7 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
     assert.ok(buildSearchWords("Muñeca tejida ÑANDÚ").includes("ñandu"));
     assert.equal((await search("muñeca")).length, 1);
     assert.equal((await search("MUÑECA ñandú")).length, 1);
-    assert.equal((await search("muneca")).length, 0);
+    assert.equal((await search("muneca")).length, 1, "variante sin ñ del lado de quien busca");
   });
 
   it("DEBE PASAR: las palabras de la app, también con 30 (el máximo) y 5 fotos", async () => {
@@ -292,5 +292,44 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
     await assertSucceeds(
       updateDoc(doc(dbOf(ana), "products", id), { title: "Plato rojo", searchWords: buildSearchWords("Plato rojo"), updatedAt: serverTimestamp() })
     );
+  });
+
+  // ---- Variantes del lado de quien busca (rama tienda-busqueda-variantes) ----
+  it("singular y plural en español e inglés, y con o sin ñ", async () => {
+    const ana = uid("ana");
+    const shop = await shopOf(ana);
+    for (const title of ["Cuenco de barro", "Guirnalda de luces", "Lámpara luz cálida", "Gift boxes", "Wooden box", "Candy jar", "Cookies tin", "Muñeca de trapo", "Muneca vieja"]) {
+      await assertSucceeds(productFor(ana, shop, title, buildSearchWords(title)));
+    }
+    const titles = async (text) => (await search(text)).map((p) => p.title).sort();
+    assert.deepEqual(await titles("cuencos"), ["Cuenco de barro"]);
+    assert.deepEqual(await titles("CUENCO"), ["Cuenco de barro"]);
+    assert.deepEqual(await titles("luz"), ["Guirnalda de luces", "Lámpara luz cálida"]);
+    assert.deepEqual(await titles("luces"), ["Guirnalda de luces", "Lámpara luz cálida"]);
+    assert.deepEqual(await titles("box"), ["Gift boxes", "Wooden box"]);
+    assert.deepEqual(await titles("Boxes"), ["Gift boxes", "Wooden box"]);
+    assert.deepEqual(await titles("candies"), ["Candy jar"]);
+    assert.deepEqual(await titles("cookie"), ["Cookies tin"]);
+    assert.deepEqual(await titles("muneca trapo"), ["Muñeca de trapo"]);
+    assert.deepEqual(await titles("MUÑECAS trapos"), ["Muñeca de trapo"]);
+    assert.deepEqual(await titles("muñeca vieja"), ["Muneca vieja"]);
+    assert.ok((await titles("munecas")).includes("Muñeca de trapo"));
+    // Varias palabras, con variantes en cualquiera de ellas.
+    assert.deepEqual(await titles("guirnaldas luz"), ["Guirnalda de luces"]);
+    assert.deepEqual(await titles("luces guirnalda"), ["Guirnalda de luces"]);
+    assert.deepEqual(await titles("lamparas luces calidas"), ["Lámpara luz cálida"]);
+    // Siguen sin encontrarse comienzos ni palabras que no están.
+    assert.deepEqual(await titles("cuen"), []);
+    assert.deepEqual(await titles("lu"), []);
+    assert.deepEqual(await titles("cuencos luz"), []);
+  });
+
+  it("con variantes: junto con la categoría y de 24 en 24 sin repetir", async () => {
+    assert.deepEqual(nums(await search("tazas", { category: "Artesanías" })), [10, 20, 30, 40, 50, 60, 70]);
+    assert.deepEqual(await search("tazas", { category: "Joyería" }), []);
+    assert.deepEqual(nums(await search("TAZAS pruebas")), [10, 20, 30, 40, 50, 60, 70]);
+    const pages = await allPages(dbOf(uid("beto")), { words: parseSearchQuery("pruebas") });
+    assert.deepEqual(pages.map((p) => p.length), [24, 24, 22]);
+    assert.equal(new Set(pages.flat().map((p) => p.id)).size, 70);
   });
 });
