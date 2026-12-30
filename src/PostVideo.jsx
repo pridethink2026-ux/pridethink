@@ -9,6 +9,7 @@ import {
   toggleSound,
 } from "./feedVideo";
 import { videoPlaybackUrls } from "./videoStorage";
+import { cropShare } from "./photoRatios";
 
 /*
   PostVideo — punto 101 (videos en el Muro).
@@ -23,9 +24,10 @@ import { videoPlaybackUrls } from "./videoStorage";
   - "pending" / "rejected": un aviso. PostCard (Feed.jsx) solo deja llegar
     aquí al autor; a los demás no les muestra el post.
 
-  MARCO (punto 150): el video va ENTERO, sin recortar. El tamaño lo pone
-  .pt-post-media (index.css) con las medidas guardadas en el post
-  (videoRatio), así el Muro no salta. La miniatura usa el MISMO marco.
+  MARCO (punto 150): el tamaño lo pone .pt-post-media (index.css) con las
+  medidas guardadas en el post (videoRatio), así el Muro no salta. Los más
+  altos que 5:7 esconden una parte, casi toda de abajo (--crop-y, cropShare
+  en photoRatios.js). La miniatura usa el MISMO marco.
 
   El ▶ grande sobre el video usa negro translúcido y blanco fijos (no del
   tema), igual que la "✕" de MultiImageUploader: va encima de una imagen
@@ -110,6 +112,8 @@ function ApprovedVideo({ postId, video, urls, onOpen }) {
     : t("video.play");
 
   const frameStyle = {
+    // La usan la miniatura y el <video> compartido (feedVideo.js).
+    "--crop-y": `${cropShare(videoRatio(video)) * 100}%`,
     position: "absolute",
     inset: 0,
     borderRadius: "22px",
@@ -124,7 +128,7 @@ function ApprovedVideo({ postId, video, urls, onOpen }) {
     transform: "translateZ(0)",
   };
   const fillStyle = { position: "absolute", inset: 0, width: "100%", height: "100%" };
-  const posterStyle = { ...fillStyle, objectFit: "cover", objectPosition: "center", display: "block" };
+  const posterStyle = { ...fillStyle, objectFit: "cover", objectPosition: "50% var(--crop-y)", display: "block" };
   const tapStyle = {
     ...fillStyle,
     zIndex: 1,

@@ -3,14 +3,16 @@ import PhotoFrame from "./PhotoFrame";
 import LineIcon from "./LineIcon";
 import { useSavedPhoto } from "./photoStore";
 import { postGroup, wallPhotoStore } from "./wallImages";
-import { getPhotoRatio, rememberPhotoRatio } from "./photoRatios";
+import { cropShare, getPhotoRatio, isTall, rememberPhotoRatio } from "./photoRatios";
 import { useLanguage } from "./LanguageContext";
 
 /*
-  PostPhotos (punto 150): las fotos de una publicación, enteras.
-  - Una: casi a todo el ancho; solo se achica si no cabe de alto.
-  - Varias: en fila, todas del mismo alto, se deslizan a los lados (con
-    mouse, además, flechas).
+  PostPhotos (punto 150): las fotos de una publicación, casi a todo el
+  ancho.
+  - Varias: en fila, se deslizan a los lados (con mouse, además, flechas).
+  - Las más altas que 5:7 esconden una parte, casi toda de abajo (isTall y
+    cropShare en photoRatios.js), y llevan una señal (MoreMark). Enteras, al
+    tocarlas.
   El tamaño lo pone el CSS (.pt-post-media y .pt-post-row en index.css) a
   partir de la proporción de cada foto: la recordada (photoRatios.js) o, la
   primera vez, 4:5 hasta que carga.
@@ -32,9 +34,19 @@ const frameStyle = {
   cursor: "pointer",
 };
 
+// Va después del marco (que tiene que ser el primer hijo de su caja:
+// PostFullscreen.jsx lo busca ahí).
+export function MoreMark() {
+  return (
+    <span className="pt-post-more" aria-hidden="true">
+      <LineIcon name="tall" size={16} />
+    </span>
+  );
+}
+
 // Punto 116: si la foto ya se vio en este teléfono sale de ahí al instante
 // (wallImages.js, useSavedPhoto); si no, baja de internet y se guarda.
-function Photo({ acc, postId, src, label, onRatio, onOpen }) {
+function Photo({ acc, postId, src, ratio, label, onRatio, onOpen }) {
   const photo = useSavedPhoto(wallPhotoStore, acc, postGroup(postId), src, src);
   if (photo.reading) return <div className="pt-skeleton" style={frameStyle} onClick={onOpen} />;
   return (
@@ -42,6 +54,7 @@ function Photo({ acc, postId, src, label, onRatio, onOpen }) {
       src={photo.src}
       alt=""
       frameStyle={frameStyle}
+      imgStyle={{ objectPosition: `50% ${cropShare(ratio) * 100}%` }}
       onLoaded={photo.onLoaded}
       onNaturalSize={(w, h) => {
         rememberPhotoRatio(src, w / h);
@@ -81,40 +94,36 @@ export default function PostPhotos({ acc, postId, images, onOpen, head }) {
   // Después de cada cambio de fotos o de medidas.
   useEffect(updateEdges, [images, measured]);
 
-  const photo = (src, i) => (
-    <Photo
-      acc={acc}
-      postId={postId}
-      src={src}
-      label={t("feed.openPhoto", { n: i + 1, total: images.length })}
-      onRatio={onRatio}
-      onOpen={() => onOpen(i)}
-    />
-  );
-
-  if (images.length === 1) {
+  const box = (src, i, className, children) => {
+    const ratio = ratioOf(src);
+    const tall = isTall(ratio);
     return (
-      <div className="pt-post-media" style={{ "--r": ratioOf(images[0]) }}>
-        {photo(images[0], 0)}
-        {head}
+      <div key={src + i} className={className} data-tall={tall || undefined} style={{ "--r": ratio }}>
+        <Photo
+          acc={acc}
+          postId={postId}
+          src={src}
+          ratio={ratio}
+          label={t("feed.openPhoto", { n: i + 1, total: images.length })}
+          onRatio={onRatio}
+          onOpen={() => onOpen(i)}
+        />
+        {tall && <MoreMark />}
+        {children}
       </div>
     );
-  }
+  };
+
+  if (images.length === 1) return box(images[0], 0, "pt-post-media", head);
 
   const slide = (direction) =>
     rowRef.current?.scrollBy({ left: direction * rowRef.current.clientWidth * 0.8, behavior: "smooth" });
-  // La más ancha decide el alto de la fila, para que todas quepan enteras.
-  const widest = Math.max(1, ...images.map(ratioOf));
 
   return (
     <>
       <div style={{ position: "relative" }}>
-        <div ref={rowRef} className="pt-post-row" style={{ "--wide": widest }} onScroll={updateEdges}>
-          {images.map((src, i) => (
-            <div key={src + i} className="pt-post-row-item" style={{ "--r": ratioOf(src) }}>
-              {photo(src, i)}
-            </div>
-          ))}
+        <div ref={rowRef} className="pt-post-row" onScroll={updateEdges}>
+          {images.map((src, i) => box(src, i, "pt-post-row-item"))}
         </div>
         {edges.prev && (
           <button

@@ -289,13 +289,16 @@ code {
   }
 }
 
-/* Publicaciones (punto 150; Feed.jsx, PostPhotos.jsx). La foto o el video va
-   entero, casi a todo el ancho, y solo se achica si no cabe de alto.
-   --post-max-h, en el teléfono: autor, imagen y botones caben juntos sin
-   deslizar. 161px = barra de abajo 57 + autor que sobresale 38
-   (--post-top) + separación 8 + botones 50 + respiro 8. svh no cambia al
-   esconderse la barra del navegador: no hay saltos. En teléfonos chicos no
-   baja de lo que mide un 9:16 al 70 % del ancho.
+/* Publicaciones (punto 150; Feed.jsx, PostPhotos.jsx). Toda foto o video va
+   casi a todo el ancho. Hasta 5:7 (alto = 1.4 veces el ancho) se ve entero;
+   lo más alto (data-tall, isTall en photoRatios.js) se queda en ese alto y
+   esconde un poco, casi todo de abajo.
+   --post-max-h: en pantallas de poco alto, lo data-tall baja un poco más
+   para que autor, imagen y botones se vean juntos, pero nunca de 3:4.
+   161px = barra de abajo 57 + autor que sobresale 38 (--post-top) +
+   separación 8 + botones 50 + respiro 8 (en la computadora, la barra de
+   arriba en vez de la de abajo). svh no cambia al esconderse la barra del
+   navegador: no hay saltos.
    --r: ancho / alto. Las pantallas tienen 24px de margen: en el teléfono la
    publicación se come 16 (--post-bleed). Quien la ponga en otro lugar (la
    tarjeta del perfil propio, AuthProfile.jsx) cambia --post-bleed y
@@ -307,8 +310,7 @@ code {
   --post-w: var(--post-width, min(592px, calc(100vw - 16px)));
   --post-top: 38px;
   --post-bars: calc(161px + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
-  --post-max-h: max(calc(100vh - var(--post-bars)), calc(70vw * 16 / 9));
-  --post-row-h: 360px;
+  --post-max-h: calc(100vh - var(--post-bars));
   --post-drop: 0 10px 24px rgba(var(--shadow-rgb), 0.36);
   --post-chip: 0 0 0 1px var(--border), 0 5px 14px rgba(var(--shadow-rgb), 0.3);
   position: relative;
@@ -318,7 +320,7 @@ code {
 
 @supports (height: 100svh) {
   .pt-post {
-    --post-max-h: max(calc(100svh - var(--post-bars)), calc(70vw * 16 / 9));
+    --post-max-h: calc(100svh - var(--post-bars));
   }
 }
 
@@ -326,23 +328,50 @@ code {
   .pt-post {
     --post-bleed-x: var(--post-bleed, 0px);
     --post-w: var(--post-width, 560px);
-    --post-max-h: min(680px, calc(100vh - 90px));
-    --post-row-h: 420px;
   }
 }
 
-.pt-post-media {
+.pt-post-media,
+.pt-post-row-item {
   position: relative;
-  width: min(100%, calc(var(--post-max-h) * var(--r)));
+  /* Fijo: si no, el max-height de abajo también la angosta. */
+  width: 100%;
   aspect-ratio: var(--r);
-  margin-inline: auto;
 }
 
-/* Varias fotos: todas del mismo alto (--wide: la más ancha), en fila. El
+.pt-post-media[data-tall],
+.pt-post-row-item[data-tall] {
+  aspect-ratio: 5 / 7;
+}
+
+.pt-post-media[data-tall] {
+  max-height: max(var(--post-max-h), calc(var(--post-w) * 4 / 3));
+}
+
+/* Señal de que hay más: se ve entera al tocarla (el toque pasa a la
+   imagen). */
+.pt-post-more {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  width: 28px;
+  height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 0 0 1px var(--border);
+  pointer-events: none;
+}
+
+/* Varias fotos, en fila: cada una casi a todo el ancho, con la siguiente
+   asomada. --post-max-h descuenta además el renglón "3 fotos" (33px). El
    relleno de abajo deja lugar a la sombra. */
 .pt-post-row {
-  --h: min(var(--post-row-h), calc(var(--post-max-h) - 90px), calc(var(--post-w) / var(--wide)));
   display: flex;
+  align-items: flex-start;
   gap: 8px;
   overflow-x: auto;
   overflow-y: hidden;
@@ -358,11 +387,13 @@ code {
 }
 
 .pt-post-row-item {
-  position: relative;
   flex: none;
-  height: var(--h);
-  width: calc(var(--h) * var(--r));
+  width: calc(100% - 28px);
   scroll-snap-align: start;
+}
+
+.pt-post-row-item[data-tall] {
+  max-height: max(calc(var(--post-max-h) - 33px), calc((var(--post-w) - 28px) * 4 / 3));
 }
 
 /* Flechas de la fila: solo con mouse (con el dedo se desliza). */

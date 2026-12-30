@@ -24,7 +24,8 @@ import MomentsStrip from "./MomentsStrip";
 import { useMoments } from "./MomentsContext";
 import { useSavedPosts } from "./SavedPostsContext";
 import PostFullscreen from "./PostFullscreen";
-import PostPhotos from "./PostPhotos";
+import PostPhotos, { MoreMark } from "./PostPhotos";
+import { isTall } from "./photoRatios";
 import LineIcon from "./LineIcon";
 import { IdentityAvatar, IdentitySymbol, ReactionArt, ReactionStack } from "./IdentityParts";
 import ReactionsListModal from "./ReactionsListModal";
@@ -112,9 +113,9 @@ import { playReactionSound, playCommentSound } from "./sound";
   "like" (el comportamiento de "Me gusta" de siempre); mantener presionado
   (mobile) o pasar el mouse (desktop) abre el selector.
 
-  DISEÑO (punto 150): foto o video enteros (PostPhotos.jsx, PostVideo.jsx,
-  .pt-post en index.css), autor flotando en la esquina, texto libre sobre
-  el fondo y el like con el símbolo de la identidad de cada quien
+  DISEÑO (punto 150): foto o video casi a todo el ancho (PostPhotos.jsx,
+  PostVideo.jsx, .pt-post en index.css), autor flotando en la esquina,
+  texto libre sobre el fondo y el like con el símbolo de la identidad de cada quien
   (IdentityParts.jsx). Quién reaccionó: ReactionsListModal.jsx.
 
   GUARDAR: el botón con el ícono de marcapáginas (contorno/relleno según el
@@ -1166,13 +1167,19 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
   const videoReady = isVideoReady(post.video);
   const openViewer = (index, slotId = null, withComments = false) =>
     setViewer({ index, slotId, comments: withComments });
+  const videoTall = videoReady && isTall(videoRatio(post.video));
   const videoBox = (children) => (
-    <div className="pt-post-media" style={{ "--r": videoRatio(post.video) }}>
+    <div
+      className="pt-post-media"
+      data-tall={videoTall || undefined}
+      style={{ "--r": videoRatio(post.video) }}
+    >
       <PostVideo
         postId={post.id}
         video={post.video}
         onOpen={editing ? undefined : (slotId) => openViewer(0, slotId)}
       />
+      {videoTall && !editing && <MoreMark />}
       {children}
     </div>
   );

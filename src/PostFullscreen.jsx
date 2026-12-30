@@ -6,7 +6,7 @@ import { ReactionArt, ReactionStack } from "./IdentityParts";
 import { useReactionPicker, ReactionPicker } from "./Reactions";
 import { useSavedPhoto } from "./photoStore";
 import { postGroup, wallPhotoStore } from "./wallImages";
-import { getPhotoRatio, rememberPhotoRatio } from "./photoRatios";
+import { cropShare, getPhotoRatio, rememberPhotoRatio } from "./photoRatios";
 import { formatTime, videoRatio } from "./PostVideo";
 import { openVideoStage, togglePlay, toggleSound, useFeedVideo } from "./feedVideo";
 import { videoPlaybackUrls } from "./videoStorage";
@@ -20,7 +20,9 @@ import { useBackLayer } from "./backLayers";
 
   - La foto o el video crece desde su lugar y vuelve a él al cerrar. Todo se
     mueve con transform y opacity (Element.animate); la posición de cada foto
-    es { x, y, s } desde la esquina de arriba a la izquierda.
+    es { x, y, s } desde la esquina de arriba a la izquierda. Si en el Muro
+    tiene una parte escondida (las muy altas), se destapa mientras crece
+    (setCrop) y se vuelve a tapar al cerrar.
   - Botones en arco alrededor del pulgar; la manito los pasa al otro lado y
     se recuerda en este teléfono (HAND_KEY).
   - Gestos sobre la imagen: tocar (esconder o mostrar los botones, o cerrar
@@ -43,6 +45,7 @@ const MAX_ZOOM = 4;
 const FRAME_RADIUS = 22; // el de la foto en el Muro
 const EASE = "cubic-bezier(0.22, 0.8, 0.3, 1)";
 const PANEL_PART = 0.58; // alto del panel de comentarios
+const NO_CROP = { top: 0, bottom: 0 };
 
 function readLeftHand() {
   try {
@@ -96,6 +99,7 @@ const styles = {
     overflow: "hidden",
     willChange: "transform",
   },
+  crop: { position: "absolute", inset: 0, overflow: "hidden" },
   fill: { position: "absolute", inset: 0, width: "100%", height: "100%", display: "block", objectFit: "cover" },
   // Dentro del espacio seguro (cámara y barra del iPhone). Deja pasar los
   // toques a la imagen, menos en sus botones.
@@ -428,7 +432,11 @@ export default function PostFullscreen({
   const originPose = (i) => {
     const rect = originEl(i)?.getBoundingClientRect();
     if (!rect || !rect.width) return null;
-    return { x: rect.left, y: rect.top, s: rect.width / baseOf(i).w };
+    const { w, h } = baseOf(i);
+    const s = rect.width / w;
+    const hidden = Math.max(0, h - rect.height / s);
+    const top = hidden * cropShare(ratioOf(i));
+    return { x: rect.left, y: rect.top - top * s, s, crop: { top, bottom: hidden - top } };
   };
 
   // -------------------------------------------------------------------
@@ -480,9 +488,36 @@ export default function PostFullscreen({
     shown.forEach((i) => moveTo(i, restPose(i), duration));
   };
 
+  // Las dos ventanas que tapan la imagen por abajo y por arriba, y la imagen.
+  const layersOf = (i) => {
+    const low = slideEls.current.get(i)?.firstElementChild;
+    return low ? [low, low.firstElementChild, low.firstElementChild.firstElementChild] : [];
+  };
+
   const setRound = (i, scale) => {
-    const el = slideEls.current.get(i);
-    if (el) el.style.borderRadius = scale ? `${FRAME_RADIUS / scale}px` : "0";
+    const radius = scale ? `${FRAME_RADIUS / scale}px` : "0";
+    [slideEls.current.get(i), ...layersOf(i).slice(0, 2)].forEach((el) => {
+      if (el) el.style.borderRadius = radius;
+    });
+  };
+
+  // Pasa de lo que se ve ahora a tapar `crop` ({ top, bottom }, en px de la
+  // foto sin escalar). Solo con transform: cada ventana se corre y lo de
+  // adentro se corre al revés, así la imagen no se mueve.
+  const setCrop = (i, { top, bottom }, duration) => {
+    [-bottom, bottom + top, -top].forEach((y, n) => {
+      const el = layersOf(i)[n];
+      if (!el) return;
+      const from = getComputedStyle(el).transform;
+      el.getAnimations().forEach((a) => a.cancel());
+      el.style.transform = y ? `translate3d(0, ${y}px, 0)` : "";
+      if (!duration || reducedMotion()) return;
+      const to = `translate3d(0, ${y}px, 0)`;
+      el.animate([{ transform: from === "none" ? "translate3d(0, 0, 0)" : from }, { transform: to }], {
+        duration,
+        easing: EASE,
+      });
+    });
   };
 
   // El Muro, exactamente donde estaba (el teclado del iPhone puede moverlo).
@@ -583,7 +618,9 @@ export default function PostFullscreen({
       if (from && !reducedMotion()) {
         place(index, from);
         setRound(index, from.s);
+        setCrop(index, from.crop, 0);
         moveTo(index, restPose(index), 340, () => setRound(index, 0));
+        setCrop(index, NO_CROP, 340);
         backRef.current.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
       }
       return;
@@ -641,6 +678,7 @@ export default function PostFullscreen({
     const now = visiblePose(index);
     const target = originPose(index) || { x: now.x, y: vp.H + 20, s: now.s };
     setRound(index, target.s);
+    setCrop(index, target.crop || NO_CROP, 280);
     moveTo(index, target, 280, onClose);
   };
 
@@ -946,24 +984,31 @@ export default function PostFullscreen({
                   willChange: zoomed && i === index ? "auto" : "transform",
                 }}
               >
-                {isVideo ? (
-                  <FullVideo video={post.video} slotId={slotId} />
-                ) : (
-                  <FullPhoto
-                    key={images[i]}
-                    acc={currentUid}
-                    postId={post.id}
-                    src={images[i]}
-                    firstSrc={originEl(i)?.querySelector("img")?.currentSrc}
-                    alt={photoAlt(i)}
-                    onRatio={(src, ratio) => {
-                      // La que ya se conocía no cambia nada.
-                      if (Math.abs(ratioOf(i) - ratio) < 0.01) return;
-                      rememberPhotoRatio(src, ratio);
-                      setMeasured((m) => (m[src] === ratio ? m : { ...m, [src]: ratio }));
-                    }}
-                  />
-                )}
+                {/* Tapa por abajo, tapa por arriba, imagen (layersOf). */}
+                <div style={styles.crop}>
+                  <div style={styles.crop}>
+                    <div style={styles.crop}>
+                      {isVideo ? (
+                        <FullVideo video={post.video} slotId={slotId} />
+                      ) : (
+                        <FullPhoto
+                          key={images[i]}
+                          acc={currentUid}
+                          postId={post.id}
+                          src={images[i]}
+                          firstSrc={originEl(i)?.querySelector("img")?.currentSrc}
+                          alt={photoAlt(i)}
+                          onRatio={(src, ratio) => {
+                            // La que ya se conocía no cambia nada.
+                            if (Math.abs(ratioOf(i) - ratio) < 0.01) return;
+                            rememberPhotoRatio(src, ratio);
+                            setMeasured((m) => (m[src] === ratio ? m : { ...m, [src]: ratio }));
+                          }}
+                        />
+                      )}
+                    </div>
+                  </div>
+                </div>
               </div>
             );
           })}

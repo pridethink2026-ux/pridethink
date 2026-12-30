@@ -67,6 +67,19 @@ export function rememberPhotoRatio(url, ratio) {
   if (!saveTimer) saveTimer = setTimeout(save, SAVE_DELAY_MS);
 }
 
+// Una foto o un video más alto que 5:7 no se ve entero en el Muro
+// (.pt-post-media[data-tall] en index.css). El margen evita recortar unos
+// pocos píxeles de una que ya es casi 5:7.
+export const isTall = (ratio) => ratio < 5 / 7 - 0.005;
+
+// Qué parte de lo escondido va arriba (0 a 1); el resto, abajo: así no se
+// cortan cabezas. Un quinto, y nunca más del 5 % de la imagen, ni siquiera
+// con el marco más bajo posible (3:4). Se usa como object-position.
+export function cropShare(ratio) {
+  const mostHidden = 1 - (4 / 3) * ratio;
+  return mostHidden > 0.25 ? 0.05 / mostHidden : 0.2;
+}
+
 export function clearPhotoRatios() {
   clearTimeout(saveTimer);
   saveTimer = null;

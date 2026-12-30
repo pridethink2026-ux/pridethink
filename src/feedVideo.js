@@ -134,7 +134,8 @@ function ensureElement() {
     width: "100%",
     height: "100%",
     objectFit: "cover",
-    objectPosition: "center",
+    // En el Muro la pone el marco (PostVideo.jsx).
+    objectPosition: "50% var(--crop-y, 50%)",
     display: "block",
     opacity: "0", // hasta que haya imagen: así no se ve un cuadro negro
   });
