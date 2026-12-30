@@ -1586,6 +1586,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 
 ## Pendientes / ideas para seguir
 
+- **DEPLOY DE FUNCIONES PENDIENTE — coordinar Rorby y Ernesto** (anotado el 2026-12-30). Se corrigieron 2 fallas de dependencias de `functions/` con `npm audit fix` (sin `--force`; solo cambia `functions/package-lock.json`): `websocket-driver` 0.7.5 → 0.8.3 (crítica) y `fast-xml-parser` 5.12.0 → 5.12.2 (moderada), las dos dentro de `firebase-admin` (Realtime Database, que no usamos, y Storage). Riesgo real bajo. **Falta `npm run deploy:functions`** para que llegue al servidor: lo hace Rorby (o Ernesto, avisando antes) cuando no haya otro cambio de funciones a medias; después, revisar que sigan bien `notifyChatMessage`, `approvePostVideo`, `approveMomentVideo`, la revisión de descargas con Vision y la limpieza diaria.
 - **PRÓXIMA SESIÓN (anotado el 2026-12-29, en este orden):**
     1. **Publicaciones del Muro (punto 150: diseño aprobado, decisiones y vista previa):** fases 1, 2, 3 y 4 probadas y aprobadas por Rorby. Siguen, cada una con el OK de Rorby:
         - **Fase 5:** abanico de reacciones, también en el Chat y la Tienda.
