@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { auth, db } from "./firebase";
 import { useUserProfile } from "./AllUsersContext";
 import { onAuthStateChanged } from "firebase/auth";
@@ -272,7 +272,7 @@ const styles = {
   author: {
     position: "absolute",
     left: "-2px",
-    top: "-34px",
+    top: "-26px",
     // Deja lugar al menú "⋮"; en una foto angosta puede asomarse.
     maxWidth: "max(calc(100% - 46px), 230px)",
     display: "flex",
@@ -300,13 +300,15 @@ const styles = {
   oneLine: { display: "block", minWidth: 0, whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" },
   // Menú "⋮": sin transform ni zIndex, porque adentro se abre el aviso de
   // reportar a pantalla completa.
-  menuCorner: { position: "absolute", right: 0, top: "-43px" },
+  menuCorner: { position: "absolute", right: 0, top: "-33px" },
   menuDots: {
     width: "44px",
     height: "44px",
+    boxSizing: "border-box",
     border: "none",
     background: "none",
-    padding: 0,
+    // Los puntos quedan arriba de la imagen; el toque entra un poco en ella.
+    padding: "0 0 13px",
     fontSize: "24px",
     lineHeight: 1,
     fontWeight: 700,
@@ -344,7 +346,7 @@ const styles = {
   // Hoja: publicaciones de solo texto, el editor y el aviso del video.
   sheet: {
     position: "relative",
-    padding: "40px 20px 24px",
+    padding: "46px 20px 24px",
     borderRadius: "22px",
     background: "var(--surface-sheen)",
     boxShadow: "var(--post-chip)",
@@ -426,7 +428,8 @@ const styles = {
     flexWrap: "wrap",
     justifyContent: "space-between",
     gap: "8px",
-    marginTop: "12px",
+    // Este margen y el alto de abajo cuentan en --post-max-h (index.css).
+    marginTop: "8px",
   },
   actionsPill: {
     display: "flex",
@@ -655,27 +658,42 @@ function OwnPostMenu({ onEdit, onDelete }) {
   );
 }
 
-// El texto que acompaña una foto o un video: largo, se ve en 3 renglones
-// con "Leer más" (punto 150).
-const CLAMP_CHARS = 170;
-const CLAMP_LINES = 4;
+// El texto que acompaña una foto o un video, debajo de los botones: 2
+// renglones y, si no entra, "más" (punto 150). Se mide de verdad: depende
+// del ancho y de la letra de cada tema.
 function PostCaption({ text, children }) {
   const { t } = useLanguage();
   const [expanded, setExpanded] = useState(false);
-  const long = text.length > CLAMP_CHARS || text.split("\n").length > CLAMP_LINES;
+  const [long, setLong] = useState(false);
+  const textRef = useRef(null);
+  useLayoutEffect(() => {
+    const el = textRef.current;
+    if (expanded) return undefined;
+    let active = true;
+    const measure = () => {
+      if (active) setLong(el.scrollHeight > el.clientHeight + 2);
+    };
+    measure();
+    window.addEventListener("resize", measure);
+    if (document.fonts) document.fonts.ready.then(measure);
+    return () => {
+      active = false;
+      window.removeEventListener("resize", measure);
+    };
+  }, [text, expanded]);
   return (
-    <div className="pt-post-free" style={{ ...styles.captionText, marginTop: "14px" }}>
-      <p className={long && !expanded ? "pt-post-clamp" : undefined} style={styles.postText}>
+    <div className="pt-post-free" style={{ ...styles.captionText, marginTop: "12px" }}>
+      <p ref={textRef} className={expanded ? undefined : "pt-post-clamp"} style={styles.postText}>
         {children}
       </p>
-      {long && (
+      {(long || expanded) && (
         <button
           type="button"
           style={styles.readMore}
           onClick={() => setExpanded((v) => !v)}
           aria-expanded={expanded}
         >
-          {t(expanded ? "feed.readLess" : "feed.readMore")}
+          {t(expanded ? "feed.less" : "feed.more")}
         </button>
       )}
     </div>
@@ -1273,22 +1291,19 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           {head}
         </div>
       ) : hasMedia ? (
-        <>
-          {/* Fotos: PostPhotos reserva el lugar antes de que carguen, solo
-              baja las que están por verse y deja reintentar si falla. */}
-          {videoReady ? (
-            <div style={{ marginBottom: "22px" }}>{videoBox(head)}</div>
-          ) : (
-            <PostPhotos
-              acc={currentUid}
-              postId={post.id}
-              images={images}
-              onOpen={(i) => openViewer(i)}
-              head={head}
-            />
-          )}
-          {text && <PostCaption text={post.text}>{text}</PostCaption>}
-        </>
+        // Fotos: PostPhotos reserva el lugar antes de que carguen, solo baja
+        // las que están por verse y deja reintentar si falla.
+        videoReady ? (
+          videoBox(head)
+        ) : (
+          <PostPhotos
+            acc={currentUid}
+            postId={post.id}
+            images={images}
+            onOpen={(i) => openViewer(i)}
+            head={head}
+          />
+        )
       ) : (
         <div style={styles.sheet}>
           {text && (
@@ -1373,6 +1388,8 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           </button>
         </div>
       </div>
+
+      {hasMedia && !editing && text && <PostCaption text={post.text}>{text}</PostCaption>}
 
       {!viewerOpen && sheets}
 

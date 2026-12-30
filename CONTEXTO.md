@@ -1551,6 +1551,11 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
         - **Teclado:** el panel se acomoda con `visualViewport`. Al cerrar, el Muro vuelve a donde estaba la publicación aunque el teclado lo haya movido.
         - **Crédito de la música:** las publicaciones NO guardan música (solo los Momentos; las reglas de `posts` no aceptan ese campo), así que no hay crédito que mostrar. En la vista previa era un ejemplo. Si algún día llevan música, va en la columna de texto de `PostFullscreen.jsx`.
         - Revisada en una copia con los componentes reales (Edge, toques simulados): los 7 temas y Special Pride, español e inglés, teléfono, acostado y computadora, "reducir movimiento", espacio de la cámara y la barra, teclado simulado y procesador 4 veces más lento.
+    - **AJUSTE: la publicación entera en la pantalla (2026-12-29, pedido de Rorby), falta que lo pruebe en sus teléfonos.** Cambia lo dicho arriba sobre el sonido, el texto y el alto. `index.css`, `Feed.jsx`, `PostVideo.jsx`, `translations.js` (`feed.more`, `feed.less`).
+        - Autor, imagen y botones caben juntos entre la zona de la hora y la barra de abajo: `--post-max-h` en `index.css` (explica la cuenta). **Si cambia el alto de la barra de abajo, de la fila de botones o lo que sobresale el autor, hay que cambiar ahí los 161px.** Usa `svh`: no cambia al deslizar, sin saltos.
+        - Un 9:16 queda al 87 % del ancho en un iPhone de 390 con la app instalada (393: 86 %, 430: 89 %). Mínimo 78 %: con pantallas de poco alto (iPhone SE, o el navegador con sus barras a la vista) los botones de un 9:16 todavía quedan tapados unos 25 a 35px. 4:5, cuadradas y horizontales miden lo mismo que antes.
+        - Sonido y tiempo DENTRO del video, abajo a la derecha. El autor sobresale 26px (eran 34). Botones a 8px de la imagen. El texto va debajo de los botones, en 2 renglones con "más".
+        - Abrir a pantalla completa: tocando la imagen; el lector de pantalla lo anuncia ("Pantalla completa" o "Ver foto").
 
 **DECISIÓN de Rorby (2026-12-28): el ícono del Muro NO se unifica.** Cambia a propósito según cómo se identifica la persona (reina: castillo, gato: torre rascadora, etc.; puntos 26 y 150, `homeIcon.js` y `HomeNavIcon.jsx`), también en los temas con íconos de línea.
 

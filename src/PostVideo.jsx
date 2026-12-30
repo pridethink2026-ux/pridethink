@@ -17,9 +17,9 @@ import { videoPlaybackUrls } from "./videoStorage";
   - "approved": con UN reproductor compartido (feedVideo.js) que se pone en
     este marco cuando el post está a la vista: arranca solo en silencio.
     Tocarlo lo abre a pantalla completa (onOpen(slotId), PostFullscreen.jsx;
-    ahí se pausa); sin onOpen (al editar), pausa o sigue. Sobre el borde de
-    abajo, medio afuera: sonido con lo que falta (activa o silencia TODOS
-    los videos).
+    ahí se pausa); sin onOpen (al editar), pausa o sigue. Adentro, abajo a
+    la derecha: sonido con lo que falta (activa o silencia TODOS los
+    videos).
   - "pending" / "rejected": un aviso. PostCard (Feed.jsx) solo deja llegar
     aquí al autor; a los demás no les muestra el post.
 
@@ -42,10 +42,11 @@ export function videoRatio(video) {
   return (video.width || 720) / (video.height || 1280);
 }
 
-// Botones chicos sobre el borde de abajo (.pt-post-tag les da 44px al tacto).
+// Sonido y tiempo, dentro de la imagen (.pt-post-tag le da 44px al tacto).
 const tagStyle = {
   position: "absolute",
-  bottom: "-14px",
+  right: "10px",
+  bottom: "10px",
   height: "28px",
   minWidth: "44px",
   padding: "0 10px",
@@ -63,7 +64,7 @@ const tagStyle = {
   justifyContent: "center",
   gap: "6px",
   cursor: "pointer",
-  zIndex: 1,
+  zIndex: 2,
 };
 
 let instanceCounter = 0;
@@ -153,30 +154,28 @@ function ApprovedVideo({ postId, video, urls, onOpen }) {
   };
 
   return (
-    <>
-      <div ref={frameRef} style={frameStyle}>
-        {/* Sin loading="lazy": Safari pide esas imágenes casi al entrar en
-            pantalla y el marco se veía vacío un momento. Es un JPG chico. */}
-        {urls.posterUrl && <img src={urls.posterUrl} alt="" decoding="async" style={posterStyle} />}
-        {/* Aquí feedVideo.js pone el <video> compartido; React no lo toca. */}
-        <div ref={mountRef} style={fillStyle} />
-        <button
-          type="button"
-          style={tapStyle}
-          onClick={() => (onOpen ? onOpen(slotId) : togglePlay(slotId))}
-          aria-label={tapLabel}
-          data-video-slot={slotId}
-        />
-        {showBigPlay && (
-          <span style={bigPlayStyle} aria-hidden="true">
-            <LineIcon name="play" size={32} filled />
-          </span>
-        )}
-      </div>
+    <div ref={frameRef} style={frameStyle}>
+      {/* Sin loading="lazy": Safari pide esas imágenes casi al entrar en
+          pantalla y el marco se veía vacío un momento. Es un JPG chico. */}
+      {urls.posterUrl && <img src={urls.posterUrl} alt="" decoding="async" style={posterStyle} />}
+      {/* Aquí feedVideo.js pone el <video> compartido; React no lo toca. */}
+      <div ref={mountRef} style={fillStyle} />
+      <button
+        type="button"
+        style={tapStyle}
+        onClick={() => (onOpen ? onOpen(slotId) : togglePlay(slotId))}
+        aria-label={tapLabel}
+        data-video-slot={slotId}
+      />
+      {showBigPlay && (
+        <span style={bigPlayStyle} aria-hidden="true">
+          <LineIcon name="play" size={32} filled />
+        </span>
+      )}
       <button
         type="button"
         className="pt-post-tag"
-        style={{ ...tagStyle, right: "14px" }}
+        style={tagStyle}
         onClick={() => toggleSound(slotId)}
         aria-label={soundOn ? t("video.soundOff") : t("video.soundOn")}
         aria-pressed={soundOn}
@@ -185,7 +184,7 @@ function ApprovedVideo({ postId, video, urls, onOpen }) {
         <LineIcon name={soundOn ? "soundOn" : "soundOff"} size={18} />
         {formatTime(remaining)}
       </button>
-    </>
+    </div>
   );
 }
 
