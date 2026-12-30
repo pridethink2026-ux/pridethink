@@ -2030,6 +2030,143 @@ service cloud.firestore {
         && d.updatedAt == request.time;
     }
 
+    // ====================================================================
+    // Punto 151, Tienda 1E-1 y 1F (seguir, ocultar y reportar tiendas).
+    // Nada de esto guarda ni deja ver quién es el dueño de una tienda: el
+    // dueño no ve quién lo sigue, quién lo ocultó ni quién lo reportó.
+    // ====================================================================
+
+    // La tienda existe y NO es mía. Si es mía, la regla dice que no y la
+    // app ni siquiera muestra los botones; nadie más se entera de nada
+    // (solo se mira mi propio uid).
+    function tiendaAjena(shopId) {
+      return shopId is string && shopId.matches('[A-Za-z0-9]{20}')
+        && get(rutaDe('shops', shopId)).data.status == 'active'
+        && get(rutaDe('shopOwners', shopId)).data.ownerUid != request.auth.uid;
+    }
+
+    // shopFollows/{miUid}_{shopId}: sigo a una tienda. Solo lo lee quien
+    // sigue (ni el dueño de la tienda ni nadie más puede listar quién la
+    // sigue). "notify": si quiero sus avisos (se usará con la 1E-3).
+    match /shopFollows/{followId} {
+      allow read: if estaAutenticado() && resource.data.followerUid == request.auth.uid;
+
+      allow create: if estaAutenticado()
+        && request.resource.data.keys().hasOnly(['followerUid', 'shopId', 'notify', 'createdAt'])
+        && request.resource.data.keys().hasAll(['followerUid', 'shopId', 'notify', 'createdAt'])
+        && request.resource.data.followerUid == request.auth.uid
+        && followId == request.auth.uid + '_' + request.resource.data.shopId
+        && request.resource.data.notify is bool
+        && request.resource.data.createdAt == request.time
+        && tiendaAjena(request.resource.data.shopId);
+
+      // Solo cambiar si quiero avisos o no.
+      allow update: if estaAutenticado()
+        && resource.data.followerUid == request.auth.uid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['notify'])
+        && request.resource.data.notify is bool;
+
+      allow delete: if estaAutenticado() && resource.data.followerUid == request.auth.uid;
+    }
+
+    // shopPrefs/{uid}: mis ajustes privados de la Tienda ("Avisos de
+    // tiendas", para la 1E-3). Solo los leo y los escribo yo.
+    match /shopPrefs/{uid} {
+      allow read, delete: if esDueno(uid);
+      allow create, update: if esDueno(uid)
+        && request.resource.data.keys().hasOnly(['shopNotices', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['shopNotices', 'updatedAt'])
+        && request.resource.data.shopNotices is bool
+        && request.resource.data.updatedAt == request.time;
+    }
+
+    // hiddenShops/{uid}/items/{shopId}: tiendas que oculté. Lista privada:
+    // solo la leo yo. No se edita (se oculta o se vuelve a mostrar).
+    match /hiddenShops/{uid}/items/{shopId} {
+      allow read, delete: if esDueno(uid);
+      allow create: if esDueno(uid)
+        && request.resource.data.keys().hasOnly(['createdAt'])
+        && request.resource.data.createdAt == request.time
+        && tiendaAjena(shopId);
+      allow update: if false;
+    }
+
+    // reportLimits/{uid}: cuántos reportes de tienda o producto mandé en la
+    // última hora (hasta 5). Se actualiza en el MISMO batch que el reporte.
+    // Ventana nueva solo si la anterior ya pasó de 1 hora.
+    match /reportLimits/{uid} {
+      allow read: if esDueno(uid);
+      allow create: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && request.resource.data.windowStart == request.time
+        && request.resource.data.count == 1;
+      allow update: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && ((resource.data.windowStart + duration.value(1, 'h') <= request.time
+            && request.resource.data.windowStart == request.time
+            && request.resource.data.count == 1)
+          || (request.resource.data.windowStart == resource.data.windowStart
+            && request.resource.data.count == resource.data.count + 1
+            && request.resource.data.count <= 5));
+      allow delete: if false;
+    }
+
+    function limiteDeReportesValido(d) {
+      return d.keys().hasOnly(['windowStart', 'count', 'lastAt'])
+        && d.keys().hasAll(['windowStart', 'count', 'lastAt'])
+        && d.windowStart is timestamp
+        && d.count is int
+        && d.lastAt == request.time;
+    }
+
+    // Reportes de TIENDA o PRODUCTO de tienda (1F-2). Tercer bloque para la
+    // misma ruta que los de publicaciones y Momentos (que no cambian):
+    // cada bloque acepta solo sus tipos. Uno por persona para cada tienda o
+    // producto: el id es {miUid}_{tipo}_{id} y como no hay "update", el
+    // segundo intento se rechaza solo. Nadie lo lee desde la app (ni el
+    // dueño ni quien reportó): se revisan en la consola. Guarda una copia
+    // del nombre de la tienda (y del título del producto) de ese momento.
+    match /reports/{reportId} {
+      allow create: if estaAutenticado()
+        && reporteDeTiendaValido(request.resource.data, reportId);
+    }
+
+    function reporteDeTiendaValido(r, reportId) {
+      return r.keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status', 'shopId', 'shopName', 'productTitle'])
+        && r.keys().hasAll(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status', 'shopId', 'shopName'])
+        && r.reporterUid == request.auth.uid
+        && r.status == 'pending'
+        && r.createdAt == request.time
+        && r.targetType in ['shop', 'product']
+        && r.targetId is string && r.targetId.matches('[A-Za-z0-9]{20}')
+        && reportId == request.auth.uid + '_' + r.targetType + '_' + r.targetId
+        && r.details is string
+        && (r.reason == 'other' ? r.details.size() <= 500 : r.details == '')
+        && (r.targetType == 'shop' ? reporteDeUnaTienda(r) : reporteDeUnProducto(r))
+        && getAfter(rutaDe('reportLimits', request.auth.uid)).data.lastAt == request.time;
+    }
+
+    function reporteDeUnaTienda(r) {
+      return r.reason in ['fraud', 'prohibited_items', 'off_app_contact', 'impersonation',
+          'sexual_or_offensive', 'hate_or_harassment', 'minor_risk', 'other']
+        && !('productTitle' in r)
+        && r.shopId == r.targetId
+        && tiendaAjena(r.shopId)
+        && r.shopName == get(rutaDe('shops', r.shopId)).data.name;
+    }
+
+    function reporteDeUnProducto(r) {
+      let producto = get(rutaDe('products', r.targetId)).data;
+      return r.reason in ['prohibited_item', 'counterfeit', 'misleading', 'inappropriate_photos',
+          'off_app_contact', 'dangerous_or_stolen', 'minor_risk', 'other']
+        && 'shopId' in producto
+        && producto.status == 'published'
+        && r.shopId == producto.shopId
+        && r.shopName == producto.shopName
+        && r.productTitle == producto.title
+        && get(rutaDe('shopOwners', producto.shopId)).data.ownerUid != request.auth.uid;
+    }
+
     // --------------------------------------------------------------------
     // Cualquier otra colección o documento no contemplado arriba:
     // denegado por defecto (mínimo permiso).

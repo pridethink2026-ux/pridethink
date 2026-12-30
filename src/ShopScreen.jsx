@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { ShopLogo } from "./ShopLogoPicker";
 import ProductPhoto from "./ProductPhoto";
@@ -7,6 +7,8 @@ import { useShop } from "./shops";
 import { formatProductPrice } from "./shopProducts";
 import { useProductPages } from "./useProductPages";
 import ProductListFooter from "./ProductListFooter";
+import ShopReportSheet from "./ShopReportSheet";
+import { followShop, hideShop, unfollowShop, unhideShop, useHiddenShops, useShopFollow } from "./shopSocial";
 
 /*
   ShopScreen — punto 151, Tienda parte 1B
@@ -15,6 +17,11 @@ import ProductListFooter from "./ProductListFooter";
   productos publicados (de 24 en 24, 1G). Es lo que se abre al tocar al vendedor de un
   producto de tienda, NUNCA el perfil social de la persona (no se sabe
   quién es: shops/{shopId} no guarda el uid).
+
+  1E-1 y 1F (shopSocial.js): Seguir, Ocultar y Reportar. En MI tienda no
+  salen (solo "Esta es tu tienda"); mientras no se sabe cuál es mi tienda
+  (myShopReady false), tampoco. Si la oculté, en vez de los productos sale
+  "Ocultaste esta tienda" con "Mostrar".
 */
 
 const styles = {
@@ -71,13 +78,67 @@ const styles = {
   cardPrice: { fontSize: "14px", fontWeight: 700, margin: "4px 0 0", color: "var(--accent2)" },
   freeShipping: { fontSize: "11px", color: "var(--accent)", margin: "4px 0 0", fontWeight: 600 },
   empty: { fontSize: "14px", color: "var(--text-muted)", textAlign: "center", padding: "30px 0" },
+  actions: { display: "flex", flexWrap: "wrap", gap: "8px", margin: "-6px 0 18px" },
+  followBtn: (on) => ({
+    padding: "8px 16px",
+    borderRadius: "999px",
+    border: on ? "1px solid var(--border)" : "none",
+    background: on ? "var(--surface)" : "var(--gradient-primary)",
+    color: on ? "var(--text)" : "var(--on-primary)",
+    fontSize: "13px",
+    fontWeight: 600,
+    cursor: "pointer",
+  }),
+  ghostBtn: {
+    padding: "8px 14px",
+    borderRadius: "999px",
+    border: "1px solid var(--border)",
+    background: "transparent",
+    color: "var(--text-muted)",
+    fontSize: "13px",
+    fontWeight: 500,
+    cursor: "pointer",
+  },
+  note: { fontSize: "13px", color: "var(--text-muted)", margin: "-6px 0 18px" },
+  error: { fontSize: "13px", color: "var(--accent2)", margin: "-10px 0 14px", fontWeight: 600 },
+  hiddenBox: {
+    background: "var(--surface)",
+    border: "1px solid var(--border)",
+    borderRadius: "14px",
+    padding: "18px",
+    textAlign: "center",
+    fontSize: "14px",
+    color: "var(--text-muted)",
+  },
 };
 
-export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
+export default function ShopScreen({ shopId, onBack, onOpenProduct, currentUid = null, myShopId = null, myShopReady = false }) {
   const { t } = useLanguage();
   const shop = useShop(shopId);
   const active = !!shop && shop.status === "active";
-  const { items: products, status, loadMore, retry } = useProductPages({ shopId, enabled: active });
+  const isMine = !!myShopId && myShopId === shopId;
+  const hidden = useHiddenShops(currentUid);
+  const isHidden = hidden.ids.has(shopId);
+  const follow = useShopFollow(isMine ? null : currentUid, shopId);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
+  const { items: products, status, loadMore, retry } = useProductPages({ shopId, enabled: active && !hidden.loading && !isHidden });
+
+  const run = async (fn) => {
+    if (busy) return;
+    setBusy(true);
+    setActionError(false);
+    try {
+      await fn();
+    } catch (err) {
+      console.error("tienda: no se pudo completar", err.code || err.message);
+      setActionError(true);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const showSocial = !!currentUid && myShopReady && !isMine && !hidden.loading;
 
   return (
     <div style={styles.wrapper}>
@@ -100,6 +161,43 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
               </div>
             </div>
 
+            {isMine && <p style={styles.note}>{t("shopSocial.yourShop")}</p>}
+            {actionError && (
+              <p style={styles.error} role="alert">
+                {t("shopSocial.actionError")}
+              </p>
+            )}
+            {showSocial && !isHidden && (
+              <div style={styles.actions}>
+                {follow !== undefined && (
+                  <button
+                    type="button"
+                    style={styles.followBtn(!!follow)}
+                    disabled={busy}
+                    aria-pressed={!!follow}
+                    onClick={() => run(() => (follow ? unfollowShop(currentUid, shopId) : followShop(currentUid, shopId)))}
+                  >
+                    {follow ? t("shopSocial.following") : t("shopSocial.follow")}
+                  </button>
+                )}
+                <button type="button" style={styles.ghostBtn} disabled={busy} onClick={() => run(() => hideShop(currentUid, shopId))}>
+                  {t("shopSocial.hide")}
+                </button>
+                <button type="button" style={styles.ghostBtn} onClick={() => setReportOpen(true)}>
+                  {t("shopReport.titleShop")}
+                </button>
+              </div>
+            )}
+
+            {isHidden ? (
+              <div style={styles.hiddenBox}>
+                <p style={{ margin: "0 0 12px" }}>{t("shopSocial.hiddenBanner")}</p>
+                <button type="button" style={styles.followBtn(false)} disabled={busy} onClick={() => run(() => unhideShop(currentUid, shopId))}>
+                  {t("shopSocial.unhide")}
+                </button>
+              </div>
+            ) : (
+            <>
             {products.length > 0 && (
               <div style={styles.grid}>
                 {products.map((p) => {
@@ -128,9 +226,18 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct }) {
               onRetry={retry}
               emptyText={t("store.shopPage.empty")}
             />
+            </>
+            )}
           </>
         )}
       </div>
+      {reportOpen && shop && (
+        <ShopReportSheet
+          target={{ type: "shop", id: shopId, shopId, shopName: shop.name }}
+          currentUid={currentUid}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   );
 }

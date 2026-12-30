@@ -115,6 +115,42 @@ describe("Lista por páginas (1G), con 70 productos inventados", () => {
 const search = async (text, options = {}) => (await allPages(dbOf(uid("beto")), { ...options, words: parseSearchQuery(text) })).flat();
 const nums = (items) => items.map(num).sort((a, b) => a - b);
 
+describe("Tiendas ocultas (1F-1): la lista las salta y carga más sola", () => {
+  const luna = "seedShop01abcdefghij"; // #01 a #30
+  it("sin Luna Cerámica: los 40 de las otras tiendas, sin repetir ni saltarse", async () => {
+    const pages = await allPages(dbOf(uid("beto")), { hiddenShopIds: [luna] });
+    // Para juntar 24 tuvo que pedir las 3 páginas de Firestore, y lo que
+    // trajo la última se muestra entero (no se corta): 40 de una vez.
+    assert.deepEqual(pages.map((p) => p.length), [40]);
+    const all = pages.flat();
+    assert.ok(all.every((p) => p.shopId !== luna));
+    assert.deepEqual(all.map(num).sort((a, b) => a - b), Array.from({ length: 40 }, (_, i) => i + 31));
+  });
+
+  it("si la primera página de Firestore es toda de la tienda oculta, sigue pidiendo sola", async () => {
+    // Las primeras 24 de Firestore son todas de Luna: la app no muestra
+    // una página vacía, junta 24 de las siguientes.
+    const first = await assertSucceeds(fetchProductPage(dbOf(uid("beto")), { hiddenShopIds: [luna] }));
+    assert.ok(first.items.length >= 24);
+    assert.equal(num(first.items[0]), 31);
+    // Con menos ocultos, páginas normales: sin Arcoíris (la mitad de #31-#70).
+    const pages = await allPages(dbOf(uid("beto")), { hiddenShopIds: ["seedShop02abcdefghij"] });
+    assert.ok(pages.slice(0, -1).every((p) => p.length >= 24 && p.length < 48), JSON.stringify(pages.map((p) => p.length)));
+    assert.equal(new Set(pages.flat().map((p) => p.id)).size, pages.flat().length);
+    assert.ok(pages.flat().every((p) => p.shopId !== "seedShop02abcdefghij"));
+  });
+
+  it("con búsqueda y categoría, también", async () => {
+    const all = (await allPages(dbOf(uid("beto")), { hiddenShopIds: [luna], words: parseSearchQuery("prueba"), category: "Joyería" })).flat();
+    assert.deepEqual(all.map(num).sort((a, b) => a - b), [32, 37, 42, 47, 52, 57, 62, 67]);
+  });
+
+  it("ocultar todas: la lista termina vacía, sin quedarse cargando", async () => {
+    const pages = await allPages(dbOf(uid("beto")), { hiddenShopIds: [luna, "seedShop02abcdefghij", "seedShop03abcdefghij"] });
+    assert.equal(pages.flat().length, 0);
+  });
+});
+
 describe("Búsqueda (palabras guardadas en el producto)", () => {
   it("encuentra con mayúsculas, sin acentos y con acentos", async () => {
     assert.deepEqual(nums(await search("TAZA")), [10, 20, 30, 40, 50, 60, 70]);

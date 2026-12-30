@@ -27,6 +27,7 @@ import ImageViewer from "./ImageViewer";
 import { PostCard } from "./Feed";
 import FollowListModal from "./FollowListModal";
 import ProfileAbout from "./ProfileAbout";
+import HiddenShopsSection from "./HiddenShopsSection";
 import VerifiedBadge from "./VerifiedBadge";
 import { useLanguage } from "./LanguageContext";
 import { useUserProfile } from "./AllUsersContext";
@@ -499,6 +500,9 @@ function ProfileView({
               <BlockedUserRow key={buid} uid={buid} onUnblock={onUnblock} />
             ))
           )}
+
+          {/* Punto 151, Tienda 1F-1: tiendas ocultas (solo con el interruptor encendido). */}
+          <HiddenShopsSection uid={uid} />
 
           <button style={{ ...styles.buttonGhost, marginTop: "20px" }} onClick={onOpenSaved}>
             {t("saved.openButton")}

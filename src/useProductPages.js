@@ -19,9 +19,11 @@ import { fetchProductPage } from "./productPages";
   `enabled` en false: no pide nada (interruptor apagado).
 */
 
-export function useProductPages({ shopId = null, category = null, words = null, enabled = true } = {}) {
-  // Las palabras como texto, para no empezar de cero en cada render.
+export function useProductPages({ shopId = null, category = null, words = null, hiddenShopIds = null, enabled = true } = {}) {
+  // Las palabras y las tiendas ocultas (1F-1) como texto, para no empezar
+  // de cero en cada render. Ocultar o mostrar una tienda empieza de cero.
   const wordsKey = (words || []).join(" ");
+  const hiddenKey = [...(hiddenShopIds || [])].sort().join(" ");
   const [items, setItems] = useState([]);
   const [status, setStatus] = useState(enabled ? "loading" : "end");
   const cursorRef = useRef(null);
@@ -38,6 +40,7 @@ export function useProductPages({ shopId = null, category = null, words = null, 
           shopId,
           category,
           words: wordsKey ? wordsKey.split(" ") : [],
+          hiddenShopIds: hiddenKey ? hiddenKey.split(" ") : [],
           cursor: cursorRef.current,
         });
         if (token !== tokenRef.current) return; // cambió el filtro mientras tanto
@@ -55,7 +58,7 @@ export function useProductPages({ shopId = null, category = null, words = null, 
         if (token === tokenRef.current) busyRef.current = false;
       }
     },
-    [shopId, category, wordsKey]
+    [shopId, category, wordsKey, hiddenKey]
   );
 
   useEffect(() => {

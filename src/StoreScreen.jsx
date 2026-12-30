@@ -19,6 +19,7 @@ import { ShopLogo } from "./ShopLogoPicker";
 import { formatProductPrice, isShopProduct } from "./shopProducts";
 import { useProductPages } from "./useProductPages";
 import { parseSearchQuery } from "./productPages";
+import { useHiddenShops } from "./shopSocial";
 import ProductListFooter from "./ProductListFooter";
 import ImageViewer from "./ImageViewer";
 
@@ -428,7 +429,15 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
     }, 400);
     return () => clearTimeout(timer);
   }, [search]);
-  const pages = useProductPages({ category, words: searchWords, enabled: SHOPS_ENABLED && !!currentUid });
+  // 1F-1: sin los productos de las tiendas que oculté (si la página queda
+  // corta, productPages.js pide más sola).
+  const hiddenShops = useHiddenShops(SHOPS_ENABLED ? currentUid : null);
+  const pages = useProductPages({
+    category,
+    words: searchWords,
+    hiddenShopIds: hiddenShops.ids,
+    enabled: SHOPS_ENABLED && !!currentUid && !hiddenShops.loading,
+  });
 
   // Foto de perfil del vendedor (punto 58): el producto guarda
   // sellerName/sellerIdentity como copia, pero la foto se resuelve en vivo
@@ -493,6 +502,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
         onEdit={openEdit}
         onGoToSearch={onGoToSearch}
         myShopId={SHOPS_ENABLED ? myShop?.id || null : null}
+        myShopReady={SHOPS_ENABLED && !shopLoading}
         onOpenShop={openShop}
       />
     );
@@ -548,7 +558,16 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
     );
   }
   if (SHOPS_ENABLED && subView.type === "shop") {
-    return <ShopScreen shopId={subView.shopId} onBack={backToList} onOpenProduct={openProduct} />;
+    return (
+      <ShopScreen
+        shopId={subView.shopId}
+        onBack={backToList}
+        onOpenProduct={openProduct}
+        currentUid={currentUid}
+        myShopId={myShop?.id || null}
+        myShopReady={!shopLoading}
+      />
+    );
   }
   if (subView.type === "mystore") {
     return (

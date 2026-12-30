@@ -158,29 +158,36 @@ async function fetchRawPage(db, options, pageSize) {
   const snap = await getDocsFromServer(productPageQuery(db, { ...options, pageSize }));
   const docs = snap.docs.slice(0, pageSize);
   return {
-    items: docs.map((d) => ({ id: d.id, ...d.data() })),
+    items: docs.map((d) => ({ ...d.data(), id: d.id })), // el id del documento siempre gana
     cursor: docs.length > 0 ? docs[docs.length - 1] : options.cursor || null,
     hasMore: snap.docs.length > pageSize,
   };
 }
 
 // { items: [{ id, ...datos }], cursor (el último documento revisado), hasMore }
-// options: { shopId, category, words (de parseSearchQuery), cursor, pageSize }
+// options: { shopId, category, words (de parseSearchQuery), hiddenShopIds
+// (Set o lista: tiendas que oculté, 1F-1), cursor, pageSize }
+// Con búsqueda o con tiendas ocultas, lo que no sirve se descarta aquí y,
+// si no se juntan 24, se pide la página siguiente sola (hasta
+// SEARCH_SCAN_MAX por vez; el final de la lista sigue pidiendo).
 export async function fetchProductPage(db, options = {}) {
   const pageSize = options.pageSize || PRODUCT_PAGE_SIZE;
   const words = options.words || [];
-  if (words.length === 0) return fetchRawPage(db, { ...options, words: undefined }, pageSize);
+  const hidden = new Set(options.hiddenShopIds || []);
+  const base = { shopId: options.shopId, category: options.category };
+  if (words.length === 0 && hidden.size === 0) return fetchRawPage(db, { ...base, cursor: options.cursor }, pageSize);
 
   // La más larga va a Firestore; el resto se revisa aquí.
-  const searchWord = [...words].sort((a, b) => b.length - a.length)[0];
-  const searchAny = searchVariants(searchWord);
+  const searchWord = words.length > 0 ? [...words].sort((a, b) => b.length - a.length)[0] : null;
+  const searchAny = searchWord ? searchVariants(searchWord) : null;
   const others = words.filter((w) => w !== searchWord);
+  const keep = (p) => !hidden.has(p.shopId) && productMatchesWords(p, others);
   const items = [];
   let cursor = options.cursor || null;
   let hasMore = true;
   for (let scanned = 0; scanned < SEARCH_SCAN_MAX && hasMore && items.length < pageSize; scanned += 1) {
-    const raw = await fetchRawPage(db, { shopId: options.shopId, category: options.category, searchAny, cursor }, pageSize);
-    for (const p of raw.items) if (productMatchesWords(p, others)) items.push(p);
+    const raw = await fetchRawPage(db, { ...base, searchAny, cursor }, pageSize);
+    for (const p of raw.items) if (keep(p)) items.push(p);
     cursor = raw.cursor;
     hasMore = raw.hasMore;
   }

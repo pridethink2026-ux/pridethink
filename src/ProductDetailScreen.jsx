@@ -24,6 +24,7 @@ import ImageViewer from "./ImageViewer";
 import { ShopLogo } from "./ShopLogoPicker";
 import { SHOPS_ENABLED, useShop } from "./shops";
 import { deleteShopProduct, formatProductPrice, isShopProduct } from "./shopProducts";
+import ShopReportSheet from "./ShopReportSheet";
 
 /*
   ProductDetailScreen
@@ -228,6 +229,16 @@ const styles = {
     fontWeight: 700,
     cursor: "pointer",
   },
+  reportLink: {
+    background: "none",
+    border: "none",
+    color: "var(--text-muted)",
+    fontSize: "13px",
+    fontWeight: 500,
+    cursor: "pointer",
+    padding: "6px",
+    textDecoration: "underline",
+  },
   buyBtn: {
     padding: "13px",
     borderRadius: "12px",
@@ -292,11 +303,14 @@ function BookmarkIcon({ filled }) {
 
 // Punto 151 (1B): myShopId (el id de mi tienda, o null) y onOpenShop(shopId)
 // para los productos de tienda: se ve la tienda, nunca el perfil social.
-export default function ProductDetailScreen({ productId, currentUid, myProfile, onBack, onOpenProfile, onEdit, onGoToSearch, myShopId = null, onOpenShop }) {
+// 1F-2: myShopReady (ya se sabe cuál es mi tienda) para mostrar "Reportar
+// producto" solo en productos de tiendas ajenas.
+export default function ProductDetailScreen({ productId, currentUid, myProfile, onBack, onOpenProfile, onEdit, onGoToSearch, myShopId = null, myShopReady = false, onOpenShop }) {
   const { t } = useLanguage();
   const [product, setProduct] = useState(undefined); // undefined: cargando | null: no existe
   const [giftOpen, setGiftOpen] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [reportOpen, setReportOpen] = useState(false);
   const [reactionHover, setReactionHover] = useState(false);
   const [saveHover, setSaveHover] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
@@ -590,6 +604,11 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
               <button style={styles.buyBtn} disabled title={t("store.detail.buySoon")}>
                 {t("store.detail.buyButton")} — {t("store.detail.buySoon")}
               </button>
+              {fromShop && currentUid && myShopReady && (
+                <button type="button" style={styles.reportLink} onClick={() => setReportOpen(true)}>
+                  {t("shopReport.titleProduct")}
+                </button>
+              )}
             </>
           )}
         </div>
@@ -607,6 +626,14 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
       {viewerOpen && (
         <ImageViewer images={images} startIndex={0} onClose={() => setViewerOpen(false)} />
+      )}
+
+      {reportOpen && (
+        <ShopReportSheet
+          target={{ type: "product", id: productId, shopId: product.shopId, shopName: product.shopName, productTitle: product.title }}
+          currentUid={currentUid}
+          onClose={() => setReportOpen(false)}
+        />
       )}
     </div>
   );
