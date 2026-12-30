@@ -1541,7 +1541,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
         - Todavía como antes, hasta su fase: el selector de reacciones es una fila (ahora con dibujos) y compartir es solo por chat. El Chat y la Tienda siguen con emojis, pero sin ofrecer aplausos.
         - **No poner `transform`, `overflow` ni `container-type` en `.pt-post` ni en sus cajas:** los avisos a pantalla completa (compartir, reportar, visor, reacciones) se abren adentro y quedarían recortados.
         - Revisada en una copia con los componentes reales y datos inventados (Edge, tamaños de teléfono y computadora): los 7 temas y Special Pride, español e inglés, y todas las acciones.
-    - **FASE 2 (pantalla completa): HECHA (2026-12-29), falta que Rorby la pruebe en sus teléfonos.** Sin reglas, funciones ni `vercel.json`. Nuevos: `PostFullscreen.jsx`, `backLayers.js`. Cambian: `Feed.jsx` (`PostCard`, y `PostComments` aparte), `PostVideo.jsx`, `feedVideo.js`, `LineIcon.jsx`, `Mentions.jsx` (la lista de menciones puede abrirse hacia arriba), `index.css` (`.pt-full-…`), `translations.js` (`full.…`).
+    - **FASE 2 (pantalla completa): HECHA, PROBADA y APROBADA por Rorby en iPhone y Android (2026-12-29), con el alto de las publicaciones y el cierre de los comentarios ("quedaron bien").** Sin reglas, funciones ni `vercel.json`. Nuevos: `PostFullscreen.jsx`, `backLayers.js`. Cambian: `Feed.jsx` (`PostCard`, y `PostComments` aparte), `PostVideo.jsx`, `feedVideo.js`, `LineIcon.jsx`, `Mentions.jsx` (la lista de menciones puede abrirse hacia arriba), `index.css` (`.pt-full-…`), `translations.js` (`full.…`).
         - Vale en todo lugar con publicaciones. Momentos, chat, Tienda y fotos de perfil siguen con su visor de siempre (`MomentViewer.jsx`, `ImageViewer.jsx`), sin cambios.
         - **Tocar la foto o el video** la abre desde su lugar; tocarla ahí esconde o muestra los botones. Pausar el video es ahora con el botón de tiempo de la pantalla completa, y se quitó el botón ⛶ (abría el reproductor del teléfono).
         - **Comentar** en una publicación con foto o video abre la pantalla completa con el panel, como en la vista previa. En las de solo texto, la hoja de siempre.
@@ -1552,8 +1552,8 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
         - **Teclado:** el panel se acomoda con `visualViewport`. Al cerrar, el Muro vuelve a donde estaba la publicación aunque el teclado lo haya movido.
         - **Crédito de la música:** las publicaciones NO guardan música (solo los Momentos; las reglas de `posts` no aceptan ese campo), así que no hay crédito que mostrar. En la vista previa era un ejemplo. Si algún día llevan música, va en la columna de texto de `PostFullscreen.jsx`.
         - Revisada en una copia con los componentes reales (Edge, toques simulados): los 7 temas y Special Pride, español e inglés, teléfono, acostado y computadora, "reducir movimiento", espacio de la cámara y la barra, teclado simulado y procesador 4 veces más lento.
-    - **AJUSTE: la publicación entera en la pantalla (2026-12-29, pedido de Rorby), falta que lo pruebe en sus teléfonos.** Cambia lo dicho arriba sobre el sonido, el texto y el alto. `index.css`, `Feed.jsx`, `PostVideo.jsx`, `translations.js` (`feed.more`, `feed.less`).
-        - **ALTO DE LAS PUBLICACIONES (regla vigente, pedido de Rorby 2026-12-29; reemplaza la de angostar al 87, 78 o 70 % del ancho). Falta que lo pruebe en sus teléfonos.**
+    - **AJUSTE: la publicación entera en la pantalla (2026-12-29, pedido de Rorby). PROBADO y APROBADO.** Cambia lo dicho arriba sobre el sonido, el texto y el alto. `index.css`, `Feed.jsx`, `PostVideo.jsx`, `translations.js` (`feed.more`, `feed.less`).
+        - **ALTO DE LAS PUBLICACIONES (regla vigente, pedido de Rorby 2026-12-29; reemplaza la de angostar al 87, 78 o 70 % del ancho). PROBADA y APROBADA en iPhone y Android.**
             - Toda foto o video va casi a todo el ancho. Alto máximo: 1.4 veces el ancho (5:7). Hasta ahí se ve entera (3:4, 4:5, cuadradas, horizontales).
             - Las más altas (9:16, 2:3, capturas: `isTall` en `photoRatios.js`) esconden una parte sin deformarse: como máximo el 5 % de arriba (`cropShare`) y el resto de abajo. Un 9:16 esconde 4 % arriba y 17 % abajo. Llevan una señal chica abajo a la izquierda (flecha de dos puntas, `MoreMark`).
             - En pantallas de poco alto, esas bajan hasta 3:4 (nunca menos, para no quedar más bajas que una 3:4 entera). Solo no cabe todo junto en un iPhone SE dentro de Safari con las barras a la vista, ni en computadoras de pantalla baja.
@@ -1568,7 +1568,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 ## Pendientes / ideas para seguir
 
 - **PRÓXIMA SESIÓN (anotado el 2026-12-28, en este orden):**
-    1. **Publicaciones del Muro:** probar la fase 2 en los teléfonos y seguir con las **fases 3 a 7** (ver el punto 150: diseño aprobado, decisiones y vista previa). Cada fase espera el OK de Rorby.
+    1. **Publicaciones del Muro:** fases 1 y 2 aprobadas; seguir con las **fases 3 a 7** (ver el punto 150: diseño aprobado, decisiones y vista previa). Cada fase espera el OK de Rorby.
     2. **Unicornio de Pinky con galope real en 3D** (hoy lo dibuja `PetalsLayer.jsx`). Primero una vista previa.
     3. Después, **un detalle nuevo para cada uno de los otros temas**.
 - **Color del botón "Eliminar" al deslizar un chat** (anotado el 2026-12-28, visto en el punto 146). `--danger` y `--on-danger` solo están definidas en Pinky y Classic: faltan en Violet Night, Rainbow, Ocean, Sunset, Angel y en Special Pride (`themes.js`). También las usa el texto de error al editar en el Muro (`Feed.jsx`).
