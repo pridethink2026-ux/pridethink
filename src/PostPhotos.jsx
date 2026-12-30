@@ -14,8 +14,8 @@ import { useLanguage } from "./LanguageContext";
     cropShare en photoRatios.js), y llevan una señal (MoreMark). Enteras, al
     tocarlas.
   El tamaño lo pone el CSS (.pt-post-media y .pt-post-row en index.css) a
-  partir de la proporción de cada foto: la recordada (photoRatios.js) o, la
-  primera vez, 4:5 hasta que carga.
+  partir de la proporción de cada foto: la recordada o la de su nombre
+  (photoRatios.js); si no hay ninguna (fotos viejas), 4:5 hasta que carga.
   `head` (autor y menú) va encima, en la esquina.
 */
 

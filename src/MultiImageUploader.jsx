@@ -3,6 +3,7 @@ import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
+import { sizeSuffix } from "./photoRatios";
 import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 
 /*
@@ -80,6 +81,10 @@ import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./Me
     `ref.current.addFiles(files)` (el botón único de Feed.jsx,
     MediaPickButton.jsx). Mientras sube una foto se ve igual una miniatura
     con la ruedita. La Tienda no lo usa y queda como siempre.
+  - `sizeInName` (punto 150, fase 3, default false): el nombre termina con
+    las medidas de la foto ("img_{N}_{hora}_{ancho}x{alto}.jpg"), para que
+    el Muro reserve su lugar antes de bajarla (photoRatios.js). Solo el
+    Muro.
 
   Punto 136: en Android el "+" abre primero MediaPickerMenu (Fototeca /
   Tomar foto). En iPhone y computadora, el selector directo como siempre.
@@ -100,6 +105,8 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
     withFilters = false,
     // Punto 111: ver el docstring de arriba.
     hideAddButton = false,
+    // Punto 150, fase 3: ver el docstring de arriba.
+    sizeInName = false,
   },
   forwardedRef
 ) {
@@ -210,7 +217,7 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
 
   // "Usar foto" en ImageEditor: el Blob ya viene girado, recortado,
   // reducido a maxSize y en JPEG 0.85.
-  const handleEdited = async (blob) => {
+  const handleEdited = async (blob, size) => {
     if (images.length >= maxImages) {
       nextInQueue();
       return;
@@ -220,7 +227,8 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
 
     setBusy(true);
     try {
-      const fileRef = ref(storage, `${basePath}/img_${slot}_${Date.now()}.jpg`);
+      const suffix = sizeInName ? sizeSuffix(size) : "";
+      const fileRef = ref(storage, `${basePath}/img_${slot}_${Date.now()}${suffix}.jpg`);
       await uploadBytes(fileRef, blob, IMAGE_UPLOAD_METADATA);
       const url = await getDownloadURL(fileRef);
       onChange([...images, url]);

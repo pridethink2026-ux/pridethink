@@ -51,7 +51,8 @@ import { buildLipMask, detectLips, releaseFaceLandmarker } from "./faceLandmarks
     la vista previa y en la foto final. Si cambia el recorte o el giro, se
     vuelve a buscar (la máscara vieja ya no se usa). Al cerrar el editor
     se libera el detector.
-  - `onConfirm(blob)`, `onCancel()` (obligatorias).
+  - `onConfirm(blob, { width, height })`, `onCancel()` (obligatorias). Las
+    medidas son las del resultado, ya girado.
   - `onError(code)` (obligatoria): la imagen no se pudo abrir o exportar
     ("decode" | "empty" | "nocontext" | "noblob" — los mismos códigos que
     ya usaban los uploaders para mostrar su mensaje de "no se pudo abrir").
@@ -537,7 +538,7 @@ export default function ImageEditor({
     out.canvas.toBlob(
       (blob) => {
         setBusy(false);
-        if (blob) onConfirm(blob);
+        if (blob) onConfirm(blob, { width: out.canvas.width, height: out.canvas.height });
         else onError("noblob");
       },
       "image/jpeg",

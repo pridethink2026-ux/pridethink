@@ -9,7 +9,7 @@ import {
   toggleSound,
 } from "./feedVideo";
 import { videoPlaybackUrls } from "./videoStorage";
-import { cropShare } from "./photoRatios";
+import { cropShare, isNormalRatio } from "./photoRatios";
 
 /*
   PostVideo — punto 101 (videos en el Muro).
@@ -39,9 +39,10 @@ export function formatTime(seconds) {
   return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
 }
 
-// Ancho / alto del video.
+// Ancho / alto del video (9:16 si falta o es rara).
 export function videoRatio(video) {
-  return (video.width || 720) / (video.height || 1280);
+  const ratio = video.width / video.height;
+  return isNormalRatio(ratio) ? ratio : 720 / 1280;
 }
 
 // Sonido y tiempo, dentro de la imagen (.pt-post-tag le da 44px al tacto).

@@ -1,11 +1,13 @@
 /*
   photoRatios.js (punto 150)
   --------------------------
-  Los posts no guardan las medidas de sus fotos (fase 3, pendiente), así que
-  la proporción de una foto se conoce recién al cargarla. Aquí se recuerda,
-  en este teléfono, la de las fotos que ya se vieron: la próxima vez el Muro
-  reserva el lugar exacto desde el principio y no salta.
-  Solo guarda un número por foto (con la dirección resumida, no la foto ni
+  La proporción de las fotos del Muro, para reservar su lugar exacto antes
+  de que carguen y que nada salte. Sale de dos lados:
+  - Fotos nuevas (fase 3): sus medidas van al final del nombre del archivo
+    ("img_0_{hora}_819x1024.jpg", MultiImageUploader.jsx con sizeInName).
+  - Fotos ya vistas en este teléfono: se recuerda la medida real, y esa
+    manda sobre la del nombre. Es lo único que hay para las viejas.
+  Lo recordado solo guarda un número por foto (con la dirección resumida, no la foto ni
   la dirección), de las últimas MAX_ITEMS. Se borra al cerrar sesión, junto
   con las fotos del Muro (clearWallImages en wallImages.js).
 */
@@ -50,10 +52,27 @@ function save() {
   }
 }
 
-// Ancho / alto de una foto ya vista, o null.
+// Una proporción normal (ancho / alto): ni rota ni disparatada.
+export const isNormalRatio = (ratio) => ratio >= 0.1 && ratio <= 10;
+
+// Lo que se agrega al nombre de una foto nueva, o "" si no hay medidas
+// normales.
+export function sizeSuffix(size) {
+  return size && isNormalRatio(size.width / size.height) ? `_${size.width}x${size.height}` : "";
+}
+
+// La proporción que dice el nombre del archivo, o null (fotos viejas,
+// medidas raras).
+function ratioInName(url) {
+  const match = /_(\d{1,5})x(\d{1,5})\.jpg(?:\?|$)/.exec(url);
+  const ratio = match ? match[1] / match[2] : 0;
+  return isNormalRatio(ratio) ? ratio : null;
+}
+
+// Ancho / alto de una foto, o null si todavía no se sabe.
 export function getPhotoRatio(url) {
   const ratio = load().get(hash(url));
-  return ratio > 0 ? ratio : null;
+  return ratio > 0 ? ratio : ratioInName(url);
 }
 
 export function rememberPhotoRatio(url, ratio) {

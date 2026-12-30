@@ -1284,6 +1284,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               maxImages={4}
               maxSize={1024}
               withFilters
+              sizeInName
             />
           )}
           {editError && <p style={styles.editError}>{editError}</p>}
@@ -1831,6 +1832,7 @@ export default function Feed({
                 maxImages={4}
                 maxSize={1024}
                 withFilters
+                sizeInName
                 hideAddButton
               />
               <VideoPicker ref={videoPickerRef} disabled={posting} hideAddButton />
