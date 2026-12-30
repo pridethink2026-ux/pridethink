@@ -1,6 +1,7 @@
 import React, { useMemo, useState } from "react";
 import Avatar from "./Avatar";
 import { sendChatMessage } from "./chatMessages";
+import { sendLimitMessage } from "./limits";
 import { useLanguage } from "./LanguageContext";
 import { useMyBlocks, isBlockedEitherWay } from "./Blocks";
 import { useAllUsers } from "./Mentions";
@@ -106,6 +107,15 @@ const styles = {
     color: "var(--accent)",
     flexShrink: 0,
   },
+  error: {
+    margin: "0 0 8px",
+    padding: "8px 12px",
+    borderRadius: "10px",
+    background: "var(--accent2-soft)",
+    border: "1px solid var(--accent2-soft-border)",
+    color: "var(--text)",
+    fontSize: "13px",
+  },
   empty: {
     textAlign: "center",
     color: "var(--text-muted)",
@@ -125,6 +135,7 @@ export default function SharePostModal({ post, currentUid, onClose }) {
   );
   const [search, setSearch] = useState("");
   const [sentTo, setSentTo] = useState(null);
+  const [shareError, setShareError] = useState("");
 
   const { blockedByMe, blockedMe } = useMyBlocks(currentUid);
   const visibleContacts = allUsers.filter((c) => {
@@ -143,8 +154,17 @@ export default function SharePostModal({ post, currentUid, onClose }) {
     : visibleContacts;
 
   const handleShare = async (contact) => {
-    // Mensaje y resumen del chat juntos (chatMessages.js, punto 84).
-    await sendChatMessage(currentUid, contact.uid, { type: "shared_post", sharedPostId: post.id });
+    setShareError("");
+    // Mensaje y resumen del chat juntos (chatMessages.js, punto 84). Antes
+    // un fallo no avisaba nada; ahora sí (punto 107, parte 5A) y la
+    // ventana queda abierta para intentar de nuevo.
+    try {
+      await sendChatMessage(currentUid, contact.uid, { type: "shared_post", sharedPostId: post.id });
+    } catch (err) {
+      console.error("compartir: no se pudo enviar", err.code || err.message);
+      setShareError(sendLimitMessage(t, err) || t("share.sendError"));
+      return;
+    }
     setSentTo(contact.uid);
     setTimeout(onClose, 900);
   };
@@ -168,6 +188,11 @@ export default function SharePostModal({ post, currentUid, onClose }) {
           />
         </div>
         <div style={styles.list}>
+          {shareError && (
+            <p style={styles.error} role="alert">
+              {shareError}
+            </p>
+          )}
           {contacts.length === 0 && (
             <p style={styles.empty}>
               {search ? t("chat.noSearchResults") : t("chat.noContacts")}

@@ -5,7 +5,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import {
   collection,
   doc,
-  addDoc,
   deleteDoc,
   deleteField,
   onSnapshot,
@@ -14,7 +13,16 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
+  writeBatch,
 } from "firebase/firestore";
+import {
+  SendLimitError,
+  isLikelyWaitLimit,
+  markSent,
+  prepareHourlyLimit,
+  sendLimitMessage,
+  simpleLimit,
+} from "./limits";
 import MultiImageUploader from "./MultiImageUploader";
 import VideoPicker from "./VideoPicker";
 import MediaPickButton from "./MediaPickButton";
@@ -815,6 +823,9 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
   const mention = useMentionAutocomplete(allUsers, currentUid, blockedByMe, blockedMe);
   const listRef = useRef(null);
   const sentRef = useRef(false);
+  // Punto 107, parte 5A: aviso si el comentario no se pudo enviar (por
+  // ejemplo, menos de 5 s después del anterior). Lo escrito queda.
+  const [commentError, setCommentError] = useState("");
 
   // En el panel, al mandar un comentario se baja hasta verlo.
   useEffect(() => {
@@ -828,15 +839,34 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
     if (!draft.trim()) return;
     const trimmed = draft.trim();
     const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
+    setCommentError("");
+    // Punto 107, parte 5A: el comentario va junto con su hora en
+    // limits/{uid} (5 s entre comentarios). Si falla, se avisa y el texto
+    // queda en el campo.
+    try {
+      const sendLimit = simpleLimit(currentUid, "comment");
+      const batch = writeBatch(db);
+      batch.set(doc(collection(db, "posts", post.id, "comments")), {
+        authorId: currentUid,
+        authorName: myProfile?.displayName || "Sin nombre",
+        authorIdentity: myProfile?.identity || "",
+        text: trimmed,
+        mentionedUids,
+        createdAt: serverTimestamp(),
+      });
+      batch.set(sendLimit.ref, sendLimit.data, { merge: true });
+      await batch.commit();
+      markSent("comment");
+    } catch (err) {
+      console.error("comentario: no se pudo enviar", err.code || err.message);
+      const limitErr =
+        isLikelyWaitLimit(err, "comment") && !(err instanceof SendLimitError)
+          ? new SendLimitError("comment", "wait", 5)
+          : err;
+      setCommentError(sendLimitMessage(t, limitErr) || t("feed.commentError"));
+      return;
+    }
     sentRef.current = inPanel;
-    await addDoc(collection(db, "posts", post.id, "comments"), {
-      authorId: currentUid,
-      authorName: myProfile?.displayName || "Sin nombre",
-      authorIdentity: myProfile?.identity || "",
-      text: trimmed,
-      mentionedUids,
-      createdAt: serverTimestamp(),
-    });
     playCommentSound();
     await notify(post.authorId, {
       type: "comment",
@@ -913,6 +943,11 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
           {t("feed.send")}
         </button>
       </form>
+      {commentError && (
+        <p style={inPanel ? { ...styles.composerNotice, margin: "0 12px 10px" } : styles.composerNotice} role="alert">
+          {commentError}
+        </p>
+      )}
     </>
   );
 }
@@ -1611,6 +1646,22 @@ export default function Feed({
         return;
       }
       if (!currentUid || !myProfile) return;
+      // Punto 107, parte 5A: se revisa el límite ANTES de subir el video
+      // (al crear el post se vuelve a revisar, en videoJob.js). Si no se
+      // puede, el video y el texto quedan en el editor.
+      setPosting(true);
+      try {
+        await prepareHourlyLimit(currentUid, "post");
+      } catch (err) {
+        if (err instanceof SendLimitError) {
+          setComposerNotice(sendLimitMessage(t, err));
+          return;
+        }
+        // Sin conexión u otro error al leer: sigue; videoJob.js avisa si falla.
+      } finally {
+        setPosting(false);
+      }
+      setComposerNotice("");
       postMention.closeMentions();
       publishVideo(VIDEO_DEST_FEED, {
         uid: currentUid,
@@ -1633,9 +1684,16 @@ export default function Feed({
     }
     if ((!trimmed && composerImages.length === 0) || !currentUid || !myProfile) return;
     setPosting(true);
+    setComposerNotice("");
+    let published = false;
     try {
       const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
-      await setDoc(doc(db, "posts", composerPostId), {
+      // Punto 107, parte 5A: el post va junto con limits/{uid} (30 s entre
+      // posts y 20 por hora). Si se rechaza, el texto y las fotos ya
+      // subidas quedan en el editor para reintentar.
+      const sendLimit = await prepareHourlyLimit(currentUid, "post");
+      const batch = writeBatch(db);
+      batch.set(doc(db, "posts", composerPostId), {
         authorId: currentUid,
         authorName: myProfile.displayName || "Sin nombre",
         authorIdentity: myProfile.identity || "",
@@ -1649,6 +1707,10 @@ export default function Feed({
         authorIsPrivate: myProfile.isPrivate || false,
         authorIsWallPrivate: myProfile.isWallPrivate || false,
       });
+      batch.set(sendLimit.ref, sendLimit.data, { merge: true });
+      await batch.commit();
+      markSent("post");
+      published = true;
       // Punto 116: el post ya quedó guardado: recién ahora se borran de
       // Storage las fotos quitadas con la ✕ antes de publicar. Si no se
       // publica (o falla), no se borra nada. En segundo plano.
@@ -1670,6 +1732,11 @@ export default function Feed({
       // al useState de composerPostId.
       setComposerPostId(doc(collection(db, "posts")).id);
       postMention.closeMentions();
+    } catch (err) {
+      console.error("post: no se pudo publicar", err.code || err.message);
+      // Si el post ya se guardó y falló algo después (un aviso de mención),
+      // no se dice "No se pudo publicar".
+      if (!published) setComposerNotice(sendLimitMessage(t, err) || t("feed.postError"));
     } finally {
       setPosting(false);
     }

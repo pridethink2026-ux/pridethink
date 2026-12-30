@@ -37,6 +37,7 @@ import {
   useIsTyping,
   RECENT_CHATS_PAGE,
 } from "./chatMessages";
+import { sendLimitMessage } from "./limits";
 import { useLanguage } from "./LanguageContext";
 import { getDistinctReactionEmojis, useReactionPicker, ReactionPicker } from "./Reactions";
 import { isEffectivelyOnline, formatLastSeen, usePresences, canSeeOnlineStatus } from "./presence";
@@ -3447,8 +3448,11 @@ export default function Chat({
   const otherTyping = useIsTyping(activeChatId, activeContact?.uid, typingEnabled);
 
   // Error al enviar texto o sticker (por ejemplo, un bloqueo que todavía
-  // no llegó a esta pestaña). Se borra al cambiar de conversación.
+  // no llegó a esta pestaña). Se borra al cambiar de conversación. Guarda
+  // el texto del aviso (false si no hay): el de siempre, o el del límite de
+  // envío (punto 107, parte 5A) si falló dos veces por el segundo de espera.
   const [sendError, setSendError] = useState(false);
+  const sendErrorText = (err) => sendLimitMessage(t, err) || t("chat.sendError");
 
   // Abrir una conversación desde la lista o el buscador.
   const openConversation = (user) => {
@@ -3948,7 +3952,7 @@ export default function Chat({
         id
       );
     } catch (err) {
-      alert(t("chat.audioSendError"));
+      alert(sendLimitMessage(t, err) || t("chat.audioSendError"));
     } finally {
       removeSending();
     }
@@ -4031,7 +4035,7 @@ export default function Chat({
       setPendingImage(null);
       setReplyTarget(null);
     } catch (err) {
-      alert(t("image.errorUpload"));
+      alert(sendLimitMessage(t, err) || t("image.errorUpload"));
     } finally {
       setSendingImage(false);
     }
@@ -4063,7 +4067,7 @@ export default function Chat({
       });
     } catch (err) {
       console.error("chat: no se pudo enviar el mensaje", err.code);
-      setSendError(true);
+      setSendError(sendErrorText(err));
       setText((current) => (current.trim() ? current : sentText));
       if (reply) setReplyTarget((current) => current || reply);
       return;
@@ -4117,7 +4121,7 @@ export default function Chat({
       });
     } catch (err) {
       console.error("chat: no se pudo enviar el sticker", err.code);
-      setSendError(true);
+      setSendError(sendErrorText(err));
       if (reply) setReplyTarget((current) => current || reply);
       return;
     }
@@ -4441,7 +4445,7 @@ export default function Chat({
                 )}
                 {sendError && activeWriteState === "ok" && (
                   <p style={styles.composerNote} role="alert">
-                    {t("chat.sendError")}
+                    {sendError}
                   </p>
                 )}
                 {/* Punto 115: a qué mensaje vas a responder, con ✕ para

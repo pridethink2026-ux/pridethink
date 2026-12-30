@@ -4,6 +4,7 @@ import { MAX_VIDEO_SECONDS, videoStatsText } from "./videoCompress";
 import { DEBUG } from "./debug";
 import VideoTrimmer from "./VideoTrimmer";
 import { useVideoJob, startVideoJob, retryVideoJob, clearVideoJob, VIDEO_DEST_FEED } from "./videoJob";
+import { sendLimitMessage } from "./limits";
 
 /*
   VideoPicker — punto 101 (videos en el Muro).
@@ -250,7 +251,7 @@ const VideoPicker = forwardRef(function VideoPicker(
 
       {job.status === "uploadError" && (
         <div>
-          <p style={errorStyle}>{t("video.errorUpload")}</p>
+          <p style={errorStyle}>{sendLimitMessage(t, job.sendLimit) || t("video.errorUpload")}</p>
           <div style={retryRowStyle}>
             <button type="button" className="pt-relief" style={addBtnStyle} onClick={retry}>
               ↻ {t("video.retry")}

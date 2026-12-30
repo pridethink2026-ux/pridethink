@@ -1067,6 +1067,14 @@ export const translations = {
     "store.mine.catalogSave": "Crear catálogo",
     "store.mine.catalogCancel": "Cancelar",
     "store.mine.viewingCatalogBack": "← Todos los catálogos",
+
+    // Límites de envío (limits.js, punto 107, parte 5A)
+    "limits.wait": "Vas muy rápido. Espera {seconds} segundos y vuelve a intentarlo.",
+    "limits.waitOne": "Vas muy rápido. Espera un segundo y vuelve a intentarlo.",
+    "limits.hourly": "Llegaste al máximo de {max} por hora. Podrás publicar de nuevo en {minutes} min.",
+    "feed.postError": "No se pudo publicar. Revisa tu conexión e intenta de nuevo.",
+    "feed.commentError": "No se pudo enviar el comentario. Intenta de nuevo.",
+    "share.sendError": "No se pudo enviar. Intenta de nuevo.",
   },
   en: {
     // Generic, used across more than one screen
@@ -2091,6 +2099,14 @@ export const translations = {
     "store.mine.catalogSave": "Create catalog",
     "store.mine.catalogCancel": "Cancel",
     "store.mine.viewingCatalogBack": "← All catalogs",
+
+    // Send limits (limits.js, point 107, part 5A)
+    "limits.wait": "You're going too fast. Wait {seconds} seconds and try again.",
+    "limits.waitOne": "You're going too fast. Wait a second and try again.",
+    "limits.hourly": "You've reached the limit of {max} per hour. You can post again in {minutes} min.",
+    "feed.postError": "Couldn't post. Check your connection and try again.",
+    "feed.commentError": "Couldn't send the comment. Try again.",
+    "share.sendError": "Couldn't send. Try again.",
   },
 };
 

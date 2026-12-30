@@ -4,6 +4,7 @@ import { db } from "./firebase";
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { sendChatMessage } from "./chatMessages";
 import { deleteVideoFiles, momentVideoPaths } from "./videoStorage";
+import { markSent, prepareHourlyLimit } from "./limits";
 
 /*
   moments.js
@@ -189,6 +190,9 @@ export async function publishMoment(uid, blob, myIndex, caption = "", music = nu
   const now = Date.now();
   const active = getActiveEntries(myIndex, now);
   if (active.length >= MAX_ACTIVE_MOMENTS) throw new MomentLimitError();
+  // Punto 107, parte 5A: 30 s entre momentos y 20 por hora. Se revisa
+  // ANTES de subir la foto (lanza SendLimitError) y va en el mismo batch.
+  const sendLimit = await prepareHourlyLimit(uid, "moment");
 
   const momentRef = doc(collection(db, "moments"));
   const storagePath = `momentImages/${uid}/${momentRef.id}.jpg`;
@@ -221,7 +225,9 @@ export async function publishMoment(uid, blob, myIndex, caption = "", music = nu
       times,
       expireAt: Timestamp.fromMillis(expireAt),
     });
+    batch.set(sendLimit.ref, sendLimit.data, { merge: true });
     await withTimeout(batch.commit(), STEP_TIMEOUT_MS, "save");
+    markSent("moment");
   } catch (err) {
     // La foto ya subió pero el momento no se creó: se borra para no dejar
     // un archivo suelto (si esto también falla, la regla de ciclo de vida
@@ -261,6 +267,9 @@ export async function createVideoMoment(uid, momentId, caption, texts, res, path
   const now = Date.now();
   const active = getActiveEntries(indexSnap.exists() ? indexSnap.data() : null, now);
   if (active.length >= MAX_ACTIVE_MOMENTS) throw new MomentLimitError();
+  // Punto 107, parte 5A: MomentsStrip.jsx ya lo revisó antes de preparar
+  // el video; aquí se revisa otra vez y va en el mismo batch.
+  const sendLimit = await prepareHourlyLimit(uid, "moment");
   const expireAt = now + MOMENT_TTL_MS;
   const entries = [...active, { id: momentId, createdAt: now, expireAt }];
   const times = {};
@@ -302,7 +311,9 @@ export async function createVideoMoment(uid, momentId, caption, texts, res, path
     times,
     expireAt: Timestamp.fromMillis(expireAt),
   });
+  batch.set(sendLimit.ref, sendLimit.data, { merge: true });
   await batch.commit();
+  markSent("moment");
 }
 
 // Responde un momento ajeno por chat (commit 7): mensaje tipo

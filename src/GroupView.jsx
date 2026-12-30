@@ -5,7 +5,6 @@ import { onAuthStateChanged } from "firebase/auth";
 import {
   collection,
   doc,
-  addDoc,
   deleteDoc,
   setDoc,
   getDocs,
@@ -22,6 +21,7 @@ import { notify, extractHashtags } from "./utils";
 import { useLanguage } from "./LanguageContext";
 import { useAllUsers, useMentionAutocomplete, MentionSuggestions, extractMentionedUids } from "./Mentions";
 import { useMyBlocks } from "./Blocks";
+import { markSent, prepareHourlyLimit, sendLimitMessage } from "./limits";
 
 /*
   GroupView
@@ -183,6 +183,15 @@ const styles = {
     cursor: "pointer",
     float: "right",
   },
+  postError: {
+    margin: "10px 0 0",
+    padding: "8px 12px",
+    borderRadius: "10px",
+    background: "var(--accent2-soft)",
+    border: "1px solid var(--accent2-soft-border)",
+    color: "var(--text)",
+    fontSize: "13px",
+  },
   joinNotice: {
     textAlign: "center",
     color: "var(--text-muted)",
@@ -213,6 +222,7 @@ export default function GroupView({ groupId, onBack, onOpenProfile }) {
   const [postsLoading, setPostsLoading] = useState(true);
   const [text, setText] = useState("");
   const [posting, setPosting] = useState(false);
+  const [postError, setPostError] = useState("");
   const allUsers = useAllUsers();
   const { blockedByMe, blockedMe } = useMyBlocks(currentUid);
   const mention = useMentionAutocomplete(allUsers, currentUid, blockedByMe, blockedMe);
@@ -293,10 +303,18 @@ export default function GroupView({ groupId, onBack, onOpenProfile }) {
     e.preventDefault();
     if (!text.trim() || !currentUid || !myProfile || !isMember) return;
     setPosting(true);
+    setPostError("");
+    let published = false;
     try {
       const trimmed = text.trim();
       const mentionedUids = extractMentionedUids(trimmed, allUsers, currentUid);
-      const postRef = await addDoc(collection(db, "posts"), {
+      // Punto 107, parte 5A: el post va junto con limits/{uid} (30 s entre
+      // posts y 20 por hora, contando también los del Muro). Si no se
+      // puede, el texto queda escrito.
+      const sendLimit = await prepareHourlyLimit(currentUid, "post");
+      const batch = writeBatch(db);
+      const postRef = doc(collection(db, "posts"));
+      batch.set(postRef, {
         authorId: currentUid,
         authorName: myProfile.displayName || "Sin nombre",
         authorIdentity: myProfile.identity || "",
@@ -319,6 +337,10 @@ export default function GroupView({ groupId, onBack, onOpenProfile }) {
         authorIsPrivate: false,
         authorIsWallPrivate: false,
       });
+      batch.set(sendLimit.ref, sendLimit.data, { merge: true });
+      await batch.commit();
+      markSent("post");
+      published = true;
       await Promise.all(
         mentionedUids.map((uid) =>
           notify(uid, {
@@ -332,6 +354,9 @@ export default function GroupView({ groupId, onBack, onOpenProfile }) {
       );
       setText("");
       mention.closeMentions();
+    } catch (err) {
+      console.error("grupo: no se pudo publicar", err.code || err.message);
+      if (!published) setPostError(sendLimitMessage(t, err) || t("feed.postError"));
     } finally {
       setPosting(false);
     }
@@ -436,6 +461,11 @@ export default function GroupView({ groupId, onBack, onOpenProfile }) {
                 />
               )}
             </div>
+            {postError && (
+              <p style={styles.postError} role="alert">
+                {postError}
+              </p>
+            )}
             <button type="submit" className="pt-relief" style={styles.postBtn} disabled={posting}>
               {posting ? t("feed.posting") : t("feed.postButton")}
             </button>

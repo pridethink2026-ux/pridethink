@@ -21,6 +21,7 @@ import { deleteChatImages } from "./chatImages";
 import { useAllUsersContext } from "./AllUsersContext";
 import { useMyBlocks, isBlockedEitherWay } from "./Blocks";
 import { useMyFollows } from "./FollowsContext";
+import { SendLimitError, isLikelyWaitLimit, markSent, simpleLimit } from "./limits";
 
 /*
   chatMessages.js
@@ -75,21 +76,45 @@ export async function sendChatMessage(myUid, otherUid, message, messageId) {
   const type = message.type || "text";
   const hasText = type === "text" || type === "moment_reply";
 
-  const batch = writeBatch(db);
-  batch.set(messageRef, { ...message, senderId: myUid, createdAt: serverTimestamp() });
-  batch.set(
-    doc(db, "chats", chatId),
-    {
-      participants: [myUid, otherUid],
-      lastMessageAt: serverTimestamp(),
-      lastSenderId: myUid,
-      lastType: type,
-      lastText: hasText ? (message.text || "").slice(0, LAST_TEXT_MAX) : "",
-      writers: { [myUid]: true },
-    },
-    { merge: true }
-  );
-  await batch.commit();
+  // Punto 107, parte 5A: con la hora del mensaje en limits/{uid} (1 s
+  // entre mensajes, firestore.rules). Un batch se arma de nuevo en cada
+  // intento (no se puede enviar dos veces el mismo).
+  const commit = () => {
+    const batch = writeBatch(db);
+    batch.set(messageRef, { ...message, senderId: myUid, createdAt: serverTimestamp() });
+    batch.set(
+      doc(db, "chats", chatId),
+      {
+        participants: [myUid, otherUid],
+        lastMessageAt: serverTimestamp(),
+        lastSenderId: myUid,
+        lastType: type,
+        lastText: hasText ? (message.text || "").slice(0, LAST_TEXT_MAX) : "",
+        writers: { [myUid]: true },
+      },
+      { merge: true }
+    );
+    const sendLimit = simpleLimit(myUid, "message", { check: false });
+    batch.set(sendLimit.ref, sendLimit.data, { merge: true });
+    return batch.commit();
+  };
+
+  try {
+    await commit();
+  } catch (err) {
+    // Rechazado por el segundo de espera: se reintenta solo una vez, 1 s
+    // después, sin avisar. Si vuelve a fallar por lo mismo, se avisa
+    // (SendLimitError, el texto sale de sendLimitMessage en limits.js).
+    if (!isLikelyWaitLimit(err, "message")) throw err;
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    try {
+      await commit();
+    } catch (err2) {
+      if (isLikelyWaitLimit(err2, "message")) throw new SendLimitError("message", "wait", 1);
+      throw err2;
+    }
+  }
+  markSent("message");
   return messageRef.id;
 }
 

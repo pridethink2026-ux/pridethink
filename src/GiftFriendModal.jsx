@@ -3,6 +3,7 @@ import { db } from "./firebase";
 import { addDoc, collection, doc, increment, serverTimestamp, updateDoc } from "firebase/firestore";
 import Avatar from "./Avatar";
 import { sendChatMessage } from "./chatMessages";
+import { sendLimitMessage } from "./limits";
 import { useLanguage } from "./LanguageContext";
 import { useMyBlocks, isBlockedEitherWay } from "./Blocks";
 import { useAllUsers } from "./Mentions";
@@ -138,6 +139,15 @@ const styles = {
     color: "var(--accent)",
     flexShrink: 0,
   },
+  error: {
+    margin: "0 0 8px",
+    padding: "8px 12px",
+    borderRadius: "10px",
+    background: "var(--accent2-soft)",
+    border: "1px solid var(--accent2-soft-border)",
+    color: "var(--text)",
+    fontSize: "13px",
+  },
   empty: {
     textAlign: "center",
     color: "var(--text-muted)",
@@ -168,6 +178,9 @@ export default function GiftFriendModal({ product, currentUid, myProfile, onClos
   const [search, setSearch] = useState("");
   const [message, setMessage] = useState("");
   const [sentTo, setSentTo] = useState(null);
+  // Punto 107, parte 5A: aviso si el regalo no se pudo enviar (por
+  // ejemplo, el límite de envío del chat). El mensaje escrito queda.
+  const [giftError, setGiftError] = useState("");
 
   const { blockedByMe, blockedMe } = useMyBlocks(currentUid);
   // Contactos para regalar = follow MUTUO (yo sigo a esa persona Y esa
@@ -192,6 +205,7 @@ export default function GiftFriendModal({ product, currentUid, myProfile, onClos
     : visibleContacts;
 
   const handleGift = async (contact) => {
+    setGiftError("");
     const trimmedMessage = message.trim();
     const giftRef = await addDoc(collection(db, "giftShares"), {
       productId: product.id,
@@ -206,14 +220,20 @@ export default function GiftFriendModal({ product, currentUid, myProfile, onClos
       createdAt: serverTimestamp(),
     });
     // Mensaje y resumen del chat juntos (chatMessages.js, punto 84).
-    await sendChatMessage(currentUid, contact.uid, {
-      type: "gift",
-      giftId: giftRef.id,
-      productId: product.id,
-      productTitle: product.title,
-      productPrice: product.price,
-      message: trimmedMessage,
-    });
+    try {
+      await sendChatMessage(currentUid, contact.uid, {
+        type: "gift",
+        giftId: giftRef.id,
+        productId: product.id,
+        productTitle: product.title,
+        productPrice: product.price,
+        message: trimmedMessage,
+      });
+    } catch (err) {
+      console.error("regalo: no se pudo enviar", err.code || err.message);
+      setGiftError(sendLimitMessage(t, err) || t("share.sendError"));
+      return;
+    }
     await updateDoc(doc(db, "products", product.id), { giftCount: increment(1) });
     setSentTo(contact.uid);
     setTimeout(onClose, 900);
@@ -252,6 +272,11 @@ export default function GiftFriendModal({ product, currentUid, myProfile, onClos
           />
         </div>
         <div style={styles.list}>
+          {giftError && (
+            <p style={styles.error} role="alert">
+              {giftError}
+            </p>
+          )}
           {contacts.length === 0 && (
             <div style={styles.empty}>
               <p style={{ margin: 0 }}>

@@ -5,6 +5,7 @@ import { DEBUG } from "./debug";
 import { videoErrorText } from "./VideoPicker";
 import { useVideoJob, clearVideoJob, retryVideoJob, VIDEO_DEST_MOMENT } from "./videoJob";
 import { MAX_ACTIVE_MOMENTS } from "./moments";
+import { sendLimitMessage } from "./limits";
 
 /*
   MomentVideoStatus — punto 102, parte 4.
@@ -155,7 +156,9 @@ export default function MomentVideoStatus() {
     return (
       <div style={styles.box}>
         <p style={styles.error}>
-          {limit ? t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS }) : t("moments.videoErrorUpload")}
+          {limit
+            ? t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS })
+            : sendLimitMessage(t, job.sendLimit) || t("moments.videoErrorUpload")}
         </p>
         <div style={styles.actions}>
           {!limit && (

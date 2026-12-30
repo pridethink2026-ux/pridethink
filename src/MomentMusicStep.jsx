@@ -82,6 +82,7 @@ const styles = {
   row: { display: "flex", flexWrap: "wrap", gap: "8px", justifyContent: "center", alignItems: "center" },
   heading: { margin: 0, color: "#fff", fontFamily: "var(--font-display)", fontSize: "17px", fontWeight: 700, textAlign: "center" },
   hint: { margin: 0, color: "rgba(255,255,255,0.7)", fontFamily: "var(--font-body)", fontSize: "12px", textAlign: "center" },
+  sendLimitNotice: { margin: 0, color: "#fff", fontFamily: "var(--font-body)", fontSize: "13px", fontWeight: 600, textAlign: "center" },
   notice: {
     margin: 0,
     padding: "8px 12px",
@@ -234,6 +235,9 @@ export default function MomentMusicStep({
   onPublish,
   onCancel,
   video = null,
+  // Punto 107, parte 5A (opcional): aviso del límite de envío, encima de
+  // los botones; la foto y la canción elegida siguen aquí.
+  notice = null,
 }) {
   const { t, language } = useLanguage();
   const viewport = useViewport();
@@ -674,6 +678,11 @@ export default function MomentMusicStep({
               <span>{t("momentMusic.rightsConfirm")}</span>
             </label>
           </>
+        )}
+        {notice && (
+          <p style={styles.sendLimitNotice} role="alert">
+            {notice}
+          </p>
         )}
         <div style={styles.row}>
           <button

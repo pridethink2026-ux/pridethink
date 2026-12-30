@@ -19,6 +19,7 @@ import { MAX_ACTIVE_MOMENTS, MomentLimitError, MomentTimeoutError, publishMoment
 import { maxStartSec, preloadMusicChunks, preloadMusicLibrary } from "./musicLibrary";
 import { unlockMomentMusic } from "./useMomentMusic";
 import { MAX_MOMENT_VIDEO_SECONDS } from "./videoCompress";
+import { SendLimitError, prepareHourlyLimit, sendLimitMessage } from "./limits";
 import { useVideoJob, startVideoJob, clearVideoJob, publishVideoWhenReady, VIDEO_DEST_MOMENT } from "./videoJob";
 
 const loadMusicStep = () => import(/* webpackChunkName: "moment-music" */ "./MomentMusicStep");
@@ -271,7 +272,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   const fileInputRef = useRef(null);
   const [editingFile, setEditingFile] = useState(null);
   const [textBlob, setTextBlob] = useState(null); // foto ya recortada, esperando el paso de texto
-  const [musicStep, setMusicStep] = useState(null); // { blob, caption, initialMusic }: esperando el paso de música
+  const [musicStep, setMusicStep] = useState(null); // { blob, caption, initialMusic, notice? }: esperando el paso de música
   // "Usar esta canción" (tarjeta de música del visor): { track, startSec }
   // que el paso de música trae ya elegida, con foto o con video (punto 144).
   const [songToUse, setSongToUse] = useState(null);
@@ -410,10 +411,30 @@ export default function MomentsStrip({ currentUid, myProfile }) {
     startAdd({ track, startSec: Math.min(Math.max(0, startSec), maxStartSec(track)) });
   };
 
-  const handleFile = (e) => {
+  // Punto 107, parte 5A: antes de editar una foto o recortar un video se
+  // revisa el límite de envío (30 s entre momentos y 20 por hora), para no
+  // hacer todo el trabajo y que después no se pueda publicar. Devuelve
+  // true si se puede seguir; si no, deja el aviso. Si no se pudo leer el
+  // límite (sin conexión), se sigue: al publicar se revisa otra vez.
+  const sendLimitAllows = async () => {
+    try {
+      await prepareHourlyLimit(currentUid, "moment");
+      return true;
+    } catch (err) {
+      if (!(err instanceof SendLimitError)) return true;
+      setMessage({ text: sendLimitMessage(t, err), isError: true });
+      return false;
+    }
+  };
+
+  const handleFile = async (e) => {
     const file = e.target.files && e.target.files[0];
     e.target.value = "";
     if (!file) return;
+    if (!(await sendLimitAllows())) {
+      setSongToUse(null);
+      return;
+    }
     if (file.type.startsWith("video/")) {
       // Punto 102: un video a la vez (elegir otro cancelaría el anterior).
       if (videoBusy) {
@@ -451,9 +472,24 @@ export default function MomentsStrip({ currentUid, myProfile }) {
   };
 
   const handlePublish = async (music) => {
-    const { blob, caption } = musicStep;
-    setMusicStep(null);
+    const step = musicStep;
+    const { blob, caption } = step;
+    // Punto 107, parte 5A: si se llegó al límite de envío, el paso de
+    // música queda abierto con el aviso (no se pierden la foto, el texto
+    // ni la canción elegida) y se puede volver a tocar "Publicar".
     setPublishing(true);
+    try {
+      await prepareHourlyLimit(currentUid, "moment");
+    } catch (err) {
+      if (err instanceof SendLimitError) {
+        setMusicStep({ ...step, notice: sendLimitMessage(t, err) });
+        setPublishing(false);
+        return;
+      }
+      // Sin conexión u otro error al leer el límite: sigue y publishMoment
+      // lo vuelve a intentar (y avisa si falla).
+    }
+    setMusicStep(null);
     try {
       await publishMoment(currentUid, blob, myIndex, caption, music);
       setMessage({
@@ -461,6 +497,12 @@ export default function MomentsStrip({ currentUid, myProfile }) {
         isError: !!myProfile?.isPrivate,
       });
     } catch (err) {
+      if (err instanceof SendLimitError) {
+        // Casi nunca llega aquí (se revisó arriba): se vuelve a abrir el
+        // paso de música con la misma foto y el mismo texto.
+        setMusicStep({ ...step, notice: sendLimitMessage(t, err) });
+        return;
+      }
       let text;
       if (err instanceof MomentLimitError) {
         text = t("moments.limitReached", { max: MAX_ACTIVE_MOMENTS });
@@ -698,6 +740,7 @@ export default function MomentsStrip({ currentUid, myProfile }) {
             blob={musicStep.blob}
             initialMusic={musicStep.initialMusic}
             publishing={publishing}
+            notice={musicStep.notice || null}
             onPublish={handlePublish}
             onCancel={() => setMusicStep(null)}
           />

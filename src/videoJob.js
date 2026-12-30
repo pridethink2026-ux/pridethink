@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
-import { doc, serverTimestamp, setDoc } from "firebase/firestore";
+import { doc, serverTimestamp, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
+import { SendLimitError, markSent, prepareHourlyLimit } from "./limits";
 import { notify } from "./utils";
 import { compressVideo, removeAudio } from "./videoCompress";
 // Subir y borrar los archivos del video: SIEMPRE por videoStorage.js (ahí
@@ -57,8 +58,9 @@ import { createVideoMoment, MomentLimitError } from "./moments";
   - { status: "error", code, duration, max, canRetry } falló la compresión
     (en "tooLong": duration = segundos del tramo pedido, max = el máximo)
   - { status: "uploading", result, progress }    subiendo y publicando
-  - { status: "uploadError", result, reason }    falló la subida o el documento
-    (reason: un motivo conocido, por ejemplo "limit" en Momentos, o null)
+  - { status: "uploadError", result, reason, sendLimit }    falló la subida o el documento
+    (reason: un motivo conocido, por ejemplo "limit" en Momentos, o null;
+    sendLimit: el SendLimitError si fue por el límite de envío, o null)
 
   PUBLICAR SOLO (punto 102): startVideoJob(dest, file, options,
   { publishWhenReady: payload }) publica apenas termina la compresión, sin
@@ -98,9 +100,13 @@ const PUBLISHERS = {
     paths: (payload) => videoPaths(payload.uid, payload.postId),
     create: async (payload, res, paths) => {
       const { uid, postId, fields } = payload;
+      // Punto 107, parte 5A: junto con limits/{uid} (30 s y 20 por hora).
+      // Feed.jsx ya lo revisó antes de subir; aquí se revisa otra vez.
+      const sendLimit = await prepareHourlyLimit(uid, "post");
+      const batch = writeBatch(db);
       // El post nace en "pending" y SIN links: los escribe la Cloud
       // Function al aprobarlo (ver el comentario de arriba).
-      await setDoc(doc(db, "posts", postId), {
+      batch.set(doc(db, "posts", postId), {
         authorId: uid,
         authorName: fields.authorName,
         authorIdentity: fields.authorIdentity,
@@ -122,6 +128,9 @@ const PUBLISHERS = {
           size: res.blob.size,
         },
       });
+      batch.set(sendLimit.ref, sendLimit.data, { merge: true });
+      await batch.commit();
+      markSent("post");
     },
     afterCreate: async (payload) => {
       const { uid, postId, fields, notifyFrom } = payload;
@@ -371,7 +380,11 @@ function createJob(dest) {
       // eslint-disable-next-line no-console
       console.warn(`publishVideo (${dest}):`, err);
       const reason = (publisher.errorReason && publisher.errorReason(err)) || null;
-      setState({ status: "uploadError", result: res, reason });
+      // Punto 107, parte 5A: si fue por el límite de envío, el error queda
+      // para el aviso (sendLimitMessage). "Reintentar" vuelve a publicar el
+      // mismo video ya preparado, sin comprimirlo otra vez.
+      const sendLimit = err instanceof SendLimitError ? err : null;
+      setState({ status: "uploadError", result: res, reason, sendLimit });
       syncWakeLock();
     }
   };
