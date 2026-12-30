@@ -1078,14 +1078,14 @@ export const translations = {
 
     // Tienda: crear la tienda (punto 151, parte 1A)
     "store.shop.cardEmptyTitle": "Crea tu tienda",
-    "store.shop.cardEmptyText": "Vendes con un nombre de tienda. Nadie verá tu nombre, tu identidad, tu foto ni tu perfil.",
+    "store.shop.cardEmptyText": "Tu tienda se muestra con su propio nombre, no con tu perfil. Pridethink sabe quién es el dueño, por seguridad.",
     "store.shop.cardOwnerHint": "Así te ven los compradores. Tu perfil no aparece.",
     "store.shop.createButton": "Crear mi tienda",
     "store.shop.editButton": "Editar tienda",
     "store.shop.back": "← Volver",
     "store.shop.titleNew": "Crear tienda",
     "store.shop.titleEdit": "Tu tienda",
-    "store.shop.privacyNote": "Tu tienda no muestra tu nombre, tu identidad, tu foto ni tu perfil. Toda venta se paga dentro de Pridethink.",
+    "store.shop.privacyNote": "Tu tienda se muestra con su propio nombre, no con tu perfil. Pridethink sabe quién es el dueño, por seguridad. Toda venta se paga dentro de Pridethink.",
     "store.shop.nameLabel": "Nombre de la tienda",
     "store.shop.namePlaceholder": "Por ejemplo: Luna Artesanal",
     "store.shop.nameHint": "Entre 3 y 40 caracteres. Si no quieres que sepan que es tuya, no uses tu nombre real.",
@@ -2145,14 +2145,14 @@ export const translations = {
 
     // Store: create your shop (point 151, part 1A)
     "store.shop.cardEmptyTitle": "Create your shop",
-    "store.shop.cardEmptyText": "You sell under a shop name. No one will see your name, identity, photo or profile.",
+    "store.shop.cardEmptyText": "Your shop is shown with its own name, not with your profile. Pridethink knows who the owner is, for safety.",
     "store.shop.cardOwnerHint": "This is how buyers see you. Your profile doesn't appear.",
     "store.shop.createButton": "Create my shop",
     "store.shop.editButton": "Edit shop",
     "store.shop.back": "← Back",
     "store.shop.titleNew": "Create shop",
     "store.shop.titleEdit": "Your shop",
-    "store.shop.privacyNote": "Your shop doesn't show your name, identity, photo or profile. Every sale is paid inside Pridethink.",
+    "store.shop.privacyNote": "Your shop is shown with its own name, not with your profile. Pridethink knows who the owner is, for safety. Every sale is paid inside Pridethink.",
     "store.shop.nameLabel": "Shop name",
     "store.shop.namePlaceholder": "For example: Luna Handmade",
     "store.shop.nameHint": "3 to 40 characters. If you don't want people to know it's yours, don't use your real name.",

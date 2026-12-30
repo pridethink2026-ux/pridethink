@@ -32,6 +32,16 @@ import { findContactInfo } from "./shopContact";
   (shopContact.js); el filtro del servidor va en su fase.
 */
 
+// INTERRUPTOR de la parte 1A (decisión de Ernesto, 2026-12-30): APAGADO
+// para todos hasta que esté la 1B, porque los productos todavía muestran
+// el nombre de la persona. Apagado, no se ve la tarjeta "Crea tu tienda"
+// ni se lee nada de las colecciones de tiendas. Para probarlo en tu
+// computadora, arrancar la app con la variable REACT_APP_SHOPS_1A=1
+// (PowerShell: $env:REACT_APP_SHOPS_1A="1"; npm start). Vercel no la
+// tiene, así que la app publicada sigue igual. Al terminar la 1B se
+// cambia esta línea a `true` (o se quita el interruptor).
+export const SHOPS_ENABLED = process.env.REACT_APP_SHOPS_1A === "1";
+
 export const SHOP_NAME_MIN = 3;
 export const SHOP_NAME_MAX = 40;
 export const SHOP_DESCRIPTION_MAX = 500;

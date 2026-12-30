@@ -14,6 +14,7 @@
     "start": "react-scripts start",
     "build": "react-scripts build && node scripts/stamp-sw.js",
     "test": "react-scripts test",
+    "test:rules": "node scripts/test-rules.js",
     "eject": "react-scripts eject",
     "deploy:rules": "firebase deploy --only firestore:rules",
     "deploy:storage-rules": "firebase deploy --only storage",
@@ -39,6 +40,7 @@
     ]
   },
   "devDependencies": {
+    "@firebase/rules-unit-testing": "^5.0.2",
     "@testing-library/dom": "^10.4.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",

@@ -17,6 +17,7 @@ import { getProductImages, notifyFollowersOfNewProduct } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import { ShopLogo } from "./ShopLogoPicker";
+import { SHOPS_ENABLED } from "./shops";
 
 /*
   MyStoreScreen
@@ -413,7 +414,7 @@ export default function MyStoreScreen({
           <span />
         </div>
 
-        {!shopLoading && (
+        {SHOPS_ENABLED && !shopLoading && (
           <div style={styles.shopCard}>
             {shop ? (
               <>

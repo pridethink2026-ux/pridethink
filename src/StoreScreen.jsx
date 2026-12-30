@@ -12,7 +12,7 @@ import ProductDetailScreen from "./ProductDetailScreen";
 import CreateProductScreen from "./CreateProductScreen";
 import MyStoreScreen from "./MyStoreScreen";
 import ShopSetupScreen from "./ShopSetupScreen";
-import { useMyShop } from "./shops";
+import { SHOPS_ENABLED, useMyShop } from "./shops";
 import ImageViewer from "./ImageViewer";
 
 /*
@@ -357,7 +357,8 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   const [category, setCategory] = useState(null);
   const [subView, setSubView] = useState({ type: "list" });
   // Punto 151 (1A): tu tienda (nombre de tienda, sin datos personales).
-  const { loading: shopLoading, shop: myShop } = useMyShop(currentUid);
+  // Con el interruptor apagado no se lee nada (SHOPS_ENABLED, shops.js).
+  const { loading: shopLoading, shop: myShop } = useMyShop(SHOPS_ENABLED ? currentUid : null);
   // Visor de imagen completa (punto 60), disparado al tocar la foto de
   // cualquier tarjeta de la grilla — null cuando está cerrado.
   const [viewer, setViewer] = useState(null); // { images, startIndex } | null
@@ -451,7 +452,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
       />
     );
   }
-  if (subView.type === "shopSetup") {
+  if (SHOPS_ENABLED && subView.type === "shopSetup") {
     return <ShopSetupScreen currentUid={currentUid} shop={myShop} onBack={openMyStore} />;
   }
   if (subView.type === "mystore") {
