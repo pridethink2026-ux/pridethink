@@ -264,14 +264,40 @@ service firebase.storage {
     // dueño, que se busca en Firestore (shopOwners/{shopId}, privado) con
     // firestore.get(). Solo "logo-{hora}.jpg" (ShopLogoPicker.jsx), JPEG y
     // menos de 1 MB (el editor lo deja en 512 px). Nunca se reescribe un
-    // archivo: cada logo nuevo tiene su nombre y el anterior se borra.
+    // archivo: cada logo nuevo tiene su nombre y el anterior se borra
+    // (1B/1C: "resource == null", el emulador dejaba reescribir con create).
     match /shopLogos/{shopId}/{fileName} {
       allow read: if request.auth != null;
 
       allow create: if request.auth != null
+        && resource == null
         && fileName.matches('logo-[0-9]+[.]jpg')
         && request.resource.contentType == 'image/jpeg'
         && request.resource.size < 1024 * 1024
+        && firestore.get(/databases/(default)/documents/shopOwners/$(shopId)).data.ownerUid == request.auth.uid;
+
+      allow delete: if request.auth != null
+        && firestore.get(/databases/(default)/documents/shopOwners/$(shopId)).data.ownerUid == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // shopImages/{shopId}/{productId}/{fileName} — fotos de un producto
+    // de tienda (punto 151, 1C)
+    // ------------------------------------------------------------------
+    // Como shopLogos: la ruta lleva el id de la TIENDA y del producto,
+    // nunca el uid. Escribir y borrar: solo el dueño de la tienda
+    // (shopOwners/{shopId}). Nombre aleatorio de 20 letras y números
+    // (MultiImageUploader.jsx con randomNames), JPEG vuelto a dibujar por
+    // el editor (sin EXIF ni ubicación) y menos de 3 MB. Nunca se
+    // reescribe un archivo.
+    match /shopImages/{shopId}/{productId}/{fileName} {
+      allow read: if request.auth != null;
+
+      allow create: if request.auth != null
+        && resource == null
+        && fileName.matches('[A-Za-z0-9]{20}[.]jpg')
+        && request.resource.contentType == 'image/jpeg'
+        && request.resource.size < 3 * 1024 * 1024
         && firestore.get(/databases/(default)/documents/shopOwners/$(shopId)).data.ownerUid == request.auth.uid;
 
       allow delete: if request.auth != null

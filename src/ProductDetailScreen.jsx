@@ -21,6 +21,9 @@ import { playReactionSound } from "./sound";
 import { notify } from "./utils";
 import GiftFriendModal from "./GiftFriendModal";
 import ImageViewer from "./ImageViewer";
+import { ShopLogo } from "./ShopLogoPicker";
+import { useShop } from "./shops";
+import { deleteShopProduct, formatProductPrice, isShopProduct } from "./shopProducts";
 
 /*
   ProductDetailScreen
@@ -287,7 +290,9 @@ function BookmarkIcon({ filled }) {
   );
 }
 
-export default function ProductDetailScreen({ productId, currentUid, myProfile, onBack, onOpenProfile, onEdit, onGoToSearch }) {
+// Punto 151 (1B): myShopId (el id de mi tienda, o null) y onOpenShop(shopId)
+// para los productos de tienda: se ve la tienda, nunca el perfil social.
+export default function ProductDetailScreen({ productId, currentUid, myProfile, onBack, onOpenProfile, onEdit, onGoToSearch, myShopId = null, onOpenShop }) {
   const { t } = useLanguage();
   const [product, setProduct] = useState(undefined); // undefined: cargando | null: no existe
   const [giftOpen, setGiftOpen] = useState(false);
@@ -326,9 +331,15 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
     return unsub;
   }, [productId]);
 
+  // Punto 151 (1B): la tienda del producto, en vivo (nombre y logo al día).
+  const fromShop = isShopProduct(product);
+  const liveShop = useShop(fromShop ? product.shopId : null);
+
   useEffect(() => {
     if (!product || viewCounted.current) return;
     viewCounted.current = true;
+    // Los de tienda no cuentan vistas (decisión de Ernesto, 1D).
+    if (isShopProduct(product)) return;
     updateDoc(doc(db, "products", productId), { viewCount: increment(1) }).catch(() => {});
   }, [product, productId]);
 
@@ -368,14 +379,16 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
     );
   }
 
-  const isMine = currentUid && product.sellerId === currentUid;
+  const isMine = fromShop ? !!myShopId && product.shopId === myShopId : currentUid && product.sellerId === currentUid;
+  const shopName = (liveShop && liveShop.name) || product.shopName;
   const images = getProductImages(product);
   const myReaction = (product.reactions || {})[currentUid] || null;
   const reactionSummary = getReactionSummary(product.reactions);
 
   const handleDelete = async () => {
     if (!window.confirm(t("store.detail.deleteConfirm"))) return;
-    await deleteDoc(doc(db, "products", productId));
+    if (fromShop) await deleteShopProduct(product);
+    else await deleteDoc(doc(db, "products", productId));
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(productId));
     onBack();
@@ -444,7 +457,12 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
         )}
 
         <h1 style={styles.title}>{product.title}</h1>
-        <p style={styles.price}>${product.price}</p>
+        <p style={styles.price}>{formatProductPrice(product)}</p>
+        {fromShop && (
+          <p style={styles.sellerLink}>
+            {product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.shippingAtCheckout")}
+          </p>
+        )}
 
         <div style={styles.badgeRow}>
           <span style={styles.badge}>
@@ -464,6 +482,23 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {product.description && <p style={styles.description}>{product.description}</p>}
 
+        {fromShop ? (
+          <div
+            style={styles.sellerCard}
+            role="button"
+            tabIndex={0}
+            onClick={() => onOpenShop && onOpenShop(product.shopId)}
+            onKeyDown={(e) => {
+              if ((e.key === "Enter" || e.key === " ") && onOpenShop) onOpenShop(product.shopId);
+            }}
+          >
+            <ShopLogo shop={liveShop || { name: shopName }} size={44} />
+            <div>
+              <p style={styles.sellerName}>{shopName}</p>
+              <p style={styles.sellerLink}>{t("store.detail.viewShop")}</p>
+            </div>
+          </div>
+        ) : (
         <div style={styles.sellerCard} onClick={() => onOpenProfile(product.sellerId)}>
           <Avatar
             uid={product.sellerId}
@@ -477,6 +512,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
             <p style={styles.sellerLink}>{t("store.detail.viewProfile")}</p>
           </div>
         </div>
+        )}
 
         <div style={styles.infoRow}>
           <span style={styles.infoLabel}>{t("store.detail.quantityLabel")}</span>
@@ -491,6 +527,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {currentUid && (
           <div style={styles.actionsRow}>
+            {!fromShop && (
             <div ref={reactionRef} style={styles.reactionWrapper} {...reactionTriggerProps}>
               <button
                 style={styles.actionBtn(!!myReaction, reactionHover)}
@@ -514,6 +551,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
                 />
               )}
             </div>
+            )}
             <button
               style={styles.actionBtn(saved, saveHover)}
               onClick={toggleSave}
@@ -530,7 +568,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
         <div style={styles.actionsCol}>
           {isMine ? (
             <>
-              <button className="pt-relief" style={styles.editBtn} onClick={() => onEdit(productId)}>
+              <button className="pt-relief" style={styles.editBtn} onClick={() => onEdit(productId, product)}>
                 {t("store.detail.editButton")}
               </button>
               <button style={styles.deleteBtn} onClick={handleDelete}>
@@ -539,7 +577,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
             </>
           ) : (
             <>
-              {currentUid && (
+              {currentUid && !fromShop && (
                 <button style={styles.giftBtn} onClick={() => setGiftOpen(true)}>
                   {t("store.detail.giftButton")}
                 </button>

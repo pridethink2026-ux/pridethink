@@ -1002,14 +1002,29 @@ service cloud.firestore {
       // hacen queries con where("isPublished","==",...)/where("sellerId",
       // "==",...) y Firestore valida la query contra la regla ANTES de
       // ejecutarla.
+      //
+      // Punto 151 (1B): los productos DE TIENDA (con "shopId", sin
+      // "sellerId") se leen si están publicados (status "published") o si
+      // soy el dueño de su tienda (borradores). Ver productoDeTiendaValido.
       allow read: if estaAutenticado()
-        && (resource.data.isPublished == true || resource.data.sellerId == request.auth.uid);
+        && (resource.data.isPublished == true || resource.data.sellerId == request.auth.uid
+          || resource.data.status == 'published'
+          || esDuenoDeTienda(resource.data.shopId));
+
+      // Punto 151 (1B): producto de tienda nuevo (ver productoDeTiendaValido).
+      allow create: if estaAutenticado()
+        && 'shopId' in request.resource.data
+        && productoDeTiendaValido(request.resource.data, productId)
+        && request.resource.data.createdAt == request.time;
 
       // Solo podés crear un producto firmado con tu propio uid.
       // "isOfficialBrand" no se puede autodeclarar en true (mismo patrón
       // que "isVerified" en users/{uid}: se activa a mano desde la
       // consola de Firebase) y los contadores arrancan en 0.
+      // Punto 151 (1B): un producto de los de antes nunca lleva los campos
+      // de los de tienda (así no puede aparecer en la tienda de nadie).
       allow create: if estaAutenticado()
+        && !request.resource.data.keys().hasAny(camposSoloDeTienda())
         && request.resource.data.sellerId == request.auth.uid
         && request.resource.data.get('isOfficialBrand', false) == false
         && request.resource.data.get('giftCount', 0) == 0
@@ -1021,10 +1036,31 @@ service cloud.firestore {
       // Solo el vendedor puede borrar su propio producto.
       allow delete: if estaAutenticado() && resource.data.sellerId == request.auth.uid;
 
+      // Punto 151 (1B): un producto de tienda lo borra solo el dueño de la
+      // tienda (sus fotos las borra la app y, de respaldo, la función
+      // cleanupDeletedShopProductImages).
+      allow delete: if estaAutenticado()
+        && 'shopId' in resource.data
+        && esDuenoDeTienda(resource.data.shopId);
+
+      // Punto 151 (1B): un producto de tienda lo edita solo el dueño de la
+      // tienda, siempre completo y válido; la tienda y la fecha de
+      // creación no cambian. No tiene vistas, regalos ni reacciones.
+      allow update: if estaAutenticado()
+        && 'shopId' in resource.data
+        && esDuenoDeTienda(resource.data.shopId)
+        && request.resource.data.shopId == resource.data.shopId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && productoDeTiendaValido(request.resource.data, productId);
+
       // Editar un producto tiene tres caminos válidos, y en los tres el
       // vendedor del producto no puede cambiar (ni siquiera al sumar una
       // vista o un regalo, que los dispara alguien MÁS).
+      // Punto 151 (1B): solo para los productos de antes (sin "shopId"),
+      // y nunca se les agregan los campos de los de tienda.
       allow update: if estaAutenticado()
+        && !('shopId' in resource.data)
+        && !request.resource.data.keys().hasAny(camposSoloDeTienda())
         && resource.data.sellerId == request.resource.data.sellerId
         && (
           // 1) El vendedor edita su propio producto (título, precio,
@@ -1876,6 +1912,89 @@ service cloud.firestore {
         && get(rutaDe('shopOwners', resource.data.shopId)).data.ownerUid == request.auth.uid
         && getAfter(rutaDe('shops', resource.data.shopId)).data.nameKey != nameKey;
       allow update: if false;
+    }
+
+    // --------------------------------------------------------------------
+    // Productos de una tienda (punto 151, partes 1B y 1C — shopProducts.js)
+    // --------------------------------------------------------------------
+    // Viven en products/{productId} junto a los de antes, pero con "shopId"
+    // y el nombre de la tienda, NUNCA "sellerId", el nombre personal, la
+    // identidad ni la foto de perfil. Lista cerrada de campos, precio en
+    // centavos enteros, "¿Ofreces envío gratis?" obligatorio y el paquete
+    // empacado (peso en onzas, medidas en pulgadas: lo pedirá Shippo).
+    // "status" ("draft" o "published") en vez de "isPublished": así la app
+    // de antes (que busca isPublished == true) no los ve. Las fotos solo
+    // de shopImages/{shopId}/{productId}/ (sin uid en la dirección). Sin
+    // vistas, regalos ni reacciones (decisiones 2 y 3 de Ernesto).
+
+    // Campos que solo llevan los productos de tienda: uno de los de antes
+    // no puede tener ninguno.
+    function camposSoloDeTienda() {
+      return ['shopId', 'shopName', 'status', 'priceCents'];
+    }
+
+    function camposDeProductoDeTienda() {
+      return ['shopId', 'shopName', 'title', 'description', 'category',
+        'condition', 'manufacturer', 'isPersonalDesign', 'quantity',
+        'priceCents', 'currency', 'freeShipping', 'weightOz', 'lengthIn',
+        'widthIn', 'heightIn', 'tier', 'catalogId', 'status', 'imageUrls',
+        'createdAt', 'updatedAt'];
+    }
+
+    function numeroEntre(valor, minimo, maximo) {
+      return valor is number && valor >= minimo && valor <= maximo;
+    }
+
+    // La dirección de descarga de una foto de ESTE producto de ESTA tienda
+    // en NUESTRO bucket, con nombre aleatorio (MultiImageUploader.jsx con
+    // randomNames).
+    function fotoDeProductoValida(url, shopId, productId) {
+      return url is string && url.size() <= 600
+        && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/pridethink-prototipo[.]firebasestorage[.]app/o/shopImages%2F'
+          + shopId + '%2F' + productId + '%2F[A-Za-z0-9]{20}[.]jpg[?]alt=media&token=[A-Za-z0-9-]+');
+    }
+
+    // Hasta 5 fotos, todas válidas (las reglas no tienen bucles).
+    function fotosDeProductoValidas(urls, shopId, productId) {
+      return urls is list && urls.size() <= 5
+        && (urls.size() < 1 || fotoDeProductoValida(urls[0], shopId, productId))
+        && (urls.size() < 2 || fotoDeProductoValida(urls[1], shopId, productId))
+        && (urls.size() < 3 || fotoDeProductoValida(urls[2], shopId, productId))
+        && (urls.size() < 4 || fotoDeProductoValida(urls[3], shopId, productId))
+        && (urls.size() < 5 || fotoDeProductoValida(urls[4], shopId, productId));
+    }
+
+    // Documento completo de un producto de tienda. Soy el dueño de la
+    // tienda, que está activa, y "shopName" es su nombre actual (así, al
+    // cambiar el nombre, shops.js actualiza los productos en el mismo
+    // batch o justo después).
+    function productoDeTiendaValido(d, productId) {
+      return d.keys().hasOnly(camposDeProductoDeTienda())
+        && d.keys().hasAll(camposDeProductoDeTienda())
+        && productId.matches('[A-Za-z0-9]{20}')
+        && d.shopId is string && d.shopId.matches('[A-Za-z0-9]{20}')
+        && esDuenoDeTienda(d.shopId)
+        && getAfter(rutaDe('shops', d.shopId)).data.status == 'active'
+        && d.shopName == getAfter(rutaDe('shops', d.shopId)).data.name
+        && textoValido(d.title, 100) && d.title.size() >= 3
+        && textoValido(d.description, 2000)
+        && categoriaDeProductoValida(d.category)
+        && d.condition in ['new', 'used']
+        && textoValido(d.manufacturer, 100)
+        && d.isPersonalDesign is bool
+        && d.quantity is int && d.quantity >= 0 && d.quantity <= 9999
+        && d.priceCents is int && d.priceCents >= 50 && d.priceCents <= 1000000
+        && d.currency == 'USD'
+        && d.freeShipping is bool
+        && numeroEntre(d.weightOz, 0.1, 1120)
+        && numeroEntre(d.lengthIn, 0.1, 108)
+        && numeroEntre(d.widthIn, 0.1, 108)
+        && numeroEntre(d.heightIn, 0.1, 108)
+        && d.tier in ['standard', 'prime']
+        && (d.catalogId == null || (d.catalogId is string && d.catalogId.size() <= 40))
+        && d.status in ['draft', 'published']
+        && fotosDeProductoValidas(d.imageUrls, d.shopId, productId)
+        && d.updatedAt == request.time;
     }
 
     // --------------------------------------------------------------------

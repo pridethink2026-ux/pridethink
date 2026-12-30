@@ -138,7 +138,10 @@ const styles = {
   },
 };
 
-export default function ShopSetupScreen({ currentUid, shop, onBack }) {
+// onDone (opcional): el botón "Listo" (por defecto, onBack). doneLabel e
+// introNote (claves de translations.js, opcionales): 1B, cuando se llega
+// aquí al querer publicar sin tienda ("Seguir con mi producto").
+export default function ShopSetupScreen({ currentUid, shop, onBack, onDone, doneLabel, introNote }) {
   const { t } = useLanguage();
   const isEdit = !!shop;
   const [name, setName] = useState(shop?.name || "");
@@ -211,6 +214,7 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
           <h1 style={styles.title}>{isEdit ? t("store.shop.titleEdit") : t("store.shop.titleNew")}</h1>
         </div>
 
+        {introNote && !isEdit && <p style={styles.notice(false)}>{t(introNote)}</p>}
         <p style={styles.privacy}>{t("store.shop.privacyNote")}</p>
 
         {isEdit && (
@@ -279,8 +283,8 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
                 {allSaved ? (
                   <>
                     <span style={styles.statusText(true)}>✓ {t("store.shop.allSaved")}</span>
-                    <button type="button" style={styles.doneBtn} onClick={onBack}>
-                      {t("store.shop.done")}
+                    <button type="button" style={styles.doneBtn} onClick={onDone || onBack}>
+                      {t(doneLabel || "store.shop.done")}
                     </button>
                   </>
                 ) : (

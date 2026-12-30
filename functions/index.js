@@ -680,3 +680,9 @@ async function runOrphanCleanup() {
     megabytes: Math.round((bytes / 1048576) * 10) / 10,
   });
 }
+
+// ---------------------------------------------------------------------------
+// Punto 151, Tienda parte 1C — fotos de los productos de tienda
+// ---------------------------------------------------------------------------
+// Ver functions/shopProducts.js (escrita, sin publicar).
+exports.cleanupDeletedShopProductImages = require("./shopProducts").cleanupDeletedShopProductImages;

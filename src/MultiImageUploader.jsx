@@ -4,6 +4,7 @@ import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
 import ImageEditor from "./ImageEditor";
 import { sizeSuffix } from "./photoRatios";
+import { jpegHasMetadata, randomFileId } from "./jpegMeta";
 import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./MediaPickerMenu";
 
 /*
@@ -86,6 +87,13 @@ import MediaPickerMenu, { IS_ANDROID, mediaMenuItems, openFileInput } from "./Me
     el Muro reserve su lugar antes de bajarla (photoRatios.js). Solo el
     Muro.
 
+  - `randomNames` (punto 151, 1C, default false): solo la Tienda. Cada
+    foto se llama "{20 letras y números}.jpg" (storage.rules lo exige en
+    shopImages/) y, antes de subirla, se comprueba que el JPEG que sale
+    del editor no lleve datos de la cámara ni ubicación (EXIF/XMP,
+    jpegMeta.js); si los llevara, no se sube y se avisa.
+  - `onBusyChange(busy)` (opcional): avisa mientras hay fotos subiendo o
+    esperando el editor (la Tienda no dice "Todo guardado" antes de tiempo).
   Punto 136: en Android el "+" abre primero MediaPickerMenu (Fototeca /
   Tomar foto). En iPhone y computadora, el selector directo como siempre.
 */
@@ -107,6 +115,9 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
     hideAddButton = false,
     // Punto 150, fase 3: ver el docstring de arriba.
     sizeInName = false,
+    // Punto 151 (1C): ver el docstring de arriba.
+    randomNames = false,
+    onBusyChange,
   },
   forwardedRef
 ) {
@@ -148,6 +159,12 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
   // Cada entrada lleva un id para que el editor se vuelva a montar limpio
   // con cada foto (key).
   const [queue, setQueue] = useState([]); // [{ id, file }]
+
+  // Punto 151 (1C): ver `onBusyChange` en el docstring.
+  const working = busy || queue.length > 0;
+  useEffect(() => {
+    if (onBusyChange) onBusyChange(working);
+  }, [working, onBusyChange]);
   const queueIdRef = useRef(0);
   const nextInQueue = () => setQueue((q) => q.slice(1));
 
@@ -228,7 +245,18 @@ const MultiImageUploader = forwardRef(function MultiImageUploader(
     setBusy(true);
     try {
       const suffix = sizeInName ? sizeSuffix(size) : "";
-      const fileRef = ref(storage, `${basePath}/img_${slot}_${Date.now()}${suffix}.jpg`);
+      let fileName = `img_${slot}_${Date.now()}${suffix}.jpg`;
+      if (randomNames) {
+        // Punto 151 (1C): el editor ya la volvió a dibujar (sin EXIF);
+        // esto lo comprueba antes de subir, por si algún navegador lo
+        // copiara.
+        if (await jpegHasMetadata(blob)) {
+          setError(t("image.errorMetadata"));
+          return;
+        }
+        fileName = `${randomFileId()}.jpg`;
+      }
+      const fileRef = ref(storage, `${basePath}/${fileName}`);
       await uploadBytes(fileRef, blob, IMAGE_UPLOAD_METADATA);
       const url = await getDownloadURL(fileRef);
       onChange([...images, url]);

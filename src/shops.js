@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { collection, doc, getDoc, onSnapshot, serverTimestamp, updateDoc, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
 import { findContactInfo } from "./shopContact";
+import { syncShopNameInProducts } from "./shopProducts";
 
 /*
   shops.js — punto 151, Tienda Fase 1, parte 1A (crear la tienda)
@@ -32,10 +33,12 @@ import { findContactInfo } from "./shopContact";
   (shopContact.js); el filtro del servidor va en su fase.
 */
 
-// INTERRUPTOR de la parte 1A (decisión de Ernesto, 2026-12-30): APAGADO
-// para todos hasta que esté la 1B, porque los productos todavía muestran
-// el nombre de la persona. Apagado, no se ve la tarjeta "Crea tu tienda"
-// ni se lee nada de las colecciones de tiendas. Para probarlo en tu
+// INTERRUPTOR de las partes 1A, 1B y 1C (decisión de Ernesto,
+// 2026-12-30): APAGADO para todos. Apagado, no se ve la tarjeta "Crea tu
+// tienda", no se lee nada de las colecciones de tiendas, los productos se
+// crean como antes y la lista no muestra los productos de tienda.
+// Encendido: para publicar hace falta la tienda y los productos nuevos son
+// de tienda (shopProducts.js). Para probarlo en tu
 // computadora, arrancar la app con la variable REACT_APP_SHOPS_1A=1
 // (PowerShell: $env:REACT_APP_SHOPS_1A="1"; npm start). Vercel no la
 // tiene, así que la app publicada sigue igual. Al terminar la 1B se
@@ -127,6 +130,13 @@ export async function updateShop(shop, { name, description }) {
     updatedAt: serverTimestamp(),
   });
   await batch.commit();
+  // 1B: el nombre nuevo también en sus productos (ver shopProducts.js). Si
+  // falla, "Mi tienda" lo vuelve a intentar al abrirse.
+  if (cleanName !== shop.name) {
+    syncShopNameInProducts({ id: shop.id, name: cleanName }).catch((err) =>
+      console.error("tienda: no se pudo actualizar el nombre en los productos", err.code || err.message)
+    );
+  }
 }
 
 // logoUrl: la dirección de descarga de shopLogos/{shopId}/logo-{hora}.jpg,
@@ -172,4 +182,23 @@ export function useMyShop(uid) {
   }, [shopId]);
 
   return { loading: !uid || shop === undefined, shop: shop || null };
+}
+
+// Una tienda cualquiera (la página pública de la tienda, el producto), en
+// vivo. undefined = cargando, null = no existe o no se pudo leer.
+export function useShop(shopId) {
+  const [shop, setShop] = useState(undefined);
+  useEffect(() => {
+    setShop(undefined);
+    if (!shopId) {
+      setShop(null);
+      return undefined;
+    }
+    return onSnapshot(
+      doc(db, "shops", shopId),
+      (snap) => setShop(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+      () => setShop(null)
+    );
+  }, [shopId]);
+  return shop;
 }

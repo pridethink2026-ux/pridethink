@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { auth, db } from "./firebase";
 import {
   addDoc,
@@ -18,6 +18,15 @@ import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import { ShopLogo } from "./ShopLogoPicker";
 import { SHOPS_ENABLED } from "./shops";
+import {
+  deleteShopProduct,
+  formatProductPrice,
+  isProductPublished,
+  isShopProduct,
+  setShopProductStatus,
+  syncShopNameInProducts,
+  useShopProducts,
+} from "./shopProducts";
 
 /*
   MyStoreScreen
@@ -258,18 +267,25 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
       )}
       <div style={styles.productBody}>
         <p style={styles.productTitle} onClick={() => onOpenProduct(product.id)}>{product.title}</p>
-        <p style={styles.productPrice}>${product.price}</p>
+        <p style={styles.productPrice}>{formatProductPrice(product)}</p>
         <div style={styles.metaRow}>
           <p style={styles.metaText}>{t("store.mine.quantityLabel", { count: product.quantity ?? 0 })}</p>
-          <p style={styles.metaText}>{t("store.mine.viewsLabel", { count: product.viewCount || 0 })}</p>
-          <p style={styles.metaText}>{t("store.mine.giftsLabel", { count: product.giftCount || 0 })}</p>
+          {isShopProduct(product) ? (
+            // Punto 151 (1B): sin vistas ni regalos; se ve que es de la tienda.
+            <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
+          ) : (
+            <>
+              <p style={styles.metaText}>{t("store.mine.viewsLabel", { count: product.viewCount || 0 })}</p>
+              <p style={styles.metaText}>{t("store.mine.giftsLabel", { count: product.giftCount || 0 })}</p>
+            </>
+          )}
         </div>
         <div style={styles.actionsRow}>
-          <button style={styles.smallBtn} onClick={() => onEditProduct(product.id)}>
+          <button style={styles.smallBtn} onClick={() => onEditProduct(product.id, product)}>
             {t("store.mine.editButton")}
           </button>
           <button className="pt-relief" style={styles.smallBtnAccent} onClick={() => onTogglePublish(product)}>
-            {product.isPublished ? t("store.mine.unpublishButton") : t("store.mine.publishButton")}
+            {isProductPublished(product) ? t("store.mine.unpublishButton") : t("store.mine.publishButton")}
           </button>
           <button style={styles.smallBtnDanger} onClick={() => onDelete(product)}>
             {t("store.mine.deleteButton")}
@@ -359,6 +375,23 @@ export default function MyStoreScreen({
     return unsub;
   }, [currentUid]);
 
+  // Punto 151 (1B): los productos de mi tienda (también los borradores),
+  // junto a los de antes, que siguen igual hasta la limpieza.
+  const shopId = SHOPS_ENABLED && shop ? shop.id : null;
+  const { products: myShopProducts } = useShopProducts(shopId);
+  const allProducts = useMemo(() => {
+    const list = [...products.filter((p) => !isShopProduct(p)), ...myShopProducts];
+    return list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+  }, [products, myShopProducts]);
+
+  // Si cambió el nombre de la tienda y algún producto quedó con el viejo
+  // (se cortó la actualización), se arregla al abrir Mi tienda.
+  const shopName = shop?.name;
+  useEffect(() => {
+    if (!shopId || !shopName) return;
+    syncShopNameInProducts({ id: shopId, name: shopName }).catch(() => {});
+  }, [shopId, shopName]);
+
   useEffect(() => {
     if (!currentUid) return;
     const q = query(collection(db, "catalogs"), where("sellerId", "==", currentUid));
@@ -372,7 +405,8 @@ export default function MyStoreScreen({
 
   const handleDelete = async (product) => {
     if (!window.confirm(t("store.mine.deleteConfirm"))) return;
-    await deleteDoc(doc(db, "products", product.id));
+    if (isShopProduct(product)) await deleteShopProduct(product);
+    else await deleteDoc(doc(db, "products", product.id));
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(product.id));
     if (product.catalogId) {
@@ -381,6 +415,18 @@ export default function MyStoreScreen({
   };
 
   const handleTogglePublish = async (product) => {
+    // Punto 151 (1B): los de tienda no avisan a los seguidores del perfil
+    // (eso delataría quién es el dueño); el aviso de la tienda va en la 1E.
+    if (isShopProduct(product)) {
+      if (!shop) return;
+      try {
+        await setShopProductStatus(product, shop, isProductPublished(product) ? "draft" : "published");
+      } catch (err) {
+        console.error("tienda: no se pudo cambiar el estado", err.code || err.message);
+        window.alert(t("store.product.errorSave"));
+      }
+      return;
+    }
     const willPublish = !product.isPublished;
     await updateDoc(doc(db, "products", product.id), {
       isPublished: willPublish,
@@ -400,10 +446,10 @@ export default function MyStoreScreen({
     }
   };
 
-  const published = products.filter((p) => p.isPublished);
-  const drafts = products.filter((p) => !p.isPublished);
+  const published = allProducts.filter((p) => isProductPublished(p));
+  const drafts = allProducts.filter((p) => !isProductPublished(p));
   const viewingCatalog = catalogs.find((c) => c.id === viewingCatalogId);
-  const catalogProducts = products.filter((p) => p.catalogId === viewingCatalogId);
+  const catalogProducts = allProducts.filter((p) => p.catalogId === viewingCatalogId);
 
   return (
     <div style={styles.wrapper}>

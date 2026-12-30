@@ -13,6 +13,10 @@ import CreateProductScreen from "./CreateProductScreen";
 import MyStoreScreen from "./MyStoreScreen";
 import ShopSetupScreen from "./ShopSetupScreen";
 import { SHOPS_ENABLED, useMyShop } from "./shops";
+import ShopProductForm from "./ShopProductForm";
+import ShopScreen from "./ShopScreen";
+import { ShopLogo } from "./ShopLogoPicker";
+import { formatProductPrice, isShopProduct } from "./shopProducts";
 import ImageViewer from "./ImageViewer";
 
 /*
@@ -330,17 +334,25 @@ function ProductCard({ product, sellerPhotoURL, onOpen, onViewImages }) {
       )}
       <div style={styles.cardBody}>
         <p style={styles.cardTitle}>{product.title}</p>
-        <p style={styles.cardPrice}>${product.price}</p>
+        <p style={styles.cardPrice}>{formatProductPrice(product)}</p>
         <div style={styles.badgeRow}>
           <span style={styles.conditionBadge(product.condition === "new")}>
             {product.condition === "new" ? t("store.conditionNew") : t("store.conditionUsed")}
           </span>
           {product.tier === "prime" && <span style={styles.pridePlusBadge}>{t("store.pridePlusBadge")}</span>}
         </div>
-        <div style={styles.sellerRow}>
-          <Avatar uid={product.sellerId} name={product.sellerName} identity={product.sellerIdentity} photoURL={sellerPhotoURL} size="sm" />
-          <p style={styles.sellerName}>{product.sellerName}</p>
-        </div>
+        {isShopProduct(product) ? (
+          // Punto 151 (1B): de una tienda, con su nombre; nunca la persona.
+          <div style={styles.sellerRow}>
+            <ShopLogo shop={{ name: product.shopName }} size={24} />
+            <p style={styles.sellerName}>{product.shopName}</p>
+          </div>
+        ) : (
+          <div style={styles.sellerRow}>
+            <Avatar uid={product.sellerId} name={product.sellerName} identity={product.sellerIdentity} photoURL={sellerPhotoURL} size="sm" />
+            <p style={styles.sellerName}>{product.sellerName}</p>
+          </div>
+        )}
       </div>
     </div>
   );
@@ -353,6 +365,9 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   // Tu perfil en vivo, de AllUsersContext (punto 70, commit 9c).
   const myProfile = useUserProfile(currentUid);
   const [products, setProducts] = useState([]);
+  // Punto 151 (1B): productos de tienda publicados (status), solo con el
+  // interruptor encendido. Apagado no se piden: la lista queda como antes.
+  const [shopProducts, setShopProducts] = useState([]);
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(null);
   const [subView, setSubView] = useState({ type: "list" });
@@ -395,6 +410,19 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
     return unsub;
   }, [currentUid]);
 
+  useEffect(() => {
+    if (!SHOPS_ENABLED || !currentUid) {
+      setShopProducts([]);
+      return undefined;
+    }
+    const q = query(collection(db, "products"), where("status", "==", "published"));
+    return onSnapshot(
+      q,
+      (snap) => setShopProducts(snap.docs.map((d) => ({ id: d.id, ...d.data() }))),
+      () => setShopProducts([])
+    );
+  }, [currentUid]);
+
   // Foto de perfil del vendedor (punto 58): el producto guarda
   // sellerName/sellerIdentity como copia, pero la foto se resuelve en vivo
   // por uid desde el listener único de AllUsersContext — mismo criterio
@@ -411,21 +439,38 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
 
   const searchLower = search.trim().toLowerCase();
   const filtered = useMemo(() => {
-    return products.filter((p) => {
+    // Los de antes nunca son de tienda (isPublished), pero por si acaso se
+    // descarta cualquiera con shopId de esa lista.
+    const all = [...products.filter((p) => !isShopProduct(p)), ...shopProducts];
+    all.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+    return all.filter((p) => {
       if (category && p.category !== category) return false;
       if (searchLower && !(p.title || "").toLowerCase().includes(searchLower)) return false;
       return true;
     });
-  }, [products, category, searchLower]);
+  }, [products, shopProducts, category, searchLower]);
 
   const officialProducts = filtered.filter((p) => p.isOfficialBrand);
   const communityProducts = filtered.filter((p) => !p.isOfficialBrand);
 
   const openProduct = (productId) => setSubView({ type: "detail", productId });
-  const openCreate = () => setSubView({ type: "create" });
-  const openEdit = (productId) => setSubView({ type: "edit", productId });
+  // Punto 151 (1B): con el interruptor encendido, publicar es de la
+  // tienda. Sin tienda, primero "Crear mi tienda" y al terminar se vuelve
+  // al producto nuevo.
+  const openCreate = () => {
+    if (!SHOPS_ENABLED) {
+      setSubView({ type: "create" });
+      return;
+    }
+    if (shopLoading) return;
+    setSubView(myShop ? { type: "shopProduct", productId: null } : { type: "shopSetup", returnTo: "shopProduct" });
+  };
+  // `product` (opcional): si es de tienda, se edita con ShopProductForm.
+  const openEdit = (productId, product) =>
+    setSubView(SHOPS_ENABLED && isShopProduct(product) ? { type: "shopProduct", productId } : { type: "edit", productId });
   const openMyStore = () => setSubView({ type: "mystore" });
   const openShopSetup = () => setSubView({ type: "shopSetup" });
+  const openShop = (shopId) => setSubView({ type: "shop", shopId });
   const backToList = () => setSubView({ type: "list" });
 
   if (subView.type === "detail") {
@@ -438,6 +483,8 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
         onOpenProfile={onOpenProfile}
         onEdit={openEdit}
         onGoToSearch={onGoToSearch}
+        myShopId={SHOPS_ENABLED ? myShop?.id || null : null}
+        onOpenShop={openShop}
       />
     );
   }
@@ -453,7 +500,46 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
     );
   }
   if (SHOPS_ENABLED && subView.type === "shopSetup") {
-    return <ShopSetupScreen currentUid={currentUid} shop={myShop} onBack={openMyStore} />;
+    const toProduct = subView.returnTo === "shopProduct";
+    return (
+      <ShopSetupScreen
+        currentUid={currentUid}
+        shop={myShop}
+        onBack={openMyStore}
+        onDone={toProduct ? () => setSubView({ type: "shopProduct", productId: null }) : openMyStore}
+        doneLabel={toProduct ? "store.shop.continueToProduct" : undefined}
+        introNote={toProduct ? "store.shop.needShopNote" : undefined}
+      />
+    );
+  }
+  if (SHOPS_ENABLED && subView.type === "shopProduct") {
+    if (shopLoading) return null;
+    if (!myShop) {
+      // No debería pasar (openCreate lleva antes a crear la tienda).
+      return (
+        <div style={styles.wrapper}>
+          <div style={styles.column}>
+            <p style={styles.empty}>{t("store.shop.needShopNote")}</p>
+            <button style={styles.myStoreBtn} onClick={() => setSubView({ type: "shopSetup", returnTo: "shopProduct" })}>
+              {t("store.shop.createButton")}
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <ShopProductForm
+        key={subView.productId || "new"}
+        productId={subView.productId}
+        shop={myShop}
+        currentUid={currentUid}
+        onDone={openMyStore}
+        onCancel={subView.productId ? openMyStore : backToList}
+      />
+    );
+  }
+  if (SHOPS_ENABLED && subView.type === "shop") {
+    return <ShopScreen shopId={subView.shopId} onBack={backToList} onOpenProduct={openProduct} />;
   }
   if (subView.type === "mystore") {
     return (
