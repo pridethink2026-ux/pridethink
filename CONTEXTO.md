@@ -1515,13 +1515,29 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 149. **Momentos nuevos con el brillo de Classic en los otros 6 temas** (2026-12-28, pedido de Rorby). **HECHO, PROBADO y APROBADO por Rorby el 2026-12-28, en todos los temas.** Resplandor más fuerte y amplio que late cada 3,6 s y el mismo destello que recorre el aro, con el color de cada tema: Violet Night rosa y lila, Rainbow rosa y amarillo, Ocean celeste y turquesa, Sunset coral y naranja, Pinky fucsia, Angel arcoíris (cada color en su lado del aro). En Pinky y Angel el destello es de color con centro blanco; en los demás, blanco.
     - Mismas capas de `Avatar.jsx`; los colores salen de `momentGlow()`, `rainbowGlow()` y `sparkBg()` en `themes.js`, variable nueva `--avatar-spark-bg`. Mismos lugares que Classic: tira de Momentos, fotos del Muro y perfil.
     - Sin cambios: doble aro, Momentos vistos, "Tu momento", Classic, el aviso del botón Chat y Special Pride de Navidad (no se pidió).
+150. **Publicaciones del Muro rediseñadas e identidades con símbolo propio** (2026-12-29, diseño APROBADO por Rorby: "me encanta, apruebo este diseño"). Vista previa interactiva y privada (cuenta de Claude de Rorby): https://claude.ai/artifact/AS3JN13dEBk2VyVsMTPLi4
+    - **Diseño aprobado:**
+        - La foto o el video va ENTERO, sin recortar y casi a todo el ancho; solo se limita el alto para que quepa entre las barras. Varias fotos: en fila, misma altura, se deslizan, con "3 fotos" debajo, sin tapar nada.
+        - Foto del autor flotando, medio afuera de la esquina de arriba, con su detalle de identidad y una pastilla con el nombre. Sonido y tiempo del video, pequeños, sobre el borde de abajo.
+        - Texto libre sobre el fondo, con sombra suave (en Angel, además, un velo sin borde por las gemas). "Solo texto" conserva su hoja. Espacio cómodo entre publicaciones para que se vea el fondo del tema.
+        - Like con el símbolo de la identidad de cada quien; abanico de seis reacciones al dejar presionado (Me encanta, Qué fuego, Me río, Te abrazo, Me sorprende, Orgullo); pantalla completa con los botones en arco para el pulgar (y opción zurda); panel de compartir propio.
+        - Nada de emojis: íconos de línea y dibujos propios. Solo `transform` y `opacity`, sin blur en vivo.
+    - **Identidades: cada una lleva tres cosas que combinan** (detalle en la foto, símbolo de like, ícono del Muro). Solo por lo que la persona escribió, nunca se adivina; español e inglés, masculino, femenino, neutro y plural, palabras completas ("hermoso" no es "oso"). Si escribe dos, gana la primera. Si nombra una bandera, el símbolo toma sus colores. Orientación o género sin figura: corazón Pride con su bandera y la casa normal.
+        - Figuras: reina, rey, princesa, príncipe, gato, perro, ave, zorro, ardilla, oso, nutria, conejo, lobo, león, panda, mapache, mariposa, unicornio, dragón, sirena, fénix, libre (cometa), creador, y las que pidió sumar Rorby: drag, ángel, bruja, vampiro, rana y estrella.
+        - Banderas: trans, no binaria, bi, pan, lesbiana y gay, más asexual, arromántica, género fluido, agénero, intersexual y queer.
+        - El gato lleva una **torre rascadora**: el arenero se quita de toda la app (en Estados Unidos se puede tomar como burla).
+        - "can" ya no cuenta como perro: en inglés es una palabra muy común.
+    - **Decisiones de Rorby (2026-12-29):**
+        - **Compartir (para su fase):** el autor decide, con un ajuste general en su perfil y uno en cada publicación. Activado de entrada SOLO si el perfil es público.
+        - **Aplausos:** los que ya existen se siguen viendo, pero no se ofrecen más.
+    - **Las 7 fases, de menor a mayor riesgo:** (1) diseño nuevo de las publicaciones e identidades automáticas, sin tocar reglas ni funciones; (2) pantalla completa con los botones en arco; (3) guardar ancho y alto de las fotos nuevas, para quitar los saltos (reglas; es el "paso 9, parte B" de Pendientes); (4) "Mi símbolo": elegir otro o ninguno, en Editar perfil debajo de la identidad (reglas); (5) abanico con las seis reacciones (reglas; también afecta al Chat y la Tienda); (6) compartir a un chat con tarjeta y a varias personas; (7) compartir en el Muro, con permisos y bloqueos (reglas y quizá una función).
 
-**DECISIÓN de Rorby (2026-12-28): el ícono del Muro NO se unifica.** Cambia a propósito según cómo se identifica la persona (reina: castillo, gato: caja de arena, etc.; punto 26, `homeIcon.js` y `HomeNavIcon.jsx`), también en los temas con íconos de línea.
+**DECISIÓN de Rorby (2026-12-28): el ícono del Muro NO se unifica.** Cambia a propósito según cómo se identifica la persona (reina: castillo, gato: torre rascadora, etc.; puntos 26 y 150, `homeIcon.js` y `HomeNavIcon.jsx`), también en los temas con íconos de línea.
 
 ## Pendientes / ideas para seguir
 
 - **PRÓXIMA SESIÓN (anotado el 2026-12-28, en este orden):**
-    1. **Publicaciones casi a pantalla completa.** Primero una vista previa; no tocar la app hasta que Rorby elija.
+    1. **Publicaciones del Muro, fases 2 a 7** (ver el punto 150: diseño aprobado, decisiones y vista previa). Cada fase espera el OK de Rorby.
     2. **Unicornio de Pinky con galope real en 3D** (hoy lo dibuja `PetalsLayer.jsx`). Primero una vista previa.
     3. Después, **un detalle nuevo para cada uno de los otros temas**.
 - **Color del botón "Eliminar" al deslizar un chat** (anotado el 2026-12-28, visto en el punto 146). `--danger` y `--on-danger` solo están definidas en Pinky y Classic: faltan en Violet Night, Rainbow, Ocean, Sunset, Angel y en Special Pride (`themes.js`). También las usa el texto de error al editar en el Muro (`Feed.jsx`).
