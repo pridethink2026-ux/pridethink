@@ -1752,6 +1752,133 @@ service cloud.firestore {
     }
 
     // --------------------------------------------------------------------
+    // Tiendas (punto 151, Tienda Fase 1, parte 1A — ver shops.js)
+    // --------------------------------------------------------------------
+    // Se vende con un nombre de tienda, sin datos personales. Lo público
+    // (shops/{shopId}) NUNCA guarda el uid del dueño:
+    //   shops/{shopId}        público: nombre, descripción, logo, estado
+    //   shopOwners/{shopId}   privado: { ownerUid } (solo lo lee el dueño)
+    //   shopByOwner/{uid}     privado: { shopId } (una tienda por cuenta)
+    //   shopNames/{nameKey}   { shopId }: el nombre no se repite
+    // Los cuatro nacen en el MISMO batch y cada regla comprueba con
+    // getAfter() que coincidan. Pridethink ve al dueño en la consola
+    // (shopOwners/{shopId}). "status" nace en "active" y solo lo cambia
+    // Pridethink desde la consola. Por ahora nadie borra una tienda.
+    // Teléfonos, correos y enlaces en el texto: los avisa la app
+    // (shopContact.js); el filtro del servidor va en su fase. Aquí solo se
+    // cierran los caracteres @ / : < > del nombre.
+
+    function rutaDe(coleccion, id) {
+      return /databases/$(database)/documents/$(coleccion)/$(id);
+    }
+
+    function esDuenoDeTienda(shopId) {
+      return estaAutenticado()
+        && get(rutaDe('shopOwners', shopId)).data.ownerUid == request.auth.uid;
+    }
+
+    // 3 a 40 caracteres, sin espacios al principio, al final ni dobles, y
+    // sin @ / : < > (la app hace lo mismo, normalizeShopName en shops.js).
+    function nombreDeTiendaValido(nombre) {
+      return nombre is string
+        && nombre.size() >= 3 && nombre.size() <= 40
+        && nombre == nombre.trim()
+        && !nombre.matches('.*  .*')
+        && !nombre.matches('.*[@/:<>].*')
+        && !nombre.matches('__.*__');
+    }
+
+    // Vacío, o la dirección de descarga de un logo de ESTA tienda en
+    // NUESTRO bucket (shopLogos/{shopId}/logo-{hora}.jpg, ShopLogoPicker.jsx).
+    function logoDeTiendaValido(url, shopId) {
+      return url == ''
+        || (url is string && url.size() <= 500
+          && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/pridethink-prototipo[.]firebasestorage[.]app/o/shopLogos%2F'
+            + shopId + '%2Flogo-[0-9]+[.]jpg[?]alt=media&token=[A-Za-z0-9-]+'));
+    }
+
+    // Todos los campos, solo esos, bien tipados; updatedAt = ahora.
+    function datosDeTiendaValidos(d, shopId) {
+      return d.keys().hasOnly(['name', 'nameKey', 'description', 'logoUrl', 'status', 'createdAt', 'updatedAt'])
+        && nombreDeTiendaValido(d.name)
+        && d.nameKey == d.name.lower()
+        && textoValido(d.description, 500)
+        && logoDeTiendaValido(d.logoUrl, shopId)
+        && d.updatedAt == request.time;
+    }
+
+    match /shops/{shopId} {
+      allow read: if estaAutenticado();
+
+      // Crear: id aleatorio de Firestore (20 letras y números), estado
+      // "active", sin logo, y en el mismo batch su dueño (yo) y su nombre.
+      allow create: if estaAutenticado()
+        && shopId.matches('[A-Za-z0-9]{20}')
+        && datosDeTiendaValidos(request.resource.data, shopId)
+        && request.resource.data.status == 'active'
+        && request.resource.data.logoUrl == ''
+        && request.resource.data.createdAt == request.time
+        && getAfter(rutaDe('shopOwners', shopId)).data.ownerUid == request.auth.uid
+        && getAfter(rutaDe('shopNames', request.resource.data.nameKey)).data.shopId == shopId;
+
+      // Editar: solo el dueño; estado y fecha de creación no cambian. Si
+      // cambia el nombre (no solo mayúsculas), en el mismo batch se
+      // reserva el nuevo y se libera el viejo.
+      allow update: if esDuenoDeTienda(shopId)
+        && datosDeTiendaValidos(request.resource.data, shopId)
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.createdAt == resource.data.createdAt
+        && (request.resource.data.nameKey == resource.data.nameKey
+          || (getAfter(rutaDe('shopNames', request.resource.data.nameKey)).data.shopId == shopId
+            && !existsAfter(rutaDe('shopNames', resource.data.nameKey))));
+
+      allow delete: if false;
+    }
+
+    // Quién es el dueño. Solo lo lee el dueño. Se crea una vez, junto con
+    // una tienda NUEVA (todavía no existía) y con mi shopByOwner apuntando
+    // a ella; nunca se cambia ni se borra desde la app.
+    match /shopOwners/{shopId} {
+      allow read: if estaAutenticado() && resource.data.ownerUid == request.auth.uid;
+      allow create: if estaAutenticado()
+        && request.resource.data.keys().hasOnly(['ownerUid', 'createdAt'])
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && !exists(rutaDe('shops', shopId))
+        && existsAfter(rutaDe('shops', shopId))
+        && getAfter(rutaDe('shopByOwner', request.auth.uid)).data.shopId == shopId;
+      allow update, delete: if false;
+    }
+
+    // Mi tienda. Solo yo lo leo. Una por cuenta: se crea una sola vez y
+    // nunca se cambia ni se borra desde la app.
+    match /shopByOwner/{uid} {
+      allow read: if esDueno(uid);
+      allow create: if esDueno(uid)
+        && request.resource.data.keys().hasOnly(['shopId', 'createdAt'])
+        && request.resource.data.shopId is string
+        && request.resource.data.createdAt == request.time
+        && getAfter(rutaDe('shopOwners', request.resource.data.shopId)).data.ownerUid == uid;
+      allow update, delete: if false;
+    }
+
+    // Nombres ocupados. Se puede preguntar por UN nombre (para avisar
+    // "ya existe"), no listarlos. Lo reserva y lo libera solo el dueño de
+    // la tienda, en el mismo batch que cambia shops/{shopId}.
+    match /shopNames/{nameKey} {
+      allow get: if estaAutenticado();
+      allow create: if estaAutenticado()
+        && request.resource.data.keys().hasOnly(['shopId'])
+        && request.resource.data.shopId is string
+        && getAfter(rutaDe('shopOwners', request.resource.data.shopId)).data.ownerUid == request.auth.uid
+        && getAfter(rutaDe('shops', request.resource.data.shopId)).data.nameKey == nameKey;
+      allow delete: if estaAutenticado()
+        && get(rutaDe('shopOwners', resource.data.shopId)).data.ownerUid == request.auth.uid
+        && getAfter(rutaDe('shops', resource.data.shopId)).data.nameKey != nameKey;
+      allow update: if false;
+    }
+
+    // --------------------------------------------------------------------
     // Cualquier otra colección o documento no contemplado arriba:
     // denegado por defecto (mínimo permiso).
     // --------------------------------------------------------------------

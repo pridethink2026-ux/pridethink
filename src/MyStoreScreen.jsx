@@ -16,6 +16,7 @@ import { useLanguage } from "./LanguageContext";
 import { getProductImages, notifyFollowersOfNewProduct } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
+import { ShopLogo } from "./ShopLogoPicker";
 
 /*
   MyStoreScreen
@@ -70,6 +71,21 @@ const styles = {
     fontWeight: 700,
     margin: 0,
   },
+  // Punto 151 (1A): tarjeta de la tienda, arriba de las pestañas.
+  shopCard: {
+    display: "flex",
+    alignItems: "center",
+    gap: "14px",
+    background: "var(--surface)",
+    border: "1px solid var(--border)",
+    borderRadius: "16px",
+    boxShadow: "0 4px 14px rgba(var(--shadow-rgb), 0.15)",
+    padding: "14px 16px",
+    marginBottom: "18px",
+  },
+  shopCardBody: { flex: 1, minWidth: 0 },
+  shopName: { fontSize: "16px", fontWeight: 700, margin: "0 0 2px", overflowWrap: "anywhere" },
+  shopText: { fontSize: "12px", color: "var(--text-muted)", margin: 0, lineHeight: 1.4 },
   tabsRow: { display: "flex", flexWrap: "wrap", gap: "8px", marginBottom: "18px" },
   tabBtn: (active) => ({
     padding: "7px 16px",
@@ -314,7 +330,16 @@ function CreateCatalogForm({ currentUid, onCreated, onCancel, t }) {
   );
 }
 
-export default function MyStoreScreen({ currentUid, myProfile, onBack, onOpenProduct, onEditProduct }) {
+export default function MyStoreScreen({
+  currentUid,
+  myProfile,
+  shop = null,
+  shopLoading = false,
+  onOpenShopSetup,
+  onBack,
+  onOpenProduct,
+  onEditProduct,
+}) {
   const { t } = useLanguage();
   const [tab, setTab] = useState("published");
   const [products, setProducts] = useState([]);
@@ -387,6 +412,33 @@ export default function MyStoreScreen({ currentUid, myProfile, onBack, onOpenPro
           <h1 style={styles.title}>{t("store.mine.title")}</h1>
           <span />
         </div>
+
+        {!shopLoading && (
+          <div style={styles.shopCard}>
+            {shop ? (
+              <>
+                <ShopLogo shop={shop} size={52} />
+                <div style={styles.shopCardBody}>
+                  <p style={styles.shopName}>{shop.name}</p>
+                  <p style={styles.shopText}>{t("store.shop.cardOwnerHint")}</p>
+                </div>
+                <button style={styles.smallBtn} onClick={onOpenShopSetup}>
+                  {t("store.shop.editButton")}
+                </button>
+              </>
+            ) : (
+              <>
+                <div style={styles.shopCardBody}>
+                  <p style={styles.shopName}>{t("store.shop.cardEmptyTitle")}</p>
+                  <p style={styles.shopText}>{t("store.shop.cardEmptyText")}</p>
+                </div>
+                <button style={styles.smallBtnAccent} onClick={onOpenShopSetup}>
+                  {t("store.shop.createButton")}
+                </button>
+              </>
+            )}
+          </div>
+        )}
 
         <div style={styles.tabsRow}>
           <button style={styles.tabBtn(tab === "published")} onClick={() => setTab("published")}>

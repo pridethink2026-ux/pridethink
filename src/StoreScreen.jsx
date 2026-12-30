@@ -11,6 +11,8 @@ import ProductPhoto from "./ProductPhoto";
 import ProductDetailScreen from "./ProductDetailScreen";
 import CreateProductScreen from "./CreateProductScreen";
 import MyStoreScreen from "./MyStoreScreen";
+import ShopSetupScreen from "./ShopSetupScreen";
+import { useMyShop } from "./shops";
 import ImageViewer from "./ImageViewer";
 
 /*
@@ -354,6 +356,8 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   const [search, setSearch] = useState("");
   const [category, setCategory] = useState(null);
   const [subView, setSubView] = useState({ type: "list" });
+  // Punto 151 (1A): tu tienda (nombre de tienda, sin datos personales).
+  const { loading: shopLoading, shop: myShop } = useMyShop(currentUid);
   // Visor de imagen completa (punto 60), disparado al tocar la foto de
   // cualquier tarjeta de la grilla — null cuando está cerrado.
   const [viewer, setViewer] = useState(null); // { images, startIndex } | null
@@ -420,6 +424,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   const openCreate = () => setSubView({ type: "create" });
   const openEdit = (productId) => setSubView({ type: "edit", productId });
   const openMyStore = () => setSubView({ type: "mystore" });
+  const openShopSetup = () => setSubView({ type: "shopSetup" });
   const backToList = () => setSubView({ type: "list" });
 
   if (subView.type === "detail") {
@@ -446,11 +451,17 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
       />
     );
   }
+  if (subView.type === "shopSetup") {
+    return <ShopSetupScreen currentUid={currentUid} shop={myShop} onBack={openMyStore} />;
+  }
   if (subView.type === "mystore") {
     return (
       <MyStoreScreen
         currentUid={currentUid}
         myProfile={myProfile}
+        shop={myShop}
+        shopLoading={shopLoading}
+        onOpenShopSetup={openShopSetup}
         onBack={backToList}
         onOpenProduct={openProduct}
         onEditProduct={openEdit}
