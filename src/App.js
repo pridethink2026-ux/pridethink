@@ -1128,7 +1128,7 @@ function ThemeMenu() {
   );
 }
 
-function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, myIdentity }) {
+function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, myIdentity, mySymbol }) {
   const { t } = useLanguage();
   const { themeKey } = useTheme();
   const themeDef = getThemeDef(resolveThemeKey(themeKey));
@@ -1162,7 +1162,7 @@ function BottomNav({ active, unreadCount, chatUnread, chatEnergy, onNavigate, my
                 </span>
               )}
               {tab.key === "feed" ? (
-                <HomeIcon identityText={myIdentity} active={isActive} size={NAV_ICON_SIZE} />
+                <HomeIcon identityText={myIdentity} symbol={mySymbol} active={isActive} size={NAV_ICON_SIZE} />
               ) : tab.key === "tienda" ? (
                 <StoreIcon size={NAV_ICON_SIZE} />
               ) : lineIcons && LINE_ICON_PATHS[tab.key] ? (
@@ -1298,6 +1298,7 @@ function App() {
   // listener propio sobre users/{uid} (punto 70, commit 9c).
   const myProfile = useUserProfile(currentUid);
   const myIdentity = myProfile?.identity || "";
+  const mySymbol = myProfile?.symbol;
 
   // Fuga B (punto 82): una vez por sesión, repara tus filas de follows/ y
   // copia y borra el arreglo "following" viejo si quedó — ver follows.js.
@@ -1550,7 +1551,7 @@ function App() {
                   onClick={() => handleNavClick(tab.key)}
                 >
                   {tab.key === "feed" && (
-                    <HomeIcon identityText={myIdentity} active={active} onPill size={17} />
+                    <HomeIcon identityText={myIdentity} symbol={mySymbol} active={active} onPill size={17} />
                   )}
                   {tab.key === "tienda" && <StoreIcon size={17} />}
                   {tab.label}
@@ -1649,6 +1650,7 @@ function App() {
           chatEnergy={chatEnergy}
           onNavigate={handleNavClick}
           myIdentity={myIdentity}
+          mySymbol={mySymbol}
         />
       )}
 

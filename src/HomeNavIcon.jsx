@@ -205,8 +205,8 @@ const SHAPES = {
   ),
 };
 
-export default function HomeIcon({ identityText, active, onPill = false, size = 20 }) {
-  const { shape, colors } = getHomeIcon(identityText);
+export default function HomeIcon({ identityText, symbol, active, onPill = false, size = 20 }) {
+  const { shape, colors } = getHomeIcon(identityText, symbol);
   const { themeKey } = useTheme();
   const gradId = `home-icon-grad-${useId()}`;
   const hasFlag = colors && colors.length > 0;

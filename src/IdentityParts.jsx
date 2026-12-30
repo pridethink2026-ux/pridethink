@@ -1,8 +1,8 @@
 import React from "react";
 import Avatar, { AVATAR_SIZES } from "./Avatar";
 import { useAllUsers } from "./Mentions";
-import { readIdentity } from "./identityStyles";
-import { symbolImage, reactionImage, avatarDetail, DETAIL_BOX } from "./identityArt";
+import { readSymbol } from "./identityStyles";
+import { symbolImage, reactionImage, avatarDetail, DETAIL_BOX, DETAIL_ORIGIN } from "./identityArt";
 
 /*
   IdentityArt (punto 150): los dibujos de identityArt.js puestos en pantalla.
@@ -10,8 +10,12 @@ import { symbolImage, reactionImage, avatarDetail, DETAIL_BOX } from "./identity
     (todavía no reaccionaste).
   - ReactionArt: una reacción. "like" es el símbolo de quien reaccionó.
   - IdentityAvatar: la foto de perfil (Avatar.jsx, mismas props) con el
-    detalle de la identidad asomando. Publicaciones, comentarios y la lista
-    de reacciones; en el resto de la app la foto sigue sola.
+    detalle de la identidad asomando. Publicaciones, comentarios, la lista
+    de reacciones y, con `behind` (todo detrás de la foto, sin tapar el aro
+    de Momentos), la tira de Momentos y la foto grande del perfil. En el
+    resto de la app la foto sigue sola.
+  - `symbol` (fase 4): el `symbol` del perfil de esa persona, si escogió uno
+    en "Mi símbolo"; vacío o raro, sale de `identity`.
   - ReactionStack: hasta `max` dibujos distintos de quienes reaccionaron.
   Van como fondo de un <span> y no como <img>: así dejar el dedo presionado
   no abre el menú de imagen del teléfono.
@@ -29,32 +33,33 @@ const artStyle = (image, size) => ({
   pointerEvents: "none",
 });
 
-const symbolOf = (identity) => {
-  const { figure, flag } = readIdentity(identity);
+const symbolOf = (identity, symbol) => {
+  const { figure, flag } = readSymbol(identity, symbol);
   return symbolImage(figure, flag);
 };
 
-const artOf = (type, identity) => reactionImage(type) || symbolOf(identity);
+const artOf = (type, identity, symbol) => reactionImage(type) || symbolOf(identity, symbol);
 
-export function IdentitySymbol({ identity, size = 30, muted = false }) {
+export function IdentitySymbol({ identity, symbol, size = 30, muted = false }) {
   const look = muted ? { filter: "grayscale(1)", opacity: 0.72 } : null;
-  return <span style={{ ...artStyle(symbolOf(identity), `${size}px`), ...look }} aria-hidden="true" />;
+  return <span style={{ ...artStyle(symbolOf(identity, symbol), `${size}px`), ...look }} aria-hidden="true" />;
 }
 
-export function ReactionArt({ type, identity, size = 30 }) {
-  return <span style={artStyle(artOf(type, identity), `${size}px`)} aria-hidden="true" />;
+export function ReactionArt({ type, identity, symbol, size = 30 }) {
+  return <span style={artStyle(artOf(type, identity, symbol), `${size}px`)} aria-hidden="true" />;
 }
 
-const layerStyle = (image) => ({
+const layerStyle = (image, fit) => ({
   ...artStyle(image, DETAIL_BOX.size),
   position: "absolute",
   left: DETAIL_BOX.left,
   top: DETAIL_BOX.top,
+  ...(fit ? { transform: fit, transformOrigin: DETAIL_ORIGIN } : null),
 });
 
-export function IdentityAvatar({ shadow, ...avatarProps }) {
-  const { figure, flag } = readIdentity(avatarProps.identity);
-  const { back, front, pin } = avatarDetail(figure, flag);
+export function IdentityAvatar({ shadow, symbol, behind = false, ...avatarProps }) {
+  const { figure, flag } = readSymbol(avatarProps.identity, symbol);
+  const { back, front, pin, fit } = avatarDetail(figure, flag, behind);
   const { box } = AVATAR_SIZES[avatarProps.size] || AVATAR_SIZES.md;
   // 1em = el tamaño de la foto. isolation: el detalle de atrás no se mete
   // debajo de lo que haya detrás de la foto.
@@ -67,14 +72,9 @@ export function IdentityAvatar({ shadow, ...avatarProps }) {
     fontSize: `${box}px`,
     lineHeight: 1,
   };
-  return (
-    <span style={{ display: "block", ...wrapStyle }}>
-      {back && <span style={layerStyle(back)} aria-hidden="true" />}
-      {shadow && !avatarProps.momentRing && (
-        <span style={{ position: "absolute", inset: 0, borderRadius: "50%", boxShadow: shadow }} aria-hidden="true" />
-      )}
-      <Avatar {...avatarProps} />
-      {front && <span style={layerStyle(front)} aria-hidden="true" />}
+  const onTop = (
+    <>
+      {front && <span style={layerStyle(front, fit)} aria-hidden="true" />}
       {pin && (
         <span
           style={{
@@ -87,6 +87,17 @@ export function IdentityAvatar({ shadow, ...avatarProps }) {
           aria-hidden="true"
         />
       )}
+    </>
+  );
+  return (
+    <span style={{ display: "block", ...wrapStyle }}>
+      {back && <span style={layerStyle(back, fit)} aria-hidden="true" />}
+      {behind && onTop}
+      {shadow && !avatarProps.momentRing && (
+        <span style={{ position: "absolute", inset: 0, borderRadius: "50%", boxShadow: shadow }} aria-hidden="true" />
+      )}
+      <Avatar {...avatarProps} />
+      {!behind && onTop}
     </span>
   );
 }
@@ -102,8 +113,8 @@ export function ReactionStack({ reactions, max = 3, size = 26 }) {
     .slice(0, STACK_SCAN)
     .forEach(([uid, type]) => {
       if (images.length >= max) return;
-      const identity = type === "like" ? allUsers.find((u) => u.uid === uid)?.identity : "";
-      const image = artOf(type, identity);
+      const person = type === "like" ? allUsers.find((u) => u.uid === uid) : null;
+      const image = artOf(type, person?.identity, person?.symbol);
       if (!images.includes(image)) images.push(image);
     });
   return (

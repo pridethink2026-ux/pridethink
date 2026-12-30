@@ -13,9 +13,9 @@
   - symbolImage(figure, flag): símbolo de like. Sin figura, el corazón
     Pride. Con bandera, toma sus colores.
   - reactionImage(type): ficha redonda de una reacción que no es "like".
-  - avatarDetail(figure, flag): { back, front, pin }. `back` va detrás de la
-    foto y `front` encima (lienzo DETAIL_BOX); `pin`, un adorno chico con su
-    lugar.
+  - avatarDetail(figure, flag, behind): { back, front, pin, fit }. `back` va
+    detrás de la foto y `front` encima (lienzo DETAIL_BOX); `pin`, un adorno
+    chico con su lugar. Con `behind`, todo va detrás (ver BEHIND_FIT).
 
   EXCEPCIÓN INTENCIONAL a "solo colores del tema" (como las banderas de
   identityStyles.js): son dibujos con colores propios y contorno oscuro,
@@ -357,12 +357,35 @@ const SHELL = svgUrl(
   `<path d="M12 21.500C6 20.500 1.500 15.500 2 9.500C3.500 5 7.500 3 12 3S20.500 5 22 9.500C22.500 15.500 18 20.500 12 21.500Z" fill="#ffb7c9" stroke="${INK}" stroke-width="1.800"/>${line("M12 21V3.500M12 21L7 4.500M12 21L17 4.500M12 21L3 9M12 21L21 9", 1.2)}`
 );
 
-export function avatarDetail(figure, flag) {
+// El detalle detrás de la foto (tira de Momentos y foto grande del perfil):
+// nada tapa el aro, el resplandor, el nombre ni el punto de "en línea". Lo
+// que iba encima se corre hacia afuera para que asome, y lo que bajaba
+// hasta el nombre sube un poco. `fit` se aplica desde el centro de la foto.
+export const DETAIL_ORIGIN = "46.3% 56.5%";
+const BEHIND_FIT = {
+  perro: "scaleX(1.3)",
+  angel: "translateY(-5.6%)",
+  bruja: "translateY(-11%) scale(0.8)",
+  leon: "translateY(-3.7%) scale(0.9)",
+  drag: "translateY(-3.7%) scale(0.86)",
+  vampiro: "translateY(-15%)",
+};
+const behindPin = (place) => {
+  if (place === PINS.fenix) return { ...place, top: "-0.38em" };
+  if (place === CORNER_LEFT) return { ...place, left: "-0.1em", top: "-0.31em" };
+  return { left: "0.72em", top: "-0.21em", size: "0.44em", turn: 12 };
+};
+
+export function avatarDetail(figure, flag, behind = false) {
   const key = SYMBOLS[figure] ? figure : "pride";
   const place = PINS[key];
   return {
     back: BACK[key] || null,
-    front: FRONT[key] || null,
-    pin: place ? { ...place, image: key === "sirena" ? SHELL : symbolImage(key, flag) } : null,
+    // Los bigotes de la nutria van sobre la cara: detrás no se verían.
+    front: behind && key === "nutria" ? null : FRONT[key] || null,
+    fit: behind ? BEHIND_FIT[key] : undefined,
+    pin: place
+      ? { ...(behind ? behindPin(place) : place), image: key === "sirena" ? SHELL : symbolImage(key, flag) }
+      : null,
   };
 }

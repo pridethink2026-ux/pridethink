@@ -1,4 +1,4 @@
-import React, { useState, useEffect, Suspense } from "react";
+import React, { useState, useEffect, useCallback, Suspense } from "react";
 import { auth, db, clearLocalData } from "./firebase";
 import { signOut, onAuthStateChanged } from "firebase/auth";
 import { clearAvatarImages } from "./avatarImages";
@@ -19,6 +19,9 @@ import {
   serverTimestamp,
 } from "firebase/firestore";
 import Avatar from "./Avatar";
+import { IdentityAvatar, IdentitySymbol } from "./IdentityParts";
+import { NO_SYMBOL, cleanSymbol, readSymbol } from "./identityStyles";
+import MySymbolScreen from "./MySymbolScreen";
 import ProfilePhotoUploader from "./ProfilePhotoUploader";
 import ImageViewer from "./ImageViewer";
 import { PostCard } from "./Feed";
@@ -163,9 +166,53 @@ function PushSettings({ uid, showText, onToggleShowText }) {
   );
 }
 
+// Punto 150, fase 4: "Mi símbolo" (ver MySymbolScreen.jsx).
+function SymbolSetting({ user, uid, onSave }) {
+  const { t } = useLanguage();
+  const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  const chosen = cleanSymbol(user.symbol);
+  const name =
+    chosen === NO_SYMBOL
+      ? t("symbol.none")
+      : t(`symbol.${readSymbol(user.identity, chosen).figure || "heart"}`);
+
+  return (
+    <div style={styles.privacyRow}>
+      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
+        <IdentitySymbol identity={user.identity} symbol={chosen} size={36} />
+        <div>
+          <p style={{ ...styles.privacyText, margin: 0, fontWeight: 600 }}>{t("symbol.title")}</p>
+          <p style={styles.privacyHint}>{chosen ? name : `${t("symbol.auto")}: ${name}`}</p>
+        </div>
+      </div>
+      <button
+        type="button"
+        style={{ ...styles.chip(false), minHeight: "44px", flexShrink: 0 }}
+        aria-label={`${t("symbol.change")}: ${t("symbol.title")}`}
+        onClick={() => setOpen(true)}
+      >
+        {t("symbol.change")}
+      </button>
+      {open && (
+        <MySymbolScreen
+          user={user}
+          uid={uid}
+          onClose={close}
+          onSave={(symbol) => {
+            close();
+            if (symbol !== chosen) onSave(symbol);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
 function ProfileView({
   user,
   uid,
+  onSaveSymbol,
   onLogout,
   onEdit,
   onTogglePrivacy,
@@ -222,11 +269,15 @@ function ProfileView({
 
       {profileTab === "info" && (
         <>
-          <div style={styles.profileHeader}>
-            <Avatar
+          {/* marginTop: lugar para el detalle más alto (sombrero, cuerno), que
+              si no taparía las pestañas. */}
+          <div style={{ ...styles.profileHeader, marginTop: "34px" }}>
+            <IdentityAvatar
+              behind
               uid={uid}
               name={user.displayName || user.identity}
               identity={user.identity}
+              symbol={user.symbol}
               photoURL={user.photoURL}
               size="lg"
               // Tocar la foto la abre en grande (como en UserProfile.jsx,
@@ -303,6 +354,8 @@ function ProfileView({
                 <span style={styles.fieldValue}>{formatMonthYear(user.joinedAt, t)}</span>
               </div>
             )}
+
+            <SymbolSetting user={user} uid={uid} onSave={onSaveSymbol} />
 
             <div style={styles.privacyRow}>
               <div>
@@ -627,6 +680,20 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
     }
   };
 
+  // Punto 150, fase 4: "Mi símbolo". Solo este campo; el texto de la
+  // identidad no cambia. Vacío = automático. Los demás lo reciben con el
+  // perfil (AllUsersContext), sin lecturas aparte.
+  const handleSaveSymbol = async (symbol) => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) return;
+    setUser({ ...user, symbol });
+    try {
+      await setDoc(doc(db, "users", uid), { symbol }, { merge: true });
+    } catch (err) {
+      setUser(user); // revierte si falla
+    }
+  };
+
   const handleTogglePrivacy = async (newValue) => {
     const uid = auth.currentUser?.uid;
     if (!uid) return;
@@ -810,6 +877,7 @@ export default function AuthProfile({ onOpenProfile, onOpenSaved }) {
           <ProfileView
             user={user}
             uid={auth.currentUser?.uid}
+            onSaveSymbol={handleSaveSymbol}
             onLogout={handleLogout}
             onEdit={() => setStep("identity")}
             onTogglePrivacy={handleTogglePrivacy}

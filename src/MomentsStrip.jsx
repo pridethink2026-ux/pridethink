@@ -1,7 +1,7 @@
 import React, { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { collection, doc } from "firebase/firestore";
 import { db } from "./firebase";
-import Avatar from "./Avatar";
+import { IdentityAvatar } from "./IdentityParts";
 import ImageEditor from "./ImageEditor";
 import MediaPickerMenu from "./MediaPickerMenu";
 import MomentTextEditor from "./MomentTextEditor";
@@ -113,14 +113,14 @@ const styles = {
   // De lado a lado de la pantalla: (50vw - 50%) es lo que falta desde la
   // columna del Muro hasta el borde; el mismo espacio va por dentro, así el
   // primer círculo queda alineado con las tarjetas. Arriba y abajo hay
-  // lugar para el resplandor (hasta 22px) y la flotación, que el scroll
-  // recortaría.
+  // lugar para el resplandor (hasta 22px), el detalle de la identidad (hasta
+  // 30px, el sombrero y el cuerno) y la flotación, que el scroll recortaría.
   row: {
     display: "flex",
     gap: "14px",
     overflowX: "auto",
     margin: "-12px calc(50% - 50vw) 0",
-    padding: "28px calc(50vw - 50%) 10px",
+    padding: "34px calc(50vw - 50%) 10px",
   },
   item: {
     display: "flex",
@@ -563,10 +563,12 @@ export default function MomentsStrip({ currentUid, myProfile }) {
             role="button"
             aria-label={hasMine ? t("moments.viewMine") : t("moments.add")}
           >
-            <Avatar
+            <IdentityAvatar
+              behind
               uid={currentUid}
               name={myProfile?.displayName}
               identity={myProfile?.identity}
+              symbol={myProfile?.symbol}
               photoURL={myProfile?.photoURL}
               size="lg"
               momentRing={hasMine ? "seen" : null}
@@ -596,10 +598,12 @@ export default function MomentsStrip({ currentUid, myProfile }) {
           return (
             <button key={a.uid} type="button" style={styles.item} onClick={() => openViewer(a.uid)}>
               <div className={floatClass} style={floatStyle(i + 1, floatPaused)}>
-                <Avatar
+                <IdentityAvatar
+                  behind
                   uid={a.uid}
                   name={user?.displayName}
                   identity={user?.identity}
+                  symbol={user?.symbol}
                   photoURL={user?.photoURL}
                   size="lg"
                   momentRing={a.state}

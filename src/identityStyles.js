@@ -210,6 +210,27 @@ export function readIdentity(identityText) {
   return result;
 }
 
+// "Mi símbolo" (punto 150, fase 4): lo que la persona escogió a mano, en
+// `users/{uid}.symbol`. Una figura de SYMBOLS, NO_SYMBOL (corazón y casa
+// normal) o vacío (automático: sale de la identidad).
+export const SYMBOLS = Object.keys(FIGURES);
+export const NO_SYMBOL = "none";
+
+// Las reglas no limitan este campo: aquí se acepta solo lo de la lista, y
+// cualquier otra cosa cuenta como automático.
+export function cleanSymbol(symbol) {
+  return symbol === NO_SYMBOL || SYMBOLS.includes(symbol) ? symbol : "";
+}
+
+// Como readIdentity, pero respeta el símbolo escogido. La bandera sale
+// siempre de la identidad.
+export function readSymbol(identityText, symbol) {
+  const read = readIdentity(identityText);
+  const chosen = cleanSymbol(symbol);
+  if (!chosen) return read;
+  return { figure: chosen === NO_SYMBOL ? null : chosen, flag: read.flag };
+}
+
 export function getIdentityColors(identityText) {
   return FLAG_BY_NAME.get(readIdentity(identityText).flag)?.colors || null;
 }

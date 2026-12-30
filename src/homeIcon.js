@@ -17,7 +17,7 @@
     activo (var(--accent) / var(--accent2) de themes.js) en vez de esto.
 */
 
-import { readIdentity, getIdentityColors } from "./identityStyles";
+import { readSymbol, getIdentityColors } from "./identityStyles";
 
 const SHAPE_BY_FIGURE = {
   reina: "castle",
@@ -51,7 +51,8 @@ const SHAPE_BY_FIGURE = {
   estrella: "observatory",
 };
 
-export function getHomeIcon(identityText) {
-  const { figure } = readIdentity(identityText);
+// symbol: el que la persona escogio en "Mi simbolo" (fase 4), si escogio.
+export function getHomeIcon(identityText, symbol) {
+  const { figure } = readSymbol(identityText, symbol);
   return { shape: SHAPE_BY_FIGURE[figure] || "house", colors: getIdentityColors(identityText) };
 }

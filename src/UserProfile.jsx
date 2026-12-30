@@ -11,7 +11,7 @@ import {
   where,
 } from "firebase/firestore";
 import { followUser, unfollowUser } from "./follows";
-import Avatar from "./Avatar";
+import { IdentityAvatar } from "./IdentityParts";
 import { PostCard } from "./Feed";
 import { notify, formatMonthYear } from "./utils";
 import FollowListModal from "./FollowListModal";
@@ -362,10 +362,12 @@ export default function UserProfile({ uid, onBack, onOpenProfile }) {
 
         <div style={styles.header}>
           <div style={{ display: "flex", justifyContent: "center" }}>
-            <Avatar
+            <IdentityAvatar
+              behind
               uid={uid}
               name={profileUser.displayName || profileUser.identity}
               identity={profileUser.identity}
+              symbol={profileUser.symbol}
               photoURL={profileUser.photoURL}
               size="lg"
               online={isEffectivelyOnline(presence)}

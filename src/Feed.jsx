@@ -755,7 +755,8 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
         <IdentityAvatar
           uid={comment.authorId}
           name={comment.authorName || comment.authorIdentity}
-          identity={comment.authorIdentity}
+          identity={commentAuthor ? commentAuthor.identity : comment.authorIdentity}
+          symbol={commentAuthor?.symbol}
           photoURL={commentAuthor?.photoURL}
           size="sm"
           onClick={() => onOpenProfile(comment.authorId)}
@@ -777,9 +778,9 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
             aria-pressed={!!myReaction}
           >
             {myReaction ? (
-              <ReactionArt type={myReaction} identity={myProfile?.identity} size={22} />
+              <ReactionArt type={myReaction} identity={myProfile?.identity} symbol={myProfile?.symbol} size={22} />
             ) : (
-              <IdentitySymbol identity={myProfile?.identity} size={22} muted />
+              <IdentitySymbol identity={myProfile?.identity} symbol={myProfile?.symbol} size={22} muted />
             )}
             {reactionCount > 0 && reactionCount}
             {/* Solo si alguien más reaccionó: la tuya ya se ve. */}
@@ -787,7 +788,9 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
           </button>
           {pickerOpen && (
             <ReactionPicker
-              renderIcon={(type) => <ReactionArt type={type} identity={myProfile?.identity} size={32} />}
+              renderIcon={(type) => (
+                <ReactionArt type={type} identity={myProfile?.identity} symbol={myProfile?.symbol} size={32} />
+              )}
               myReaction={myReaction}
               onSelect={(type) => {
                 setMyReaction(type);
@@ -1128,7 +1131,10 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
         <IdentityAvatar
           uid={post.authorId}
           name={post.authorName || post.authorIdentity}
-          identity={post.authorIdentity}
+          // El dibujo sale del perfil de hoy, también en publicaciones viejas
+          // (fase 4); el texto de abajo sigue siendo el de cuando publicó.
+          identity={author ? author.identity : post.authorIdentity}
+          symbol={author?.symbol}
           photoURL={author?.photoURL}
           size="post"
           shadow="0 0 0 2px var(--post-halo, var(--bg)), var(--post-drop)"
@@ -1207,9 +1213,9 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
     <span style={{ position: "relative" }}>
       <span className={likePop ? "pt-like-pop" : undefined} style={{ display: "block" }}>
         {myReaction ? (
-          <ReactionArt type={myReaction} identity={myProfile?.identity} size={size} />
+          <ReactionArt type={myReaction} identity={myProfile?.identity} symbol={myProfile?.symbol} size={size} />
         ) : (
-          <IdentitySymbol identity={myProfile?.identity} size={size} muted />
+          <IdentitySymbol identity={myProfile?.identity} symbol={myProfile?.symbol} size={size} muted />
         )}
       </span>
       {likePop &&
@@ -1342,7 +1348,9 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               // que mover el mouse de uno a otro no pase por una "zona
               // muerta" fuera de ambos que dispare el cierre por accidente.
               <ReactionPicker
-                renderIcon={(type) => <ReactionArt type={type} identity={myProfile?.identity} size={32} />}
+                renderIcon={(type) => (
+                  <ReactionArt type={type} identity={myProfile?.identity} symbol={myProfile?.symbol} size={32} />
+                )}
                 myReaction={myReaction}
                 onSelect={(type) => {
                   setMyReaction(type);

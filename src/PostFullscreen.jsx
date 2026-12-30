@@ -1135,7 +1135,9 @@ export default function PostFullscreen({
           </button>
           {pickerOpen && (
             <ReactionPicker
-              renderIcon={(type) => <ReactionArt type={type} identity={myProfile?.identity} size={32} />}
+              renderIcon={(type) => (
+                <ReactionArt type={type} identity={myProfile?.identity} symbol={myProfile?.symbol} size={32} />
+              )}
               myReaction={like.mine}
               onSelect={(type) => {
                 like.pick(type);

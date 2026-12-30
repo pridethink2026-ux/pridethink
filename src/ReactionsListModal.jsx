@@ -122,6 +122,7 @@ export default function ReactionsListModal({ reactions, currentUid, myProfile, o
                 uid={uid}
                 name={profile?.displayName || profile?.identity}
                 identity={profile?.identity}
+                symbol={profile?.symbol}
                 photoURL={profile?.photoURL}
                 size="md"
               />
@@ -129,7 +130,7 @@ export default function ReactionsListModal({ reactions, currentUid, myProfile, o
                 <span style={styles.name}>{profile?.displayName || t("chat.defaultName")}</span>
                 <span style={styles.identity}>{profile?.identity}</span>
               </span>
-              <ReactionArt type={type} identity={profile?.identity} size={32} />
+              <ReactionArt type={type} identity={profile?.identity} symbol={profile?.symbol} size={32} />
             </button>
           ))}
           {hidden > 0 && (
