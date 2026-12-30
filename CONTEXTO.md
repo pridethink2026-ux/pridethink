@@ -1562,7 +1562,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
         - Autor, imagen y botones caben juntos entre la zona de la hora y la barra de abajo: `--post-max-h` en `index.css` (explica la cuenta). **Si cambia el alto de la barra de abajo, de la fila de botones o lo que sobresale el autor, hay que cambiar ahí los 161px.** Usa `svh`: no cambia al deslizar, sin saltos.
         - Sonido y tiempo DENTRO del video, abajo a la derecha. El autor sobresale 26px (eran 34). Botones a 8px de la imagen. El texto va debajo de los botones, en 2 renglones con "más".
         - Abrir a pantalla completa: tocando la imagen; el lector de pantalla lo anuncia ("Pantalla completa" o "Ver foto").
-    - **FASE 4 ("Mi símbolo"): HECHA (2026-12-29), falta que Rorby la pruebe en sus teléfonos.** Camino elegido por Rorby: **sin tocar reglas ni funciones**. Nuevo: `MySymbolScreen.jsx`. Cambian: `identityStyles.js`, `identityArt.js`, `IdentityParts.jsx`, `homeIcon.js`, `HomeNavIcon.jsx`, `App.js`, `Feed.jsx`, `PostFullscreen.jsx`, `ReactionsListModal.jsx`, `MomentsStrip.jsx`, `AuthProfile.jsx`, `UserProfile.jsx`, `translations.js` (`symbol.…`).
+    - **FASE 4 ("Mi símbolo"): HECHA, PROBADA y APROBADA por Rorby en iPhone y Android (2026-12-29, "quedó bien").** Camino elegido por Rorby: **sin tocar reglas ni funciones**. Nuevo: `MySymbolScreen.jsx`. Cambian: `identityStyles.js`, `identityArt.js`, `IdentityParts.jsx`, `homeIcon.js`, `HomeNavIcon.jsx`, `App.js`, `Feed.jsx`, `PostFullscreen.jsx`, `ReactionsListModal.jsx`, `MomentsStrip.jsx`, `AuthProfile.jsx`, `UserProfile.jsx`, `translations.js` (`symbol.…`).
         - Perfil → "Mi símbolo" → Cambiar: Automático, los 29 dibujos y "Sin símbolo" (corazón y casa normal). Arriba se ve cómo quedan la foto, el like y el ícono del Muro antes de guardar.
         - Se guarda solo en `users/{uid}.symbol`: vacío o ausente = automático (sale de la identidad), `"none"` = sin símbolo, o una clave de `SYMBOLS` (`identityStyles.js`). No cambia el texto de la identidad. Uno escogido a mano se queda aunque cambie la identidad; los colores de la bandera salen siempre de la identidad, también con "Sin símbolo".
         - **Al leerlo pasa siempre por `cleanSymbol`/`readSymbol`:** cualquier valor fuera de la lista cuenta como automático. No usar `user.symbol` directo para dibujar.
@@ -1571,7 +1571,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
         - El detalle en la foto ahora sale también en la tira de Momentos y en la foto grande del perfil, propio y ajeno, con `behind` (`IdentityAvatar`): va DETRÁS de la foto para no tapar el aro, el resplandor, el destello, el nombre, el "+" ni el punto de "en línea" (lugares en `BEHIND_FIT` y `behindPin`, `identityArt.js`). Chat, Tienda y buscador siguen con la foto sola.
         - Una figura nueva necesita además su nombre `symbol.<clave>` en los dos idiomas.
         - Revisada en una copia con Firebase simulado (teléfono y computadora, los 7 temas y Navidad, español e inglés).
-    - **FASE 3 (medidas de las fotos nuevas): HECHA y PROBADA por Rorby (2026-12-29).** Camino A, elegido por Rorby: **sin tocar reglas ni funciones**. `photoRatios.js`, `MultiImageUploader.jsx`, `ImageEditor.jsx`, `Feed.jsx`, `PostVideo.jsx`.
+    - **FASE 3 (medidas de las fotos nuevas): HECHA, PROBADA y APROBADA por Rorby (2026-12-29).** Camino A, elegido por Rorby: **sin tocar reglas ni funciones**. `photoRatios.js`, `MultiImageUploader.jsx`, `ImageEditor.jsx`, `Feed.jsx`, `PostVideo.jsx`.
         - La medida va al final del nombre del archivo: `img_{N}_{hora}_{ancho}x{alto}.jpg` (`sizeInName` en `MultiImageUploader.jsx`, solo el Muro, al publicar y al editar; la Tienda sigue igual). Es la de la foto final, ya girada y recortada. No lleva el nombre original ni datos personales.
         - Al leerla (`ratioInName`): solo vale entre 0.1 y 10. Si falta o es rara, 4:5 hasta que carga, como antes. La medida real, ya recordada en el teléfono, manda siempre sobre la del nombre.
         - Los videos ya guardaban sus medidas en el post, ya giradas; una rara ahora cuenta como 9:16 (`videoRatio`).
@@ -1583,8 +1583,12 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 
 ## Pendientes / ideas para seguir
 
-- **PRÓXIMA SESIÓN (anotado el 2026-12-28, en este orden):**
-    1. **Publicaciones del Muro:** fases 1, 2 y 3 probadas; probar la fase 4 ("Mi símbolo") en los teléfonos y seguir con las **fases 5 a 7** (ver el punto 150: diseño aprobado, decisiones y vista previa). Cada fase espera el OK de Rorby.
+- **PRÓXIMA SESIÓN (anotado el 2026-12-29, en este orden):**
+    1. **Publicaciones del Muro (punto 150: diseño aprobado, decisiones y vista previa):** fases 1, 2, 3 y 4 probadas y aprobadas por Rorby. Siguen, cada una con el OK de Rorby:
+        - **Fase 5:** abanico de reacciones, también en el Chat y la Tienda.
+        - **Fase 6:** compartir a un chat con tarjeta.
+        - **Fase 7:** compartir en el Muro, con permiso del autor.
+        - **Antes de cambiar nada, explicar primero si tocan reglas y avisar a Ernesto.**
     2. **Unicornio de Pinky con galope real en 3D** (hoy lo dibuja `PetalsLayer.jsx`). Primero una vista previa.
     3. Después, **un detalle nuevo para cada uno de los otros temas**.
 - **Color del botón "Eliminar" al deslizar un chat** (anotado el 2026-12-28, visto en el punto 146). `--danger` y `--on-danger` solo están definidas en Pinky y Classic: faltan en Violet Night, Rainbow, Ocean, Sunset, Angel y en Special Pride (`themes.js`). También las usa el texto de error al editar en el Muro (`Feed.jsx`).
