@@ -295,10 +295,11 @@ code {
    deslizar. 161px = barra de abajo 57 + autor que sobresale 38
    (--post-top) + separación 8 + botones 50 + respiro 8. svh no cambia al
    esconderse la barra del navegador: no hay saltos. En teléfonos chicos no
-   baja de lo que mide un 9:16 al 78 % del ancho.
-   --r: ancho / alto. Las pantallas tienen 24px de margen: en el teléfono la publicación se come 16 (--post-bleed). Quien la ponga en otro
-   lugar (la tarjeta del perfil propio, AuthProfile.jsx) cambia --post-bleed
-   y --post-width.
+   baja de lo que mide un 9:16 al 70 % del ancho.
+   --r: ancho / alto. Las pantallas tienen 24px de margen: en el teléfono la
+   publicación se come 16 (--post-bleed). Quien la ponga en otro lugar (la
+   tarjeta del perfil propio, AuthProfile.jsx) cambia --post-bleed y
+   --post-width.
    Sin transform ni overflow aquí: los avisos a pantalla completa de la
    publicación (compartir, reportar, visor) son position: fixed. */
 .pt-post {
@@ -306,7 +307,7 @@ code {
   --post-w: var(--post-width, min(592px, calc(100vw - 16px)));
   --post-top: 38px;
   --post-bars: calc(161px + env(safe-area-inset-top, 0px) + env(safe-area-inset-bottom, 0px));
-  --post-max-h: max(calc(100vh - var(--post-bars)), calc(78vw * 16 / 9));
+  --post-max-h: max(calc(100vh - var(--post-bars)), calc(70vw * 16 / 9));
   --post-row-h: 360px;
   --post-drop: 0 10px 24px rgba(var(--shadow-rgb), 0.36);
   --post-chip: 0 0 0 1px var(--border), 0 5px 14px rgba(var(--shadow-rgb), 0.3);
@@ -317,7 +318,7 @@ code {
 
 @supports (height: 100svh) {
   .pt-post {
-    --post-max-h: max(calc(100svh - var(--post-bars)), calc(78vw * 16 / 9));
+    --post-max-h: max(calc(100svh - var(--post-bars)), calc(70vw * 16 / 9));
   }
 }
 
