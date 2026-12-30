@@ -1,4 +1,4 @@
-import React, { useCallback, useRef, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ref, uploadBytes, getDownloadURL, deleteObject } from "firebase/storage";
 import { storage, IMAGE_UPLOAD_METADATA } from "./firebaseStorage";
 import { useLanguage } from "./LanguageContext";
@@ -88,7 +88,9 @@ export function ShopLogo({ shop, size = 72 }) {
   );
 }
 
-export default function ShopLogoPicker({ shop }) {
+// onBusyChange(busy) (opcional): avisa mientras se sube o se quita el logo,
+// para que ShopSetupScreen no diga "Todo guardado" antes de tiempo.
+export default function ShopLogoPicker({ shop, onBusyChange }) {
   const { t } = useLanguage();
   const inputRef = useRef(null);
   const btnRef = useRef(null);
@@ -97,6 +99,10 @@ export default function ShopLogoPicker({ shop }) {
   const [editingFile, setEditingFile] = useState(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = useCallback(() => setMenuOpen(false), []);
+
+  useEffect(() => {
+    if (onBusyChange) onBusyChange(busy);
+  }, [busy, onBusyChange]);
 
   const folder = `shopLogos/${shop.id}/`;
 

@@ -92,8 +92,41 @@ const styles = {
     fontSize: "13px",
     lineHeight: 1.4,
   }),
-  saveBtn: (disabled) => ({
-    padding: "10px 20px",
+  // Apagado (nada que guardar o guardando): gris, con borde y sin el
+  // degradado, para que no parezca un botón que se puede tocar.
+  saveBtn: (disabled) =>
+    disabled
+      ? {
+          padding: "10px 20px",
+          borderRadius: "12px",
+          border: "1px dashed var(--border)",
+          background: "var(--surface-alt)",
+          boxShadow: "none",
+          color: "var(--text-muted)",
+          fontWeight: 600,
+          fontSize: "14px",
+          cursor: "not-allowed",
+        }
+      : {
+          padding: "10px 20px",
+          borderRadius: "12px",
+          border: "1px solid transparent",
+          background: "var(--gradient-primary)",
+          boxShadow: "var(--button-shine)",
+          color: "var(--on-primary)",
+          fontWeight: 700,
+          fontSize: "14px",
+          cursor: "pointer",
+        },
+  actions: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: "10px", flexWrap: "wrap" },
+  status: { display: "flex", alignItems: "center", gap: "10px", flexWrap: "wrap", marginLeft: "auto" },
+  statusText: (done) => ({
+    fontSize: "13px",
+    fontWeight: 600,
+    color: done ? "var(--accent)" : "var(--text-muted)",
+  }),
+  doneBtn: {
+    padding: "10px 22px",
     borderRadius: "12px",
     border: "none",
     background: "var(--gradient-primary)",
@@ -101,9 +134,8 @@ const styles = {
     color: "var(--on-primary)",
     fontWeight: 700,
     fontSize: "14px",
-    cursor: disabled ? "default" : "pointer",
-    opacity: disabled ? "var(--disabled-opacity)" : 1,
-  }),
+    cursor: "pointer",
+  },
 };
 
 export default function ShopSetupScreen({ currentUid, shop, onBack }) {
@@ -112,7 +144,10 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
   const [name, setName] = useState(shop?.name || "");
   const [description, setDescription] = useState(shop?.description || "");
   const [saving, setSaving] = useState(false);
-  const [notice, setNotice] = useState(null); // { text, isError }
+  // { kind: "error", text } o { kind: "created" } (tienda recién creada:
+  // invita a subir el logo y se va solo cuando ya hay logo).
+  const [notice, setNotice] = useState(null);
+  const [logoBusy, setLogoBusy] = useState(false);
 
   // Al crearla, llega la tienda nueva: se toman sus datos guardados.
   const shopId = shop?.id;
@@ -128,13 +163,22 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
     isEdit &&
     normalizeShopName(name) === shop.name &&
     normalizeShopDescription(description) === (shop.description || "");
+  // "Todo guardado": la tienda existe, el texto es el guardado y no se
+  // está guardando nada (ni el texto ni el logo).
+  const allSaved = unchanged && !saving && !logoBusy;
+
+  // Al escribir se borra el aviso de error (el de "creada" se queda).
+  const onField = (setter) => (e) => {
+    setter(e.target.value);
+    setNotice((n) => (n && n.kind === "error" ? null : n));
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (saving || unchanged || !currentUid) return;
     const problem = validateShop({ name, description });
     if (problem) {
-      setNotice({ text: t(problem, { min: 3, max: SHOP_NAME_MAX, maxDescription: SHOP_DESCRIPTION_MAX }), isError: true });
+      setNotice({ kind: "error", text: t(problem, { min: 3, max: SHOP_NAME_MAX, maxDescription: SHOP_DESCRIPTION_MAX }) });
       return;
     }
     setSaving(true);
@@ -142,16 +186,15 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
     try {
       if (isEdit) {
         await updateShop(shop, { name, description });
-        setNotice({ text: t("store.shop.saved"), isError: false });
       } else {
         await createShop(currentUid, { name, description });
-        setNotice({ text: t("store.shop.created"), isError: false });
+        setNotice({ kind: "created" });
       }
     } catch (err) {
       console.error("tienda: no se pudo guardar", err.code || err.message);
       setNotice({
+        kind: "error",
         text: err instanceof ShopNameTakenError ? t("store.shop.errorNameTaken") : t("store.shop.errorSave"),
-        isError: true,
       });
     } finally {
       setSaving(false);
@@ -173,7 +216,7 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
         {isEdit && (
           <div style={styles.card}>
             <span style={styles.label}>{t("store.shop.logoLabel")}</span>
-            <ShopLogoPicker shop={shop} />
+            <ShopLogoPicker shop={shop} onBusyChange={setLogoBusy} />
           </div>
         )}
 
@@ -191,7 +234,7 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
             value={name}
             maxLength={SHOP_NAME_MAX + 10}
             placeholder={t("store.shop.namePlaceholder")}
-            onChange={(e) => setName(e.target.value)}
+            onChange={onField(setName)}
           />
           <p style={styles.hint}>{t("store.shop.nameHint")}</p>
 
@@ -207,19 +250,47 @@ export default function ShopSetupScreen({ currentUid, shop, onBack }) {
             value={description}
             maxLength={SHOP_DESCRIPTION_MAX + 20}
             placeholder={t("store.shop.descriptionPlaceholder")}
-            onChange={(e) => setDescription(e.target.value)}
+            onChange={onField(setDescription)}
           />
           <p style={styles.hint}>{t("store.shop.contactHint")}</p>
 
-          {notice && (
-            <p style={styles.notice(notice.isError)} role={notice.isError ? "alert" : "status"}>
+          {notice && notice.kind === "error" && (
+            <p style={styles.notice(true)} role="alert">
               {notice.text}
             </p>
           )}
+          {notice && notice.kind === "created" && !shop?.logoUrl && (
+            <p style={styles.notice(false)} role="status">
+              {t("store.shop.created")}
+            </p>
+          )}
 
-          <button type="submit" style={styles.saveBtn(saving || unchanged)} disabled={saving || unchanged}>
-            {saving ? t("store.shop.saving") : isEdit ? t("store.shop.save") : t("store.shop.create")}
-          </button>
+          <div style={styles.actions}>
+            <button
+              type="submit"
+              style={styles.saveBtn(saving || unchanged)}
+              disabled={saving || unchanged}
+              aria-disabled={saving || unchanged}
+            >
+              {saving ? t("store.shop.saving") : isEdit ? t("store.shop.save") : t("store.shop.create")}
+            </button>
+            {isEdit && (
+              <div style={styles.status} role="status">
+                {allSaved ? (
+                  <>
+                    <span style={styles.statusText(true)}>✓ {t("store.shop.allSaved")}</span>
+                    <button type="button" style={styles.doneBtn} onClick={onBack}>
+                      {t("store.shop.done")}
+                    </button>
+                  </>
+                ) : (
+                  <span style={styles.statusText(false)}>
+                    {saving || logoBusy ? t("store.shop.saving") : t("store.shop.unsaved")}
+                  </span>
+                )}
+              </div>
+            )}
+          </div>
         </form>
       </div>
     </div>
