@@ -1,45 +1,93 @@
 /*
   shopContact.js — punto 151, Tienda Fase 1, parte 1A
   ---------------------------------------------------
-  Decisión de Ernesto (2026-12-30): el nombre y la descripción de una
-  tienda no pueden tener teléfonos, correos, enlaces ni @usuarios (toda
-  venta pasa dentro de Pridethink). Por ahora SOLO lo revisa la app, para
-  avisar antes de guardar; el filtro del servidor va en su propia fase
-  (las reglas solo cierran los caracteres @ / : < > del nombre).
+  El nombre y la descripción de una tienda, y los textos de productos y
+  catálogos, no pueden tener teléfonos, correos, enlaces ni @usuarios
+  (toda venta pasa dentro de Pridethink). Decisión de Ernesto
+  (2026-12-30).
 
-  findContactInfo(texto) devuelve qué encontró ("email", "link", "phone",
-  "handle" o "app") o null. Es a propósito estricto: es mejor pedir que
-  se cambie una frase que dejar pasar un contacto.
+  Desde la revisión en el servidor (2026-12-31) lo decide el SERVIDOR
+  (functions/shopText.js). Aquí está la MISMA lógica (copia; una prueba
+  compara las dos) solo para avisar antes de guardar: la app avisa y no
+  deja guardar lo que el servidor bloquearía. Lo dudoso (por ejemplo 8
+  cifras que podrían ser un modelo) sí se guarda y va a revisión a mano.
+  Rangos de años, fechas, tallas, medidas y modelos no cuentan.
+
+  findContactInfo(texto) devuelve qué encontró ("email", "link",
+  "handle" o "phone") o null.
 */
 
+// --- Copia de functions/shopText.js (no cambiar solo una) ---------------
 const EMAIL = /[^\s@]+\s*(@|\(at\)|\barroba\b)\s*[^\s@]+\s*(\.|\bpunto\b)\s*[a-z]{2,}/i;
-
-// http://, www., wa.me/t.me y "algo.com" (o con espacios: "algo . com",
-// "algo punto com").
 const TLDS =
   "com|net|org|mx|co|io|app|me|ly|link|shop|store|online|site|info|biz|us|es|ar|cl|pe|gg|tv|xyz|page|bio";
 const LINK = new RegExp(
   `(https?:\\/\\/|www\\.|\\b(wa|t)\\.me\\b|[a-z0-9-]\\s*(\\.|\\bpunto\\b)\\s*(${TLDS})\\b)`,
   "i"
 );
-
-// 8 o más dígitos seguidos, aunque estén separados por espacios, puntos,
-// guiones o paréntesis (un número de teléfono).
-const PHONE = /(\+?\d[\s().-]*){8,}/;
-
-// @usuario
 const HANDLE = /(^|[^\w])@[\w.]{2,}/;
+const APPS = /\b(whats\s?app|wasap|wsp|telegram|instagram|insta|facebook|tiktok|snapchat|onlyfans|signal|wechat|discord|messenger)\b/i;
+// Palabras que dicen "contáctame": con ellas, un número es un teléfono.
+const CONTACT_WORDS =
+  /\b(ll[aá]m(a|e|ame|enos|anos)|escr[ií]b(e|eme|enos|ame)|tel[eé]fono|tel|cel|celular|m[oó]vil|whats\s?app|wasap|wsp|contact(o|ame|anos)?|m[aá]ndame|n[uú]mero|inbox|dm|call|text|phone)\b/i;
+// Palabras de tallas antes de una lista de números chicos.
+const SIZE_WORDS = /\b(tallas?|sizes?|n[uú]meros|n[°º]s?|eu|us|uk)\b[\s:.]*$/i;
+// Una unidad justo después del número: es una medida.
+const UNIT_AFTER = /^\s*(cm|mm|m|km|kg|g|gr|mg|ml|l|lt|oz|lb|lbs|in|pulg|pulgadas|"|''|w|v|mah|gb|tb|mb|hz|%)\b/i;
 
-// Nombres de apps de mensajes o redes para llevar la venta afuera.
-const APPS = /\b(whats\s?app|wasap|wsp|telegram|instagram|facebook|tiktok|snapchat|onlyfans)\b/i;
+// Grupos de cifras que pueden ser un teléfono: cifras con espacios,
+// puntos, guiones, barras o paréntesis entre medio.
+const NUMBER_RUN = /\+?\(?\d[\d\s().\-/]*\d\)?/g;
+
+function digitsOf(s) {
+  return (s.match(/\d/g) || []).length;
+}
+
+// Qué es un grupo de 8 o más cifras: "ok", "block" o "doubt".
+function classifyNumber(run, before, after, fromImage) {
+  const trimmed = run.trim();
+  const groups = trimmed.split(/[^\d]+/).filter(Boolean);
+  const digits = digitsOf(trimmed);
+  // Rango de años o fecha.
+  if (/^(19|20)\d{2}\s*[-–/]\s*(19|20)\d{2}$/.test(trimmed)) return "ok";
+  if (/^\d{1,2}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{4}$/.test(trimmed)) return "ok";
+  if (/^\d{4}\s*[/.-]\s*\d{1,2}\s*[/.-]\s*\d{1,2}$/.test(trimmed)) return "ok";
+  // Medida: lleva una unidad justo después.
+  if (UNIT_AFTER.test(after)) return "ok";
+  // Tallas: todos los grupos de 1 o 2 cifras, después de "talla(s)".
+  const smallGroups = groups.every((g) => g.length <= 2);
+  if (smallGroups && SIZE_WORDS.test(before)) return "ok";
+  // Código de barras en una foto.
+  if (fromImage && groups.length === 1 && digits >= 12 && digits <= 14) return "ok";
+  // Demasiadas cifras para un teléfono: un código o un número de serie.
+  if (digits > 15) return "doubt";
+  const near = `${before.slice(-25)} ${after.slice(0, 25)}`;
+  if (trimmed.startsWith("+") || CONTACT_WORDS.test(near) || APPS.test(near)) return "block";
+  if (/^\(\d{2,4}\)/.test(trimmed)) return "block";
+  return "doubt";
+}
+
+function classifyText(text, { fromImage = false } = {}) {
+  if (typeof text !== "string" || !text.trim()) return "ok";
+  if (EMAIL.test(text) || LINK.test(text) || HANDLE.test(text)) return "block";
+  let verdict = "ok";
+  for (const m of text.matchAll(NUMBER_RUN)) {
+    if (digitsOf(m[0]) < 8) continue;
+    const before = text.slice(0, m.index);
+    const after = text.slice(m.index + m[0].length);
+    const v = classifyNumber(m[0], before, after, fromImage);
+    if (v === "block") return "block";
+    if (v === "doubt") verdict = "doubt";
+  }
+  if (APPS.test(text)) verdict = "doubt";
+  return verdict;
+}
+// --- Fin de la copia ----------------------------------------------------
 
 export function findContactInfo(text) {
-  if (typeof text !== "string" || !text.trim()) return null;
+  if (classifyText(text) !== "block") return null;
   if (EMAIL.test(text)) return "email";
   if (LINK.test(text)) return "link";
-  // Un rango de años ("2025-2026") no es un teléfono.
-  if (PHONE.test(text.replace(/\b(19|20)\d\d\s*[-–]\s*(19|20)\d\d\b/g, " "))) return "phone";
   if (HANDLE.test(text)) return "handle";
-  if (APPS.test(text)) return "app";
-  return null;
+  return "phone";
 }

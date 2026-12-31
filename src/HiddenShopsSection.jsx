@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { ShopLogo } from "./ShopLogoPicker";
-import { useShop } from "./shops";
+import { publicShop, useShop } from "./shops";
 import { SHOP_NOTICES_READY, setShopNoticesEnabled, unhideShop, useHiddenShops, useShopPrefs } from "./shopSocial";
 
 /*
@@ -112,8 +112,8 @@ function HiddenShopRow({ uid, shopId }) {
   return (
     <div>
       <div style={styles.row}>
-        {shop ? <ShopLogo shop={shop} size={32} /> : <div style={{ width: 32, height: 32 }} />}
-        <span style={styles.name}>{shop === undefined ? t("common.loading") : shop ? shop.name : t("shopSocial.unavailable")}</span>
+        {publicShop(shop) ? <ShopLogo shop={publicShop(shop)} size={32} /> : <div style={{ width: 32, height: 32 }} />}
+        <span style={styles.name}>{shop === undefined ? t("common.loading") : publicShop(shop) ? publicShop(shop).name : t("shopSocial.unavailable")}</span>
         <button type="button" style={styles.btn} disabled={busy} onClick={show}>
           {t("shopSocial.unhide")}
         </button>

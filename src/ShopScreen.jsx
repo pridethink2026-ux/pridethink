@@ -3,7 +3,7 @@ import { useLanguage } from "./LanguageContext";
 import { ShopLogo } from "./ShopLogoPicker";
 import ProductPhoto from "./ProductPhoto";
 import { getProductImages } from "./storeData";
-import { useShop } from "./shops";
+import { useShop, publicShop } from "./shops";
 import { formatProductPrice } from "./shopProducts";
 import { useProductPages } from "./useProductPages";
 import ProductListFooter from "./ProductListFooter";
@@ -123,9 +123,11 @@ const styles = {
 
 export default function ShopScreen({ shopId, onBack, onOpenProduct, currentUid = null, myShopId = null, myShopReady = false }) {
   const { t } = useLanguage();
-  const shop = useShop(shopId);
-  const active = !!shop && shop.status === "active";
+  const liveShop = useShop(shopId);
   const isMine = !!myShopId && myShopId === shopId;
+  // Los demás ven lo aprobado; el dueño, lo suyo (con su estado en Mi tienda).
+  const shop = liveShop && !isMine ? publicShop(liveShop) || (liveShop.status === "active" ? { ...liveShop, inReview: true } : liveShop) : liveShop;
+  const active = !!shop && shop.status === "active" && !shop.inReview;
   const hidden = useHiddenShops(currentUid);
   const isHidden = hidden.ids.has(shopId);
   const follow = useShopFollow(isMine ? null : currentUid, shopId);
@@ -160,6 +162,8 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct, currentUid =
           <p>{t("common.loading")}</p>
         ) : shop === null || shop.status !== "active" ? (
           <p style={styles.empty}>{t("store.shopPage.notFound")}</p>
+        ) : shop.inReview ? (
+          <p style={styles.empty}>{t("store.review.shopUnavailable")}</p>
         ) : (
           <>
             <div style={styles.header}>

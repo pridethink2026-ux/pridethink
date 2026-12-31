@@ -8,7 +8,7 @@
 import { after, before, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { assertSucceeds } from "@firebase/rules-unit-testing";
-import { getTestEnv, uid } from "./helpers.mjs";
+import { approveAsServer, getTestEnv, uid } from "./helpers.mjs";
 import { seedTienda } from "../../scripts/seed-tienda.mjs";
 import { importSrc } from "../../scripts/import-src.mjs";
 
@@ -216,7 +216,8 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
     const { doc, serverTimestamp, setDoc } = await import("firebase/firestore");
     const { autoId } = await import("./helpers.mjs");
     const id = over.id || autoId();
-    return setDoc(doc(dbOf(owner), "products", id), {
+    // La app crea en "review"; el servidor lo publica (approveAsServer).
+    await setDoc(doc(dbOf(owner), "products", id), {
       shopId: shop.id,
       shopName: shop.name,
       title,
@@ -235,13 +236,14 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
       heightIn: 5,
       tier: "standard",
       catalogId: null,
-      status: "published",
+      status: "review",
       imageUrls: [],
       searchWords,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
       ...(over.imageUrls ? { imageUrls: over.imageUrls } : {}),
     });
+    await approveAsServer(env, id);
   }
 
   it("la ñ se guarda tal cual (y las reglas no aceptan cambiarla por n); al buscar, 'muneca' también encuentra 'Muñeca'", async () => {
@@ -320,7 +322,7 @@ describe("Búsqueda — la ñ y lo que las reglas aceptan o rechazan", () => {
         shopId: shop.id, shopName: shop.name, title: "Taza azul", description: "", category: "Artesanías",
         condition: "new", manufacturer: "", isPersonalDesign: false, quantity: 1, priceCents: 900, currency: "USD",
         freeShipping: false, weightOz: 10, lengthIn: 5, widthIn: 5, heightIn: 5, tier: "standard", catalogId: null,
-        status: "published", imageUrls: [], searchWords: buildSearchWords("Taza azul"),
+        status: "review", imageUrls: [], searchWords: buildSearchWords("Taza azul"),
         createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
       })
     );

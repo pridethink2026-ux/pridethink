@@ -266,11 +266,15 @@ describe("Catálogos — el aviso de contactos (lo revisa la app)", () => {
   const body = source.match(/export function validateCatalog[\s\S]*?\r?\n\}/)[0].replace("export ", "");
   const validateCatalog = new Function("findContactInfo", `${limits}\n${body}\nreturn validateCatalog;`)(findContactInfo);
 
-  it("avisa de teléfono, correo, enlace, @usuario y apps, en el nombre y en la descripción", () => {
-    for (const contact of ["Llama al +56 9 1234 5678", "ana@correo.com", "www.mitienda.com", "sígueme @anita", "escribe por WhatsApp"]) {
+  it("avisa de teléfono, correo, enlace y @usuario, en el nombre y en la descripción", () => {
+    for (const contact of ["Llama al +56 9 1234 5678", "ana@correo.com", "www.mitienda.com", "sígueme @anita", "escríbeme al WhatsApp 312456789"]) {
       assert.equal(validateCatalog({ name: contact, description: "" }), "store.mine.catalogErrorContactName", contact);
       assert.equal(validateCatalog({ name: "Verano", description: contact }), "store.mine.catalogErrorContactDescription", contact);
     }
+  });
+
+  it("lo dudoso (una red nombrada sola) no lo frena la app: lo revisa el equipo", () => {
+    assert.equal(validateCatalog({ name: "Estilo Instagram", description: "" }), null);
   });
 
   it("deja pasar textos normales y revisa los tamaños", () => {

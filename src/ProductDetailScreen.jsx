@@ -7,8 +7,8 @@ import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import ImageViewer from "./ImageViewer";
 import { ShopLogo } from "./ShopLogoPicker";
-import { useShop } from "./shops";
-import { deleteShopProduct, formatProductPrice, isShopProduct } from "./shopProducts";
+import { publicShop, useShop } from "./shops";
+import { deleteShopProduct, formatProductPrice, isShopProduct, reviewNoticeOf, reviewWhereText } from "./shopProducts";
 import ShopReportSheet from "./ShopReportSheet";
 
 /*
@@ -140,6 +140,7 @@ const styles = {
     background: "var(--accent2-soft)",
     color: "var(--accent2)",
   },
+  reviewNote: { fontSize: "13px", color: "var(--accent2)", fontWeight: 600, lineHeight: 1.4, margin: "0 0 14px" },
   description: {
     fontSize: "14px",
     lineHeight: 1.6,
@@ -331,7 +332,10 @@ export default function ProductDetailScreen({ productId, currentUid, onBack, onE
   }
 
   const isMine = !!myShopId && product.shopId === myShopId;
-  const shopName = (liveShop && liveShop.name) || product.shopName;
+  // El nombre que se revisó con el producto; el logo, el aprobado de la
+  // tienda (publicShop). El dueño ve su logo de siempre.
+  const shopName = product.shopName;
+  const shownShop = isMine ? liveShop : publicShop(liveShop);
   const images = getProductImages(product);
 
   const handleDelete = async () => {
@@ -376,6 +380,11 @@ export default function ProductDetailScreen({ productId, currentUid, onBack, onE
 
         <h1 style={styles.title}>{product.title}</h1>
         <p style={styles.price}>{formatProductPrice(product)}</p>
+        {isMine && product.status === "review" && (() => {
+          // Revisión en el servidor: solo el dueño ve el estado y qué corregir.
+          const notice = reviewNoticeOf(product, { waiting: true });
+          return <p style={styles.reviewNote}>{t(notice.key, { where: reviewWhereText(notice.where, t) })}</p>;
+        })()}
         <p style={styles.sellerLink}>
           {product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.shippingAtCheckout")}
         </p>
@@ -407,7 +416,7 @@ export default function ProductDetailScreen({ productId, currentUid, onBack, onE
             if ((e.key === "Enter" || e.key === " ") && onOpenShop) onOpenShop(product.shopId);
           }}
         >
-          <ShopLogo shop={liveShop || { name: shopName }} size={44} />
+          <ShopLogo shop={shownShop ? { ...shownShop, name: shopName } : { name: shopName }} size={44} />
           <div>
             <p style={styles.sellerName}>{shopName}</p>
             <p style={styles.sellerLink}>{t("store.detail.viewShop")}</p>

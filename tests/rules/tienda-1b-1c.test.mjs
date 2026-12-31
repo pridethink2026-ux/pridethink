@@ -24,7 +24,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
-import { FAKE_JPEG, autoId, getTestEnv, uid } from "./helpers.mjs";
+import { FAKE_JPEG, approveAsServer, autoId, getTestEnv, uid } from "./helpers.mjs";
 import { importSrc } from "../../scripts/import-src.mjs";
 import { readFileSync } from "node:fs";
 
@@ -118,7 +118,11 @@ function baseProductData(shop, productId, over) {
 
 async function makeProduct(owner, shop, over = {}) {
   const productId = autoId();
-  await assertSucceeds(setDoc(doc(dbOf(owner), "products", productId), productData(shop, productId, over)));
+  // Revisión en el servidor: la app crea en "review" y el servidor publica.
+  const published = over.status === "published";
+  const data = productData(shop, productId, published ? { ...over, status: "review" } : over);
+  await assertSucceeds(setDoc(doc(dbOf(owner), "products", productId), data));
+  if (published) await approveAsServer(env, productId);
   return productId;
 }
 
@@ -195,7 +199,10 @@ describe("Tienda 1B/1C — lo que DEBE PASAR", () => {
     const shop = await makeShop(ana);
     const id = await makeProduct(ana, shop);
     const db = dbOf(ana);
-    await assertSucceeds(updateDoc(doc(db, "products", id), { status: "published", updatedAt: serverTimestamp() }));
+    // Publicar = mandar a revisión; publicar directo lo hace solo el servidor.
+    await assertFails(updateDoc(doc(db, "products", id), { status: "published", updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(db, "products", id), { status: "review", updatedAt: serverTimestamp() }));
+    await approveAsServer(env, id);
     await assertSucceeds(updateDoc(doc(db, "products", id), { status: "draft", updatedAt: serverTimestamp() }));
     await assertSucceeds(deleteDoc(doc(db, "products", id)));
   });
@@ -270,7 +277,8 @@ describe("Categoría Autos y motos", () => {
     const ana = uid("ana");
     const shop = await makeShop(ana);
     const id = await makeProduct(ana, shop, { category: "Autos y motos", title: "Casco de moto" });
-    await assertSucceeds(updateDoc(doc(dbOf(ana), "products", id), { status: "published", updatedAt: serverTimestamp() }));
+    await assertSucceeds(updateDoc(doc(dbOf(ana), "products", id), { status: "review", updatedAt: serverTimestamp() }));
+    await approveAsServer(env, id);
     const other = await makeProduct(ana, shop);
     await assertSucceeds(updateDoc(doc(dbOf(ana), "products", other), { category: "Autos y motos", updatedAt: serverTimestamp() }));
     // Otra persona lo ve en la lista de esa categoría.

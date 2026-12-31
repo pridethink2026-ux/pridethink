@@ -1098,9 +1098,15 @@ service cloud.firestore {
       allow read: if estaAutenticado()
         && (resource.data.status == 'published' || esDuenoDeTienda(resource.data.shopId));
 
+      // Revisión en el servidor (shopReview.js): la app nunca publica. Crea
+      // en "draft" o "review" y el SERVIDOR lo pasa a "published" cuando
+      // revisó esos textos y esas fotos exactos.
       allow create: if estaAutenticado()
         && 'shopId' in request.resource.data
         && productoDeTiendaValido(request.resource.data, productId)
+        && request.resource.data.status in ['draft', 'review']
+        && !('review' in request.resource.data)
+        && !('approvedHash' in request.resource.data)
         && catalogoDeLaTienda(request.resource.data.catalogId, request.resource.data.shopId)
         && request.resource.data.createdAt == request.time;
 
@@ -1119,6 +1125,11 @@ service cloud.firestore {
         && request.resource.data.shopId == resource.data.shopId
         && request.resource.data.createdAt == resource.data.createdAt
         && productoDeTiendaValido(request.resource.data, productId)
+        && resultadoDeRevisionIntacto(request.resource.data, resource.data)
+        // Sigue "published" solo si ya lo estaba y no cambió nada de lo
+        // revisado; si cambia un texto o una foto, vuelve a "review".
+        && (request.resource.data.status != 'published'
+          || (resource.data.status == 'published' && !cambioLoRevisado(request.resource.data, resource.data)))
         // Si cambia de catálogo, el nuevo es de la misma tienda. Si no
         // cambia, no se vuelve a leer (así el batch de 30 productos al
         // renombrar la tienda no gasta lecturas en catálogos).
@@ -1136,11 +1147,29 @@ service cloud.firestore {
     // app (shopContact.js), igual que en los productos.
     // --------------------------------------------------------------------
     function catalogoValido(d) {
-      return d.keys().toSet() == ['shopId', 'name', 'description', 'createdAt', 'updatedAt'].toSet()
+      // "review" lo escribe solo el servidor (shopReview.js).
+      return d.keys().toSet().difference(['review'].toSet()) == ['shopId', 'name', 'description', 'createdAt', 'updatedAt'].toSet()
         && d.shopId is string && d.shopId.matches('[A-Za-z0-9]{20}')
         && d.name is string && d.name.size() <= 60 && d.name.trim().size() >= 1
         && textoValido(d.description, 500)
         && d.updatedAt == request.time;
+    }
+
+    // Lo que revisa el servidor en un producto (shopReview.js,
+    // productContent): si cambia algo de esto, la aprobación ya no vale.
+    function cambioLoRevisado(nuevo, viejo) {
+      return nuevo.title != viejo.title
+        || nuevo.description != viejo.description
+        || nuevo.manufacturer != viejo.manufacturer
+        || nuevo.shopName != viejo.shopName
+        || nuevo.imageUrls != viejo.imageUrls;
+    }
+
+    // El resultado de la revisión y la huella de lo aprobado los escribe
+    // solo el servidor: la app no los crea, no los cambia ni los borra.
+    function resultadoDeRevisionIntacto(nuevo, viejo) {
+      return nuevo.get('review', null) == viejo.get('review', null)
+        && nuevo.get('approvedHash', null) == viejo.get('approvedHash', null);
     }
 
     // El catálogo de un producto: ninguno, o uno de ESA tienda.
@@ -1158,6 +1187,7 @@ service cloud.firestore {
         && catalogoValido(request.resource.data)
         && esDuenoDeTienda(request.resource.data.shopId)
         && get(rutaDe('shops', request.resource.data.shopId)).data.status == 'active'
+        && !('review' in request.resource.data)
         && request.resource.data.createdAt == request.time;
 
       // Renombrar o cambiar la descripción. Nunca cambia de tienda ni de
@@ -1166,6 +1196,7 @@ service cloud.firestore {
         && esDuenoDeTienda(resource.data.shopId)
         && request.resource.data.shopId == resource.data.shopId
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.get('review', null) == resource.data.get('review', null)
         && catalogoValido(request.resource.data);
 
       allow delete: if estaAutenticado() && esDuenoDeTienda(resource.data.shopId);
@@ -1880,7 +1911,9 @@ service cloud.firestore {
 
     // Todos los campos, solo esos, bien tipados; updatedAt = ahora.
     function datosDeTiendaValidos(d, shopId) {
-      return d.keys().hasOnly(['name', 'nameKey', 'description', 'logoUrl', 'status', 'createdAt', 'updatedAt'])
+      // "public" (lo aprobado) y "review" los escribe solo el servidor
+      // (shopReview.js); la app muestra a los demás solo "public".
+      return d.keys().hasOnly(['name', 'nameKey', 'description', 'logoUrl', 'status', 'createdAt', 'updatedAt', 'public', 'review'])
         && nombreDeTiendaValido(d.name)
         && d.nameKey == d.name.lower()
         && textoValido(d.description, 500)
@@ -1898,6 +1931,8 @@ service cloud.firestore {
         && datosDeTiendaValidos(request.resource.data, shopId)
         && request.resource.data.status == 'active'
         && request.resource.data.logoUrl == ''
+        && !('public' in request.resource.data)
+        && !('review' in request.resource.data)
         && request.resource.data.createdAt == request.time
         && getAfter(rutaDe('shopOwners', shopId)).data.ownerUid == request.auth.uid
         && getAfter(rutaDe('shopNames', request.resource.data.nameKey)).data.shopId == shopId;
@@ -1909,6 +1944,8 @@ service cloud.firestore {
         && datosDeTiendaValidos(request.resource.data, shopId)
         && request.resource.data.status == resource.data.status
         && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.get('public', null) == resource.data.get('public', null)
+        && request.resource.data.get('review', null) == resource.data.get('review', null)
         && (request.resource.data.nameKey == resource.data.nameKey
           || (getAfter(rutaDe('shopNames', request.resource.data.nameKey)).data.shopId == shopId
             && !existsAfter(rutaDe('shopNames', resource.data.nameKey))));
@@ -2040,7 +2077,9 @@ service cloud.firestore {
       // Exactamente estos campos, ni uno más ni uno menos. Como conjuntos
       // (y no hasOnly + hasAll, que comparan cada campo con cada nombre y
       // se acercaban al tope de 1000 operaciones por escritura).
-      return d.keys().toSet() == camposDeProductoDeTienda().toSet()
+      // "review" y "approvedHash" los escribe solo el servidor
+      // (shopReview.js): pueden estar, pero la app no los toca (abajo).
+      return d.keys().toSet().difference(['review', 'approvedHash'].toSet()) == camposDeProductoDeTienda().toSet()
         && productId.matches('[A-Za-z0-9]{20}')
         && d.shopId is string && d.shopId.matches('[A-Za-z0-9]{20}')
         && esDuenoDeTienda(d.shopId)
@@ -2062,7 +2101,7 @@ service cloud.firestore {
         && numeroEntre(d.heightIn, 0.1, 108)
         && d.tier in ['standard', 'prime']
         && (d.catalogId == null || (d.catalogId is string && d.catalogId.size() <= 40))
-        && d.status in ['draft', 'published']
+        && d.status in ['draft', 'review', 'published']
         && fotosDeProductoValidas(d.imageUrls, d.shopId, productId)
         && palabrasDeBusquedaValidas(d.searchWords, d.title)
         && d.updatedAt == request.time;

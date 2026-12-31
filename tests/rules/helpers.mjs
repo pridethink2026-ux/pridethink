@@ -56,3 +56,12 @@ export function logoUrl(shopId, fileName = `logo-${Date.now()}.jpg`) {
 
 // Un JPEG de mentira (las reglas solo miran el tipo y el peso).
 export const FAKE_JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 0xff, 0xd9]);
+
+// Revisión en el servidor (functions/shopReview.js): la app crea en
+// "review" y solo el servidor publica. En las pruebas de reglas, el
+// "servidor" es el emulador sin reglas, como hace la función.
+export async function approveAsServer(env, productId) {
+  await env.withSecurityRulesDisabled(async (ctx) => {
+    await ctx.firestore().doc(`products/${productId}`).update({ status: "published", approvedHash: "aprobado-en-la-prueba" });
+  });
+}

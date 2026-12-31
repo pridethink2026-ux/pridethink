@@ -32,7 +32,9 @@ const HOUR = 60 * 60 * 1000;
 async function makeShop(owner = uid("dueno"), { status = "active" } = {}) {
   const id = autoId();
   const name = `Tienda ${uid("n")}`;
-  await admin.doc(`shops/${id}`).set({ name, nameKey: name.toLowerCase(), description: "", logoUrl: `https://logo/${id}.jpg`, status });
+  const logoUrl = `https://logo/${id}.jpg`;
+  // "public": lo aprobado por la revisión en el servidor (shopReview.js).
+  await admin.doc(`shops/${id}`).set({ name, nameKey: name.toLowerCase(), description: "", logoUrl, status, public: { name, description: "", logoUrl } });
   await admin.doc(`shopOwners/${id}`).set({ ownerUid: owner });
   return { id, name, owner };
 }

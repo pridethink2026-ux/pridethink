@@ -689,3 +689,10 @@ exports.cleanupDeletedShopProductImages = require("./shopProducts").cleanupDelet
 // Punto 151, Tienda 1E-2 y 1E-3: contador de seguidores y avisos de producto nuevo (shopNotify.js).
 exports.countShopFollowers = require("./shopNotify").countShopFollowers;
 exports.notifyShopProductPublished = require("./shopNotify").notifyShopProductPublished;
+// Revisión en el servidor de la Tienda: textos, fotos y logo (shopReview.js y
+// shopReviewFunctions.js; escritas, sin publicar). Se publican por nombre.
+const shopReviewFunctions = require("./shopReviewFunctions");
+exports.reviewShopProduct = shopReviewFunctions.reviewShopProduct;
+exports.reviewShopProfile = shopReviewFunctions.reviewShopProfile;
+exports.reviewShopCatalog = shopReviewFunctions.reviewShopCatalog;
+exports.retryShopReviews = shopReviewFunctions.retryShopReviews;

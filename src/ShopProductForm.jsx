@@ -262,7 +262,7 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
   const [form, setForm] = useState(EMPTY_FORM);
   // Lo último guardado (JSON del formulario); null = todavía no se guardó.
   const [savedSnapshot, setSavedSnapshot] = useState(null);
-  const [status, setStatus] = useState(null); // "draft" | "published" | null (nuevo)
+  const [status, setStatus] = useState(null); // "draft" | "review" | "published" | null (nuevo)
   const [saving, setSaving] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { text, isError }
@@ -289,7 +289,7 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
           const loaded = productToForm(p);
           setForm(loaded);
           setSavedSnapshot(JSON.stringify(loaded));
-          setStatus(p.status === "published" ? "published" : "draft");
+          setStatus(p.status === "published" || p.status === "review" ? p.status : "draft");
           savedImagesRef.current = loaded.imageUrls;
         }
       } catch (err) {
@@ -329,7 +329,7 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
     setSaving(true);
     setNotice(null);
     try {
-      await saveShopProduct({
+      const written = await saveShopProduct({
         shop,
         productId: effectiveProductId,
         isNew,
@@ -339,11 +339,13 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
       savedImagesRef.current = fields.imageUrls;
       // Las fotos quitadas con la ✕ se borran ahora que quedó guardado.
       uploaderRef.current?.deleteRemoved(fields.imageUrls);
-      const wasPublished = status === "published";
-      setStatus(nextStatus);
+      const wasListed = status === "published" || status === "review";
+      setStatus(written);
       setSavedSnapshot(JSON.stringify(form));
-      if (nextStatus === "published" && !wasPublished) setNotice({ text: t("store.product.publishedNotice", { shop: shop.name }), isError: false });
-      else if (nextStatus === "draft" && (isNew || wasPublished)) setNotice({ text: t("store.product.draftNotice"), isError: false });
+      // Revisión en el servidor: publicar es mandar a revisión.
+      if (written === "review" && status !== "review") {
+        setNotice({ text: t(wasListed ? "store.product.changesToReview" : "store.product.sentToReview", { shop: shop.name }), isError: false });
+      } else if (written === "draft" && (isNew || wasListed)) setNotice({ text: t("store.product.draftNotice"), isError: false });
     } catch (err) {
       console.error("tienda: no se pudo guardar el producto", err.code || err.message);
       setNotice({ text: t("store.product.errorSave"), isError: true });
@@ -395,7 +397,11 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
           <h1 style={styles.title}>{isNew ? t("store.create.titleNew") : t("store.create.titleEdit")}</h1>
           {!isNew && (
             <span style={styles.statusChip(status === "published")}>
-              {status === "published" ? t("store.product.statusPublished") : t("store.product.statusDraft")}
+              {status === "published"
+                ? t("store.product.statusPublished")
+                : status === "review"
+                ? t("store.review.statusChip")
+                : t("store.product.statusDraft")}
             </span>
           )}
         </div>
@@ -645,16 +651,16 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
                 type="button"
                 style={styles.secondaryBtn(busy)}
                 disabled={busy}
-                onClick={() => handleSave(status === "published" ? "draft" : "published")}
+                onClick={() => handleSave(status === "draft" ? "published" : "draft")}
               >
-                {status === "published" ? t("store.product.toDraftButton") : t("store.product.publishNowButton")}
+                {status === "draft" ? t("store.product.publishNowButton") : t("store.product.toDraftButton")}
               </button>
               <button
                 type="button"
                 style={styles.mainBtn(busy || !dirty)}
                 disabled={busy || !dirty}
                 aria-disabled={busy || !dirty}
-                onClick={() => handleSave(status)}
+                onClick={() => handleSave(status === "draft" ? "draft" : "published")}
               >
                 {saving ? t("store.create.saving") : t("store.create.saveChangesButton")}
               </button>

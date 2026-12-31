@@ -17,7 +17,9 @@ import {
 import {
   deleteShopProduct,
   formatProductPrice,
-  isProductPublished,
+  isProductListed,
+  reviewNoticeOf,
+  reviewWhereText,
   setShopProductStatus,
   syncShopNameInProducts,
   useShopProducts,
@@ -258,6 +260,25 @@ function CameraIcon() {
   );
 }
 
+// Revisión en el servidor: qué corregir (dónde, nunca qué se encontró).
+function ReviewLine({ item, waiting = false, t, part }) {
+  const notice = reviewNoticeOf(item, { waiting });
+  if (!notice) return null;
+  const where = reviewWhereText(notice.where, t);
+  const key = part === "catalog" && notice.key === "store.review.blockedContact" ? "store.review.catalogBlocked" : notice.key;
+  return <p style={styles.warn}>{t(key, { where })}</p>;
+}
+
+// Mi tienda: lo que ven los demás es lo último aprobado ("public").
+function ShopReviewLine({ shop, t }) {
+  const pub = shop.public;
+  const same = pub && pub.name === shop.name && (pub.description || "") === (shop.description || "") && (pub.logoUrl || "") === (shop.logoUrl || "");
+  if (same) return null;
+  const notice = reviewNoticeOf(shop, { waiting: true });
+  if (notice.key !== "store.review.pending") return <ReviewLine item={shop} t={t} />;
+  return <p style={styles.warn}>{t(pub ? "store.review.shopChanges" : "store.review.shopNew")}</p>;
+}
+
 function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogglePublish }) {
   const allImages = getProductImages(product);
   const cover = allImages[0];
@@ -283,13 +304,15 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
           <p style={styles.metaText}>{t("store.mine.quantityLabel", { count: product.quantity ?? 0 })}</p>
           {/* Punto 151 (1B): sin vistas ni regalos. */}
           <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
+          {product.status === "review" && <p style={styles.metaText}>{t("store.review.statusChip")}</p>}
         </div>
+        <ReviewLine item={product} waiting={product.status === "review"} t={t} />
         <div style={styles.actionsRow}>
           <button style={styles.smallBtn} onClick={() => onEditProduct(product.id, product)}>
             {t("store.mine.editButton")}
           </button>
           {/* Despublicar es secundario; Publicar (un borrador) sigue principal. */}
-          {isProductPublished(product) ? (
+          {isProductListed(product) ? (
             <button style={styles.smallBtn} onClick={() => onTogglePublish(product)}>
               {t("store.mine.unpublishButton")}
             </button>
@@ -428,7 +451,7 @@ export default function MyStoreScreen({
     // es el dueño).
     if (!shop) return;
     try {
-      await setShopProductStatus(product, shop, isProductPublished(product) ? "draft" : "published");
+      await setShopProductStatus(product, shop, isProductListed(product) ? "draft" : "published");
     } catch (err) {
       console.error("tienda: no se pudo cambiar el estado", err.code || err.message);
       window.alert(t("store.product.errorSave"));
@@ -437,8 +460,9 @@ export default function MyStoreScreen({
 
   // Sin ningún producto (ni publicado ni borrador), ya cargado todo.
   const noProducts = !shopLoading && !shopProductsLoading && allProducts.length === 0;
-  const published = allProducts.filter((p) => isProductPublished(p));
-  const drafts = allProducts.filter((p) => !isProductPublished(p));
+  // "Publicados" también muestra los que esperan la revisión.
+  const published = allProducts.filter((p) => isProductListed(p));
+  const drafts = allProducts.filter((p) => !isProductListed(p));
   const viewingCatalog = catalogs.find((c) => c.id === viewingCatalogId);
   const catalogProducts = allProducts.filter((p) => p.catalogId === viewingCatalogId);
 
@@ -460,6 +484,7 @@ export default function MyStoreScreen({
                   <p style={styles.shopName}>{shop.name}</p>
                   <ShopFollowersLine shopId={shop.id} />
                   <p style={styles.shopText}>{t("store.shop.cardOwnerHint")}</p>
+                  <ShopReviewLine shop={shop} t={t} />
                 </div>
                 <button style={styles.smallBtn} onClick={onOpenShopSetup}>
                   {t("store.shop.editButton")}
@@ -588,6 +613,7 @@ export default function MyStoreScreen({
                     <div style={{ minWidth: 0 }}>
                       <p style={styles.catalogName}>{c.name}</p>
                       {c.description && <p style={styles.catalogDescription}>{c.description}</p>}
+                      <ReviewLine item={c} t={t} part="catalog" />
                     </div>
                     <span style={styles.catalogCount}>
                       {t("store.mine.catalogProductCount", { count: allProducts.filter((p) => p.catalogId === c.id).length })}

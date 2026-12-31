@@ -30,7 +30,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
-import { FAKE_JPEG, autoId, getTestEnv, uid } from "./helpers.mjs";
+import { FAKE_JPEG, approveAsServer, autoId, getTestEnv, uid } from "./helpers.mjs";
 import { importSrc } from "../../scripts/import-src.mjs";
 
 const { buildSearchWords } = await importSrc("productPages");
@@ -82,15 +82,19 @@ function productData(shop, productId, over = {}) {
     shopId: shop.id, shopName: shop.name, title: "Taza pintada", description: "", category: "Artesanías",
     condition: "new", manufacturer: "", isPersonalDesign: true, quantity: 3, priceCents: 1250, currency: "USD",
     freeShipping: false, weightOz: 14, lengthIn: 6, widthIn: 6, heightIn: 5, tier: "standard", catalogId: null,
-    status: "published", imageUrls: [photo(shop.id, productId)], createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
+    status: "review", imageUrls: [photo(shop.id, productId)], createdAt: serverTimestamp(), updatedAt: serverTimestamp(),
     ...over,
   };
   if (!("searchWords" in over)) d.searchWords = buildSearchWords(d.title);
   return d;
 }
+// Sin status, queda publicado como en la app: la app lo manda a "review" y
+// el servidor (aquí, approveAsServer) lo publica.
 async function makeProduct(owner, shop, over = {}) {
   const id = autoId();
-  await assertSucceeds(setDoc(doc(dbOf(owner), "products", id), productData(shop, id, over)));
+  const published = !over.status || over.status === "published";
+  await assertSucceeds(setDoc(doc(dbOf(owner), "products", id), productData(shop, id, { ...over, status: published ? "review" : over.status })));
+  if (published) await approveAsServer(env, id);
   return id;
 }
 

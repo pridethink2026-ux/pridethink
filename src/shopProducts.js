@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   onSnapshot,
   query,
@@ -25,7 +26,10 @@ import { buildSearchWords } from "./productPages";
   products/{productId} (desde la 1H, 2026-12-31, son los únicos):
     - guardan "shopId" y "shopName" (el nombre de la tienda), NUNCA
       sellerId, el nombre personal, la identidad ni la foto de perfil;
-    - "status" ("draft" | "published");
+    - "status" ("draft" | "review" | "published"). La app nunca publica:
+      manda a "review" y el SERVIDOR lo pasa a "published" cuando revisó
+      esos textos y fotos exactos (functions/shopReview.js). "review" y
+      "approvedHash" los escribe solo el servidor;
     - precio en centavos enteros ("priceCents", de 50 a 1 000 000 =
       $0.50 a $10,000) y "currency" USD;
     - "freeShipping" (respuesta obligatoria a "¿Ofreces envío gratis?") y
@@ -73,6 +77,40 @@ export function isShopProduct(product) {
 
 export function isProductPublished(product) {
   return !!product && product.status === "published";
+}
+
+// Publicado o esperando la revisión del servidor (el dueño lo ve en
+// "Publicados" con su estado).
+export function isProductListed(product) {
+  return !!product && (product.status === "published" || product.status === "review");
+}
+
+const sameMoment = (a, b) => !!a && !!b && (typeof a.isEqual === "function" ? a.isEqual(b) : String(a) === String(b));
+
+// El mensaje para el dueño sobre la revisión de un producto, una tienda o
+// un catálogo: { key, where } o null. "where" son las partes a corregir
+// (["title", "photo2"]); nunca lo que se encontró.
+export function reviewNoticeOf(item, { waiting = false } = {}) {
+  if (!item) return null;
+  const r = item.review;
+  const current = r && sameMoment(r.updatedAt, item.updatedAt);
+  if (current && r.status === "blocked") {
+    return { key: r.kind === "safety" ? "store.review.blockedSafety" : "store.review.blockedContact", where: r.where || [] };
+  }
+  if (current && r.status === "doubt") return { key: "store.review.doubt", where: [] };
+  if (current && r.status === "limit") return { key: "store.review.limit", where: [] };
+  return waiting ? { key: "store.review.pending", where: [] } : null;
+}
+
+// "el título y la foto 2"
+export function reviewWhereText(where, t) {
+  const parts = (where || []).map((w) => {
+    const photo = /^photo(\d+)$/.exec(w);
+    if (photo) return t("store.review.where.photo", { n: photo[1] });
+    return t(`store.review.where.${w}`);
+  });
+  if (parts.length <= 1) return parts[0] || "";
+  return `${parts.slice(0, -1).join(", ")} ${t("store.review.and")} ${parts[parts.length - 1]}`;
 }
 
 export function shopImagesPath(shopId, productId) {
@@ -209,30 +247,53 @@ export function productToForm(p) {
 
 // Guarda (crea o edita) un producto de la tienda. `fields` viene de
 // buildProductFields y ya pasó validateShopProduct.
+// Devuelve el estado que quedó: "draft", "review" o "published".
 export async function saveShopProduct({ shop, productId, isNew, fields, status }) {
   const data = {
     ...fields,
     shopId: shop.id,
     shopName: shop.name,
-    status: status === "published" ? "published" : "draft",
+    status: status === "published" ? "review" : "draft",
     updatedAt: serverTimestamp(),
   };
   const productRef = doc(db, "products", productId);
   if (isNew) {
     await setDoc(productRef, { ...data, createdAt: serverTimestamp() });
-  } else {
-    // shopId y createdAt no cambian (updateDoc deja los que había).
-    delete data.shopId;
-    await updateDoc(productRef, data);
+    return data.status;
   }
+  // Ya publicado y sin cambios en lo revisado (por ejemplo, solo el
+  // precio o la cantidad): sigue publicado, sin volver a revisión.
+  if (status === "published") {
+    const current = await getDoc(productRef);
+    if (current.exists() && current.data().status === "published" && !changesReviewedContent(current.data(), data)) {
+      data.status = "published";
+    }
+  }
+  // shopId y createdAt no cambian (updateDoc deja los que había).
+  delete data.shopId;
+  await updateDoc(productRef, data);
+  return data.status;
+}
+
+// Lo que revisa el servidor (igual que cambioLoRevisado en firestore.rules).
+export function changesReviewedContent(before, after) {
+  const urls = (p) => JSON.stringify(Array.isArray(p.imageUrls) ? p.imageUrls : []);
+  return (
+    (before.title || "") !== (after.title || "") ||
+    (before.description || "") !== (after.description || "") ||
+    (before.manufacturer || "") !== (after.manufacturer || "") ||
+    (before.shopName || "") !== (after.shopName || "") ||
+    urls(before) !== urls(after)
+  );
 }
 
 // Publicar o pasar a borrador. Lleva el nombre actual de la tienda y las
 // palabras de búsqueda (si el producto se había quedado con el nombre
 // viejo o era de antes de la búsqueda, se arregla aquí también).
+// Publicar es mandar a revisión (el servidor lo publica).
 export function setShopProductStatus(product, shop, status) {
   return updateDoc(doc(db, "products", product.id), {
-    status: status === "published" ? "published" : "draft",
+    status: status === "published" ? "review" : "draft",
     shopName: shop.name,
     searchWords: buildSearchWords(product.title),
     updatedAt: serverTimestamp(),
@@ -266,7 +327,12 @@ export async function syncShopNameInProducts(shop) {
     const batch = writeBatch(db);
     stale
       .slice(i, i + 200)
-      .forEach((x) => batch.update(x.ref, { shopName: shop.name, searchWords: x.words, updatedAt: serverTimestamp() }));
+      .forEach((x) => {
+        const update = { shopName: shop.name, searchWords: x.words, updatedAt: serverTimestamp() };
+        // Con otro nombre de tienda, uno publicado vuelve a revisión.
+        if (x.data.status === "published" && x.data.shopName !== shop.name) update.status = "review";
+        batch.update(x.ref, update);
+      });
     await batch.commit();
   }
   return stale.length;

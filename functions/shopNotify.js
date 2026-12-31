@@ -109,8 +109,11 @@ async function decideProductNotice(db, productId, product, now) {
     const sending = {
       ...base,
       status: "sending",
-      shopName: shop.data().name || "",
-      shopLogoUrl: shop.data().logoUrl || "",
+      // Revisión en el servidor (shopReview.js): el nombre que se revisó
+      // con el producto y el logo APROBADO de la tienda ("public"), nunca
+      // uno que todavía no se revisó.
+      shopName: String(product.shopName || "").slice(0, 40),
+      shopLogoUrl: (shop.data().public && shop.data().public.logoUrl) || "",
       productTitle: String(product.title || "").slice(0, 100),
     };
     tx.create(noticeRef, sending);

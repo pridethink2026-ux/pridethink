@@ -134,6 +134,19 @@ export function setShopLogo(shopId, logoUrl) {
   return updateDoc(doc(db, "shops", shopId), { logoUrl, updatedAt: serverTimestamp() });
 }
 
+// Lo que ven los demás de una tienda: lo último APROBADO por la revisión
+// en el servidor ("public": nombre, descripción y logo; shopReview.js).
+// Sin nada aprobado todavía, null (la tienda está "en revisión").
+export function publicShop(shop) {
+  if (!shop || !shop.public) return null;
+  return {
+    ...shop,
+    name: shop.public.name || "",
+    description: shop.public.description || "",
+    logoUrl: shop.public.logoUrl || "",
+  };
+}
+
 // Mi tienda, en vivo: { loading, shop } (shop = { id, ...datos } o null).
 // Primero shopByOwner/{uid} (privado) y después shops/{shopId}.
 export function useMyShop(uid) {
