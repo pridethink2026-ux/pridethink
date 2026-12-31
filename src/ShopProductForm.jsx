@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import { collection, doc, getDoc, getDocs, query, where } from "firebase/firestore";
+import { collection, doc, getDoc } from "firebase/firestore";
 import { deleteObject, ref } from "firebase/storage";
 import { db } from "./firebase";
 import { storage } from "./firebaseStorage";
@@ -7,6 +7,7 @@ import { useLanguage } from "./LanguageContext";
 import { CATEGORIES, TIERS } from "./storeData";
 import MultiImageUploader from "./MultiImageUploader";
 import { findContactInfo } from "./shopContact";
+import { useShopCatalogs } from "./shopCatalogs";
 import {
   PRODUCT_PHOTOS_MAX,
   PRODUCT_TITLE_MAX,
@@ -254,7 +255,7 @@ function Label({ htmlFor, children, required, right }) {
   );
 }
 
-export default function ShopProductForm({ productId, shop, currentUid, onDone, onCancel }) {
+export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
   const { t } = useLanguage();
   const [loading, setLoading] = useState(!!productId);
   const [missing, setMissing] = useState(false);
@@ -262,7 +263,6 @@ export default function ShopProductForm({ productId, shop, currentUid, onDone, o
   // Lo último guardado (JSON del formulario); null = todavía no se guardó.
   const [savedSnapshot, setSavedSnapshot] = useState(null);
   const [status, setStatus] = useState(null); // "draft" | "published" | null (nuevo)
-  const [catalogs, setCatalogs] = useState([]);
   const [saving, setSaving] = useState(false);
   const [photosBusy, setPhotosBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { text, isError }
@@ -275,12 +275,8 @@ export default function ShopProductForm({ productId, shop, currentUid, onDone, o
   const isNew = status === null;
   const basePath = shop ? shopImagesPath(shop.id, effectiveProductId) : null;
 
-  useEffect(() => {
-    if (!currentUid) return;
-    getDocs(query(collection(db, "catalogs"), where("sellerId", "==", currentUid)))
-      .then((snap) => setCatalogs(snap.docs.map((d) => ({ id: d.id, ...d.data() }))))
-      .catch(() => setCatalogs([]));
-  }, [currentUid]);
+  // Solo los catálogos de ESTA tienda (shopCatalogs.js).
+  const catalogs = useShopCatalogs(shop ? shop.id : null);
 
   useEffect(() => {
     if (!productId) return;

@@ -1101,6 +1101,7 @@ service cloud.firestore {
       allow create: if estaAutenticado()
         && 'shopId' in request.resource.data
         && productoDeTiendaValido(request.resource.data, productId)
+        && catalogoDeLaTienda(request.resource.data.catalogId, request.resource.data.shopId)
         && request.resource.data.createdAt == request.time;
 
       // Lo borra solo el dueño de la tienda (sus fotos las borra la app y,
@@ -1117,36 +1118,59 @@ service cloud.firestore {
         && esDuenoDeTienda(resource.data.shopId)
         && request.resource.data.shopId == resource.data.shopId
         && request.resource.data.createdAt == resource.data.createdAt
-        && productoDeTiendaValido(request.resource.data, productId);
+        && productoDeTiendaValido(request.resource.data, productId)
+        // Si cambia de catálogo, el nuevo es de la misma tienda. Si no
+        // cambia, no se vuelve a leer (así el batch de 30 productos al
+        // renombrar la tienda no gasta lecturas en catálogos).
+        && (request.resource.data.catalogId == resource.data.catalogId
+          || catalogoDeLaTienda(request.resource.data.catalogId, request.resource.data.shopId));
     }
 
     // --------------------------------------------------------------------
     // catalogs/{catalogId}
-    // Catálogos del vendedor (agrupan sus productos). A diferencia de
-    // products/{productId}, son TOTALMENTE privados: nada en la Tienda
-    // necesita leer el catálogo de otra persona (ProductDetailScreen no
-    // lo muestra; CreateProductScreen/MyStoreScreen siempre trabajan
-    // sobre los catálogos PROPIOS).
+    // Catálogos de una TIENDA (agrupan sus productos; 2026-12-31). Llevan
+    // el "shopId", NUNCA el uid ni el nombre de la persona. Son privados:
+    // solo el dueño de la tienda los lee (Mi tienda y el formulario del
+    // producto); nadie más los necesita. Lista cerrada de campos. El
+    // nombre y la descripción no pueden traer contactos: eso lo revisa la
+    // app (shopContact.js), igual que en los productos.
     // --------------------------------------------------------------------
+    function catalogoValido(d) {
+      return d.keys().toSet() == ['shopId', 'name', 'description', 'productCount', 'createdAt', 'updatedAt'].toSet()
+        && d.shopId is string && d.shopId.matches('[A-Za-z0-9]{20}')
+        && d.name is string && d.name.size() <= 60 && d.name.trim().size() >= 1
+        && textoValido(d.description, 500)
+        && d.productCount is int && d.productCount >= 0 && d.productCount <= 10000
+        && d.updatedAt == request.time;
+    }
+
+    // El catálogo de un producto: ninguno, o uno de ESA tienda.
+    function catalogoDeLaTienda(catalogId, shopId) {
+      return catalogId == null
+        || (catalogId is string && catalogId.matches('[A-Za-z0-9]{20}')
+          && get(rutaDe('catalogs', catalogId)).data.shopId == shopId);
+    }
+
     match /catalogs/{catalogId} {
-      allow read: if estaAutenticado() && resource.data.sellerId == request.auth.uid;
+      allow read: if estaAutenticado() && esDuenoDeTienda(resource.data.shopId);
 
       allow create: if estaAutenticado()
-        && request.resource.data.sellerId == request.auth.uid
-        && textoValido(request.resource.data.name, 60)
-        && textoValido(request.resource.data.description, 500)
-        && request.resource.data.get('productCount', 0) == 0;
+        && catalogId.matches('[A-Za-z0-9]{20}')
+        && catalogoValido(request.resource.data)
+        && esDuenoDeTienda(request.resource.data.shopId)
+        && get(rutaDe('shops', request.resource.data.shopId)).data.status == 'active'
+        && request.resource.data.productCount == 0
+        && request.resource.data.createdAt == request.time;
 
-      // El dueño puede renombrar/editar su catálogo o actualizar
-      // "productCount" al agregar/quitar productos de él — nunca puede
-      // cambiar de dueño.
+      // Renombrar, cambiar la descripción o la cuenta de productos. Nunca
+      // cambia de tienda ni de fecha de creación.
       allow update: if estaAutenticado()
-        && resource.data.sellerId == request.auth.uid
-        && request.resource.data.sellerId == resource.data.sellerId
-        && textoValido(request.resource.data.name, 60)
-        && textoValido(request.resource.data.description, 500);
+        && esDuenoDeTienda(resource.data.shopId)
+        && request.resource.data.shopId == resource.data.shopId
+        && request.resource.data.createdAt == resource.data.createdAt
+        && catalogoValido(request.resource.data);
 
-      allow delete: if estaAutenticado() && resource.data.sellerId == request.auth.uid;
+      allow delete: if estaAutenticado() && esDuenoDeTienda(resource.data.shopId);
     }
 
     // giftShares/{giftId}: los regalos de productos de antes (1H,

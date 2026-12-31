@@ -460,7 +460,6 @@ export default function StoreScreen({ initialProductId, onConsumeInitialProductI
         key={subView.productId || "new"}
         productId={subView.productId}
         shop={myShop}
-        currentUid={currentUid}
         onDone={openMyStore}
         onCancel={subView.productId || subView.fromMyStore ? openMyStore : backToList}
       />
@@ -481,7 +480,6 @@ export default function StoreScreen({ initialProductId, onConsumeInitialProductI
   if (subView.type === "mystore") {
     return (
       <MyStoreScreen
-        currentUid={currentUid}
         shop={myShop}
         shopLoading={shopLoading}
         onOpenShopSetup={openShopSetup}

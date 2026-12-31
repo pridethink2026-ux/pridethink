@@ -1051,6 +1051,12 @@ export const translations = {
     "store.mine.catalogDescriptionPlaceholder": "Opcional",
     "store.mine.catalogSave": "Crear catálogo",
     "store.mine.catalogCancel": "Cancelar",
+    "store.mine.catalogErrorName": "Ponle un nombre al catálogo.",
+    "store.mine.catalogErrorNameLong": "El nombre del catálogo puede tener hasta 60 caracteres.",
+    "store.mine.catalogErrorDescriptionLong": "La descripción del catálogo puede tener hasta 500 caracteres.",
+    "store.mine.catalogErrorContactName": "Quita del nombre el teléfono, correo, enlace o @usuario.",
+    "store.mine.catalogErrorContactDescription": "Quita de la descripción el teléfono, correo, enlace o @usuario.",
+    "store.mine.catalogErrorSave": "No se pudo crear el catálogo. Inténtalo de nuevo.",
     "store.mine.viewingCatalogBack": "← Todos los catálogos",
 
     // Límites de envío (limits.js, punto 107, parte 5A)
@@ -2201,6 +2207,12 @@ export const translations = {
     "store.mine.catalogDescriptionPlaceholder": "Optional",
     "store.mine.catalogSave": "Create catalog",
     "store.mine.catalogCancel": "Cancel",
+    "store.mine.catalogErrorName": "Give the catalog a name.",
+    "store.mine.catalogErrorNameLong": "The catalog name can be up to 60 characters.",
+    "store.mine.catalogErrorDescriptionLong": "The catalog description can be up to 500 characters.",
+    "store.mine.catalogErrorContactName": "Remove the phone number, email, link or @username from the name.",
+    "store.mine.catalogErrorContactDescription": "Remove the phone number, email, link or @username from the description.",
+    "store.mine.catalogErrorSave": "The catalog couldn't be created. Please try again.",
     "store.mine.viewingCatalogBack": "← All catalogs",
 
     // Send limits (limits.js, point 107, part 5A)

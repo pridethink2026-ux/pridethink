@@ -1,22 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { auth, db } from "./firebase";
-import {
-  addDoc,
-  collection,
-  doc,
-  increment,
-  onSnapshot,
-  query,
-  serverTimestamp,
-  updateDoc,
-  where,
-} from "firebase/firestore";
+import { auth } from "./firebase";
 import { useLanguage } from "./LanguageContext";
 import { getProductImages } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import { ShopLogo } from "./ShopLogoPicker";
 import { useShopFollowerCount } from "./shopSocial";
+import { findContactInfo } from "./shopContact";
+import {
+  CATALOG_DESCRIPTION_MAX,
+  CATALOG_NAME_MAX,
+  changeCatalogCount,
+  createShopCatalog,
+  useShopCatalogs,
+  validateCatalog,
+} from "./shopCatalogs";
 import {
   deleteShopProduct,
   formatProductPrice,
@@ -32,7 +30,7 @@ import {
   Sub-vista de StoreScreen.jsx: el panel de MI tienda (Publicados /
   Borradores / Catálogos). Los productos son los de mi tienda, también los
   borradores (useShopProducts en shopProducts.js). Los catálogos son
-  privados: catalogs/{id} con sellerId == mi uid (nadie más los lee).
+  de la tienda y privados (shopCatalogs.js: llevan el shopId, nunca el uid).
 
   1H (2026-12-31): sin los productos de antes (con vendedor personal,
   vistas y regalos) ni el aviso "newProduct" a mis seguidores.
@@ -244,6 +242,7 @@ const styles = {
     borderRadius: "16px",
     boxShadow: "0 4px 14px rgba(var(--shadow-rgb), 0.15)",
   },
+  warn: { fontSize: "12px", color: "var(--accent2)", margin: "-4px 0 8px", lineHeight: 1.4, fontWeight: 600 },
   firstProductTitle: { fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "var(--text)" },
 };
 
@@ -309,24 +308,30 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
   );
 }
 
-function CreateCatalogForm({ currentUid, onCreated, onCancel, t }) {
+function CreateCatalogForm({ shop, onCreated, onCancel, t }) {
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [creating, setCreating] = useState(false);
+  const [error, setError] = useState(null);
+  const contactName = findContactInfo(name);
+  const contactDescription = findContactInfo(description);
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!name.trim() || !currentUid) return;
+    if (!shop) return;
+    const problem = validateCatalog({ name, description });
+    if (problem) {
+      setError(problem);
+      return;
+    }
+    setError(null);
     setCreating(true);
     try {
-      await addDoc(collection(db, "catalogs"), {
-        name: name.trim(),
-        description: description.trim(),
-        sellerId: currentUid,
-        productCount: 0,
-        createdAt: serverTimestamp(),
-      });
+      await createShopCatalog(shop, { name, description });
       onCreated();
+    } catch (err) {
+      console.error("tienda: no se pudo crear el catálogo", err.code || err.message);
+      setError("store.mine.catalogErrorSave");
     } finally {
       setCreating(false);
     }
@@ -339,15 +344,20 @@ function CreateCatalogForm({ currentUid, onCreated, onCancel, t }) {
         type="text"
         placeholder={t("store.mine.catalogNamePlaceholder")}
         value={name}
+        maxLength={CATALOG_NAME_MAX}
         onChange={(e) => setName(e.target.value)}
         autoFocus
       />
+      {contactName && <p style={styles.warn}>{t("store.product.contactWarn")}</p>}
       <textarea
         style={{ ...styles.input, resize: "none", minHeight: "60px" }}
         placeholder={t("store.mine.catalogDescriptionPlaceholder")}
         value={description}
+        maxLength={CATALOG_DESCRIPTION_MAX}
         onChange={(e) => setDescription(e.target.value)}
       />
+      {contactDescription && <p style={styles.warn}>{t("store.product.contactWarn")}</p>}
+      {error && <p style={styles.warn}>{t(error)}</p>}
       <div style={styles.formActions}>
         <button type="submit" className="pt-relief" style={styles.smallBtnAccent} disabled={creating || !name.trim()}>
           {t("store.mine.catalogSave")}
@@ -375,7 +385,6 @@ function ShopFollowersLine({ shopId }) {
 }
 
 export default function MyStoreScreen({
-  currentUid,
   shop = null,
   shopLoading = false,
   onOpenShopSetup,
@@ -386,7 +395,6 @@ export default function MyStoreScreen({
 }) {
   const { t } = useLanguage();
   const [tab, setTab] = useState("published");
-  const [catalogs, setCatalogs] = useState([]);
   const [creatingCatalog, setCreatingCatalog] = useState(false);
   const [viewingCatalogId, setViewingCatalogId] = useState(null);
 
@@ -406,16 +414,7 @@ export default function MyStoreScreen({
     syncShopNameInProducts({ id: shopId, name: shopName }).catch(() => {});
   }, [shopId, shopName]);
 
-  useEffect(() => {
-    if (!currentUid) return;
-    const q = query(collection(db, "catalogs"), where("sellerId", "==", currentUid));
-    const unsub = onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-      setCatalogs(list);
-    });
-    return unsub;
-  }, [currentUid]);
+  const catalogs = useShopCatalogs(shopId);
 
   const handleDelete = async (product) => {
     if (!window.confirm(t("store.mine.deleteConfirm"))) return;
@@ -423,7 +422,7 @@ export default function MyStoreScreen({
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(product.id));
     if (product.catalogId) {
-      await updateDoc(doc(db, "catalogs", product.catalogId), { productCount: increment(-1) });
+      await changeCatalogCount(product.catalogId, -1).catch(() => {});
     }
   };
 
@@ -572,12 +571,14 @@ export default function MyStoreScreen({
             </>
           ) : (
             <>
-              <button className="pt-relief" style={styles.createCatalogBtn} onClick={() => setCreatingCatalog((v) => !v)}>
-                {creatingCatalog ? t("store.mine.catalogCancel") : t("store.mine.createCatalogButton")}
-              </button>
-              {creatingCatalog && (
+              {shop && (
+                <button className="pt-relief" style={styles.createCatalogBtn} onClick={() => setCreatingCatalog((v) => !v)}>
+                  {creatingCatalog ? t("store.mine.catalogCancel") : t("store.mine.createCatalogButton")}
+                </button>
+              )}
+              {creatingCatalog && shop && (
                 <CreateCatalogForm
-                  currentUid={currentUid}
+                  shop={shop}
                   t={t}
                   onCreated={() => setCreatingCatalog(false)}
                   onCancel={() => setCreatingCatalog(false)}
