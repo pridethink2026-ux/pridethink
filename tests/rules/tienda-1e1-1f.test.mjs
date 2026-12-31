@@ -297,7 +297,7 @@ describe("Tienda 1F-2 — reportar una tienda o un producto", () => {
     const adb = dbOf(ana);
     const batch = writeBatch(adb);
     batch.set(doc(adb, "reports", `${ana}_post_${postId}`), { reporterUid: ana, targetType: "post", targetId: postId, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" });
-    batch.set(doc(adb, "reportLimits", ana), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
+    batch.set(doc(adb, "socialReportLimits", ana), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
     await assertSucceeds(batch.commit());
     await assertFails(
       setDoc(doc(dbOf(ana), "reports", `${ana}_shop_${postId}`), { reporterUid: ana, targetType: "shop", targetId: postId, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" })

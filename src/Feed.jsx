@@ -1198,6 +1198,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
               targetType="post"
               targetId={post.id}
               currentUid={currentUid}
+              blockUid={post.authorId}
               menuButtonStyle={styles.menuDots}
             />
           )}

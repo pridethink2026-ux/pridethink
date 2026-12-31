@@ -1029,7 +1029,15 @@ service cloud.firestore {
       // remitente (fromUid) — no puedes notificar en nombre de alguien más.
       // Y (hallazgo H3) que el tipo y el nombre/identidad que se muestran
       // sean reales, no inventados — ver notificacionValida() arriba.
+      //
+      // Revisión de seguridad (2026-12-31): los ids que empiezan con
+      // "shopProduct_" son del aviso de producto nuevo de una tienda, que
+      // solo escribe el servidor (functions/shopNotify.js, con el SDK de
+      // administrador). Si la app pudiera crear uno antes, el servidor lo
+      // vería ocupado y no mandaría el aviso. La app usa ids al azar
+      // (addDoc), que nunca empiezan así.
       allow create: if estaAutenticado()
+        && !itemId.matches('shopProduct_.*')
         && request.resource.data.fromUid == request.auth.uid
         && notificacionValida(ownerUid, request.resource.data);
     }
@@ -1466,11 +1474,11 @@ service cloud.firestore {
         && r.targetId is string && r.targetId.size() > 0 && r.targetId.size() <= 128
         && reportId == request.auth.uid + '_' + r.targetType + '_' + r.targetId
         && motivoYDetalleDeReporteValidos(r)
-        // Límite (segunda parte): el reporte suma uno a reportLimits/{uid}
-        // en el MISMO batch, el mismo contador de la Tienda (hasta 5 por
-        // hora entre todos). Se publica DESPUÉS de la app que lo manda
-        // (reportLimits.js): con una app vieja, reportar fallaría.
-        && getAfter(/databases/$(database)/documents/reportLimits/$(request.auth.uid)).data.lastAt == request.time;
+        // Límite (segunda parte): el reporte suma uno a
+        // socialReportLimits/{uid} en el MISMO batch (hasta 20 por hora; las
+        // tiendas tienen su propio contador). Se publica DESPUÉS de la app
+        // que lo manda (reportLimits.js): con una app vieja, reportar fallaría.
+        && getAfter(/databases/$(database)/documents/socialReportLimits/$(request.auth.uid)).data.lastAt == request.time;
     }
 
     function reporteDePostOUsuarioValido(r, reportId) {
@@ -2231,6 +2239,27 @@ service cloud.firestore {
           || (request.resource.data.windowStart == resource.data.windowStart
             && request.resource.data.count == resource.data.count + 1
             && request.resource.data.count <= 5));
+      allow delete: if false;
+    }
+
+    // socialReportLimits/{uid} (revisión de seguridad, 2026-12-31): el
+    // contador APARTE de los reportes de personas, posts y Momentos, hasta
+    // 20 por hora (Ernesto: quien sufre acoso tiene que poder reportar a
+    // varias personas). Misma forma y mismas reglas que reportLimits.
+    match /socialReportLimits/{uid} {
+      allow read: if esDueno(uid);
+      allow create: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && request.resource.data.windowStart == request.time
+        && request.resource.data.count == 1;
+      allow update: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && ((resource.data.windowStart + duration.value(1, 'h') <= request.time
+            && request.resource.data.windowStart == request.time
+            && request.resource.data.count == 1)
+          || (request.resource.data.windowStart == resource.data.windowStart
+            && request.resource.data.count == resource.data.count + 1
+            && request.resource.data.count <= 20));
       allow delete: if false;
     }
 
