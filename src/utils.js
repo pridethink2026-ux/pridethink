@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addDoc, collection, serverTimestamp, Timestamp } from "firebase/firestore";
+import { addDoc, collection, doc, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
 import { db } from "./firebase";
 
 /*
@@ -54,13 +54,37 @@ export function isIOS() {
 // firestore.rules), o la TTL borraría los guardados.
 const NOTIFICATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 
+// Revisión de seguridad (2026-12-31): cada aviso dice A QUÉ se refiere
+// (postId, commentId, productId o momentId) para que firestore.rules
+// compruebe que el me gusta, el comentario, la mención, el seguimiento o la
+// estrella existen de verdad, y tiene un id FIJO (noticeId) para que el
+// mismo aviso no se pueda mandar dos veces: si ya existe, las reglas lo
+// rechazan (no hay "update" para quien lo manda). "newProduct" (productos
+// de antes) sigue con id al azar; se va con la 1H.
+export function noticeId(type, fromUid, { postId, commentId, productId, momentId } = {}) {
+  if (type === "follow") return `follow_${fromUid}`;
+  if (type === "like") {
+    if (commentId) return `like_comment_${commentId}_${fromUid}`;
+    if (productId) return `like_product_${productId}_${fromUid}`;
+    if (postId) return `like_post_${postId}_${fromUid}`;
+    return null;
+  }
+  if (type === "comment") return commentId ? `comment_${commentId}` : null;
+  if (type === "mention") {
+    if (commentId) return `mention_comment_${commentId}`;
+    return postId ? `mention_post_${postId}` : null;
+  }
+  if (type === "momentLike") return momentId ? `momentLike_${momentId}_${fromUid}` : null;
+  return null;
+}
+
 // Nunca lanza un error (punto 107, parte 3): el aviso es secundario. Si las
 // reglas lo rechazan (por ejemplo, hay un bloqueo entre las dos personas) o
 // falla la red, lo que se estaba haciendo (publicar, comentar, reaccionar)
 // tiene que terminar igual.
 export async function notify(
   targetUid,
-  { type, fromUid, fromName, fromIdentity, postId, productId, productTitle, momentId }
+  { type, fromUid, fromName, fromIdentity, postId, commentId, productId, productTitle, momentId }
 ) {
   if (!targetUid || targetUid === fromUid) return;
   const data = {
@@ -73,11 +97,14 @@ export async function notify(
     read: false,
   };
   if (postId) data.postId = postId;
+  if (commentId) data.commentId = commentId;
   if (productId) data.productId = productId;
   if (productTitle) data.productTitle = productTitle;
   if (momentId) data.momentId = momentId;
   try {
-    await addDoc(collection(db, "notifications", targetUid, "items"), data);
+    const id = noticeId(type, fromUid, { postId, commentId, productId, momentId });
+    if (id) await setDoc(doc(db, "notifications", targetUid, "items", id), data);
+    else if (type === "newProduct") await addDoc(collection(db, "notifications", targetUid, "items"), data);
   } catch (err) {
     console.warn("No se pudo crear la notificación:", err?.code || err);
   }

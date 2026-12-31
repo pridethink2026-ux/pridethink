@@ -399,7 +399,7 @@ service cloud.firestore {
     // (en cualquier dirección); y el título de un producto tiene que ser el
     // del producto real, publicado y de quien avisa. Si se rechaza, notify()
     // lo ignora y la app sigue.
-    function notificacionValida(ownerUid, datos) {
+    function notificacionValida(ownerUid, itemId, datos) {
       let yo = request.auth.uid;
       let miPerfil = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       let miNombre = miPerfil.get('displayName', null);
@@ -422,13 +422,14 @@ service cloud.firestore {
       // le da a un momento. Trae "momentId", que tampoco se valida (dato de
       // navegación, mismo criterio que "postId").
       return datos.keys().hasOnly(['type', 'fromUid', 'fromName', 'fromIdentity', 'createdAt', 'expireAt',
-          'read', 'postId', 'productId', 'productTitle', 'momentId'])
+          'read', 'postId', 'commentId', 'productId', 'productTitle', 'momentId'])
         && datos.read == false
         && datos.createdAt == request.time
         && (!('postId' in datos) || textoValido(datos.postId, 128))
         && (!('momentId' in datos) || textoValido(datos.momentId, 128))
+        && (!('commentId' in datos) || (textoValido(datos.commentId, 128) && datos.type in ['like', 'comment', 'mention']))
         && datos.type in ['like', 'comment', 'follow', 'mention', 'newProduct', 'momentLike']
-        && accionDelAvisoExiste(ownerUid, datos)
+        && accionDelAvisoExiste(ownerUid, itemId, datos)
         && (datos.fromName == miNombre || datos.fromName == 'Alguien')
         && (datos.fromIdentity == miIdentidad || datos.fromIdentity == '')
         && (!('expireAt' in datos) || datos.expireAt is timestamp)
@@ -437,18 +438,85 @@ service cloud.firestore {
         && productoDeAvisoValido(datos);
     }
 
-    // Revisión de seguridad (2026-12-31): un aviso de "te sigue" o de
-    // "le dio una estrella a tu momento" solo si de verdad pasó, y hace
-    // poco (10 minutos: la app avisa justo después de seguir o de dar la
-    // estrella). "message" ya no se crea desde el punto 92, así que salió
-    // de la lista de tipos.
-    // Pendiente: "like", "comment" y "mention" no dicen a qué post o
-    // comentario se refieren, así que una regla no los puede comprobar
-    // todavía (hace falta que la app mande el id; ver CONTEXTO.md).
-    function accionDelAvisoExiste(ownerUid, datos) {
-      return datos.type == 'follow'
-        ? seguimientoReciente(ownerUid)
-        : (datos.type == 'momentLike' ? estrellaReciente(ownerUid, datos) : true);
+    // Revisión de seguridad (2026-12-31): cada aviso solo si de verdad
+    // pasó, y una sola vez. Cada tipo tiene un id FIJO (noticeId() en
+    // utils.js): si ya existe, crearlo otra vez es un "update" y quien lo
+    // manda no puede hacer update, así que se rechaza solo. Así "te sigue"
+    // no se repite aunque sigas y dejes de seguir mil veces, ni un mismo me
+    // gusta, comentario, mención o estrella. Si el dueño borra el aviso, la
+    // misma acción puede volver a avisar una vez.
+    //   follow      follow_{yo}                     fila follows/{yo}_{dueño} de hace < 10 min
+    //   like        like_post_{postId}_{yo}         el post es del dueño y tiene mi reacción
+    //               like_comment_{commentId}_{yo}   el comentario es del dueño y tiene mi reacción
+    //               like_product_{productId}_{yo}   el producto (de antes) es del dueño y tiene mi reacción
+    //   comment     comment_{commentId}             el comentario es mío, de hace < 10 min, en un post del dueño
+    //   mention     mention_post_{postId}           el post es mío y menciona al dueño
+    //               mention_comment_{commentId}     el comentario es mío y menciona al dueño
+    //   momentLike  momentLike_{momentId}_{yo}      el momento es del dueño y le di la estrella hace < 10 min
+    //   newProduct  (al azar; productos de antes, se va con la 1H)
+    // "message" ya no se crea desde el punto 92, así que salió de la lista.
+    function accionDelAvisoExiste(ownerUid, itemId, d) {
+      let yo = request.auth.uid;
+      return d.type == 'follow' ? (itemId == 'follow_' + yo && seguimientoReciente(ownerUid))
+        : (d.type == 'momentLike' ? (itemId == 'momentLike_' + d.momentId + '_' + yo && estrellaReciente(ownerUid, d))
+        : (d.type == 'like' ? meGustaReal(ownerUid, itemId, d)
+        : (d.type == 'comment' ? comentarioReal(ownerUid, itemId, d)
+        : (d.type == 'mention' ? mencionReal(ownerUid, itemId, d)
+        : d.type == 'newProduct'))));
+    }
+
+    function meGustaReal(ownerUid, itemId, d) {
+      return ('commentId' in d) ? meGustaEnComentario(ownerUid, itemId, d)
+        : (('productId' in d) ? meGustaEnProducto(ownerUid, itemId, d)
+        : meGustaEnPost(ownerUid, itemId, d));
+    }
+
+    function meGustaEnPost(ownerUid, itemId, d) {
+      let post = get(/databases/$(database)/documents/posts/$(d.postId)).data;
+      return itemId == 'like_post_' + d.postId + '_' + request.auth.uid
+        && post.authorId == ownerUid
+        && post.get('reactions', {}).get(request.auth.uid, null) != null;
+    }
+
+    function meGustaEnComentario(ownerUid, itemId, d) {
+      let c = get(/databases/$(database)/documents/posts/$(d.postId)/comments/$(d.commentId)).data;
+      return itemId == 'like_comment_' + d.commentId + '_' + request.auth.uid
+        && c.authorId == ownerUid
+        && c.get('reactions', {}).get(request.auth.uid, null) != null;
+    }
+
+    function meGustaEnProducto(ownerUid, itemId, d) {
+      let producto = get(/databases/$(database)/documents/products/$(d.productId)).data;
+      return itemId == 'like_product_' + d.productId + '_' + request.auth.uid
+        && !('postId' in d)
+        && producto.get('sellerId', null) == ownerUid
+        && producto.get('reactions', {}).get(request.auth.uid, null) != null;
+    }
+
+    function comentarioReal(ownerUid, itemId, d) {
+      let c = get(/databases/$(database)/documents/posts/$(d.postId)/comments/$(d.commentId)).data;
+      return itemId == 'comment_' + d.commentId
+        && c.authorId == request.auth.uid
+        && c.createdAt > request.time - duration.value(10, 'm')
+        && get(/databases/$(database)/documents/posts/$(d.postId)).data.authorId == ownerUid;
+    }
+
+    function mencionReal(ownerUid, itemId, d) {
+      return ('commentId' in d) ? mencionEnComentario(ownerUid, itemId, d) : mencionEnPost(ownerUid, itemId, d);
+    }
+
+    function mencionEnPost(ownerUid, itemId, d) {
+      let post = get(/databases/$(database)/documents/posts/$(d.postId)).data;
+      return itemId == 'mention_post_' + d.postId
+        && post.authorId == request.auth.uid
+        && ownerUid in post.get('mentionedUids', []);
+    }
+
+    function mencionEnComentario(ownerUid, itemId, d) {
+      let c = get(/databases/$(database)/documents/posts/$(d.postId)/comments/$(d.commentId)).data;
+      return itemId == 'mention_comment_' + d.commentId
+        && c.authorId == request.auth.uid
+        && ownerUid in c.get('mentionedUids', []);
     }
 
     function seguimientoReciente(ownerUid) {
@@ -465,11 +533,12 @@ service cloud.firestore {
         && vista.get('firstLikedAt', request.time - duration.value(1, 'd')) > request.time - duration.value(10, 'm');
     }
 
-    // "newProduct" lleva el producto real; los demás tipos, ninguno.
+    // "newProduct" lleva el producto real; un "like" a un producto, solo su
+    // id (meGustaEnProducto); los demás tipos, ninguno.
     function productoDeAvisoValido(datos) {
       return datos.type == 'newProduct'
         ? productoPropioPublicado(datos)
-        : !datos.keys().hasAny(['productId', 'productTitle']);
+        : (!('productTitle' in datos) && (!('productId' in datos) || datos.type == 'like'));
     }
 
     function productoPropioPublicado(datos) {
@@ -1039,7 +1108,7 @@ service cloud.firestore {
       allow create: if estaAutenticado()
         && !itemId.matches('shopProduct_.*')
         && request.resource.data.fromUid == request.auth.uid
-        && notificacionValida(ownerUid, request.resource.data);
+        && notificacionValida(ownerUid, itemId, request.resource.data);
     }
 
     // --------------------------------------------------------------------

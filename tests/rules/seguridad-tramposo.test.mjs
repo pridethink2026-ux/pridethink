@@ -365,31 +365,112 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("con el nombre de otro", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { fromName: "Pridethink" })));
   });
 
-  it("avisar 'le gustó tu post' o 'comentó' sin haberlo hecho", { todo: "HUECO medio: el aviso de like/comentario/mención no dice a qué post se refiere, así que la regla no lo puede comprobar; hace falta que la app mande el id (grupo B, segunda parte)" }, async () => {
+  // Los avisos llevan id fijo (noticeId() en utils.js): uno por acción.
+  const inbox = (who, owner, id) => doc(dbOf(who), "notifications", owner, "items", id);
+
+  it("avisar 'le gustó tu post', 'tu comentario' o 'tu producto' sin haberlo hecho, o repetirlo", async () => {
     const t = uid("tramposo");
-    const victima = uid("victima");
+    const autor = uid("autor");
+    const otra = uid("otra");
     await seedUser(t);
-    await failsAt("like falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t)));
-    await failsAt("comentario falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "comment", postId: undefined })));
+    const pid = autoId();
+    const cid = autoId();
+    const prod = autoId();
+    const sinReaccion = autoId();
+    await admin(async (x) => {
+      await setDoc(doc(x, "posts", pid), { authorId: autor, text: "hola", reactions: { [t]: "love" } });
+      await setDoc(doc(x, "posts", sinReaccion), { authorId: autor, text: "hola", reactions: {} });
+      await setDoc(doc(x, "posts", pid, "comments", cid), { authorId: autor, text: "c", reactions: { [t]: "love" } });
+      await setDoc(doc(x, "products", prod), { sellerId: autor, title: "Taza", reactions: { [t]: "love" } });
+    });
+    const like = (over) => notice(t, { type: "like", postId: undefined, ...over });
+    await failsAt("sin decir qué post", setDoc(inbox(t, autor, `like_post_undefined_${t}`), like({})));
+    await failsAt("post sin mi reacción", setDoc(inbox(t, autor, `like_post_${sinReaccion}_${t}`), like({ postId: sinReaccion })));
+    await failsAt("id al azar", setDoc(inbox(t, autor, autoId()), like({ postId: pid })));
+    await failsAt("a quien no es el autor", setDoc(inbox(t, otra, `like_post_${pid}_${t}`), like({ postId: pid })));
+    // DEBE PASAR: como PostCard (Feed.jsx), CommentRow y ProductDetailScreen.
+    await assertSucceeds(setDoc(inbox(t, autor, `like_post_${pid}_${t}`), like({ postId: pid })));
+    await assertSucceeds(setDoc(inbox(t, autor, `like_comment_${cid}_${t}`), like({ postId: pid, commentId: cid })));
+    await assertSucceeds(setDoc(inbox(t, autor, `like_product_${prod}_${t}`), like({ productId: prod })));
+    // ...y una sola vez.
+    await failsAt("repetir el del post", setDoc(inbox(t, autor, `like_post_${pid}_${t}`), like({ postId: pid })));
+    await failsAt("repetir el del comentario", setDoc(inbox(t, autor, `like_comment_${cid}_${t}`), like({ postId: pid, commentId: cid })));
+    await failsAt("repetir el del producto", setDoc(inbox(t, autor, `like_product_${prod}_${t}`), like({ productId: prod })));
   });
 
-  it("avisar 'te sigue' sin seguir, o mucho después de seguir", async () => {
+  it("avisar 'comentó tu post' sin comentar, tarde o repetido", async () => {
+    const t = uid("tramposo");
+    const autor = uid("autor");
+    await seedUser(t);
+    const pid = autoId();
+    const cid = autoId();
+    const viejo = autoId();
+    const ajeno = autoId();
+    await admin(async (x) => {
+      await setDoc(doc(x, "posts", pid), { authorId: autor, text: "hola" });
+      await setDoc(doc(x, "posts", pid, "comments", cid), { authorId: t, text: "c", createdAt: serverTimestamp() });
+      await setDoc(doc(x, "posts", pid, "comments", viejo), { authorId: t, text: "c", createdAt: Timestamp.fromMillis(Date.now() - 3600e3) });
+      await setDoc(doc(x, "posts", pid, "comments", ajeno), { authorId: autor, text: "c", createdAt: serverTimestamp() });
+    });
+    const com = (c) => notice(t, { type: "comment", postId: pid, commentId: c });
+    await failsAt("sin comentario", setDoc(inbox(t, autor, `comment_${autoId()}`), com(autoId())));
+    await failsAt("comentario de hace 1 hora", setDoc(inbox(t, autor, `comment_${viejo}`), com(viejo)));
+    await failsAt("comentario de otra persona", setDoc(inbox(t, autor, `comment_${ajeno}`), com(ajeno)));
+    await failsAt("id al azar", setDoc(inbox(t, autor, autoId()), com(cid)));
+    // DEBE PASAR: como el envío de comentarios en Feed.jsx.
+    await assertSucceeds(setDoc(inbox(t, autor, `comment_${cid}`), com(cid)));
+    await failsAt("repetirlo", setDoc(inbox(t, autor, `comment_${cid}`), com(cid)));
+  });
+
+  it("avisar 'te mencionó' sin mencionar, o repetirlo", async () => {
+    const t = uid("tramposo");
+    const bea = uid("bea");
+    const otra = uid("otra");
+    await seedUser(t);
+    const pid = autoId();
+    const cid = autoId();
+    const ajeno = autoId();
+    await admin(async (x) => {
+      await setDoc(doc(x, "posts", pid), { authorId: t, text: "hola @bea", mentionedUids: [bea] });
+      await setDoc(doc(x, "posts", ajeno), { authorId: otra, text: "hola @bea", mentionedUids: [bea] });
+      await setDoc(doc(x, "posts", pid, "comments", cid), { authorId: t, text: "@bea", mentionedUids: [bea], createdAt: serverTimestamp() });
+    });
+    const men = (over) => notice(t, { type: "mention", ...over });
+    await failsAt("a quien no mencioné", setDoc(inbox(t, otra, `mention_post_${pid}`), men({ postId: pid })));
+    await failsAt("en el post de otra persona", setDoc(inbox(t, bea, `mention_post_${ajeno}`), men({ postId: ajeno })));
+    await failsAt("id al azar", setDoc(inbox(t, bea, autoId()), men({ postId: pid })));
+    // DEBE PASAR: menciones en un post (Feed.jsx, GroupView.jsx, videoJob.js) y en un comentario.
+    await assertSucceeds(setDoc(inbox(t, bea, `mention_post_${pid}`),
+      men({ postId: pid, expireAt: Timestamp.fromMillis(Date.now() + 30 * 86400e3) })));
+    await assertSucceeds(setDoc(inbox(t, bea, `mention_comment_${cid}`), men({ postId: pid, commentId: cid })));
+    await failsAt("repetir la del post", setDoc(inbox(t, bea, `mention_post_${pid}`), men({ postId: pid })));
+    await failsAt("repetir la del comentario", setDoc(inbox(t, bea, `mention_comment_${cid}`), men({ postId: pid, commentId: cid })));
+  });
+
+  it("avisar 'te sigue' sin seguir, tarde, o repetirlo siguiendo y dejando de seguir", async () => {
     const t = uid("tramposo");
     const victima = uid("victima");
     const otra = uid("otra");
     await seedUser(t);
     const follow = notice(t, { type: "follow", postId: undefined });
-    await failsAt("sin seguir", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), follow));
+    await failsAt("sin seguir", setDoc(inbox(t, victima, `follow_${t}`), follow));
     await admin(async (x) => {
       await setDoc(doc(x, "follows", `${t}_${otra}`), { follower: t, followed: otra, followerIsPrivate: false, createdAt: Timestamp.fromMillis(Date.now() - 3600e3) });
     });
-    await failsAt("seguimiento de hace 1 hora", setDoc(doc(dbOf(t), "notifications", otra, "items", autoId()), follow));
+    await failsAt("seguimiento de hace 1 hora", setDoc(inbox(t, otra, `follow_${t}`), follow));
     // DEBE PASAR: como UserProfile.jsx / Explore.jsx, seguir y avisar.
-    await assertSucceeds(setDoc(doc(dbOf(t), "follows", `${t}_${victima}`), { follower: t, followed: victima, followerIsPrivate: false, createdAt: serverTimestamp() }));
-    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), follow));
+    const fila = doc(dbOf(t), "follows", `${t}_${victima}`);
+    const seguir = () => setDoc(fila, { follower: t, followed: victima, followerIsPrivate: false, createdAt: serverTimestamp() });
+    await assertSucceeds(seguir());
+    await failsAt("id al azar", setDoc(inbox(t, victima, autoId()), follow));
+    await assertSucceeds(setDoc(inbox(t, victima, `follow_${t}`), follow));
+    // Dejar de seguir y volver a seguir no manda otro aviso.
+    await assertSucceeds(deleteDoc(fila));
+    await assertSucceeds(seguir());
+    await failsAt("repetir", setDoc(inbox(t, victima, `follow_${t}`), follow));
   });
 
-  it("avisar 'le dio una estrella a tu momento' sin darla, o con el momento de otra persona", async () => {
+  it("avisar 'le dio una estrella a tu momento' sin darla, con el momento de otra persona o repetido", async () => {
     const t = uid("tramposo");
     const autor = uid("autor");
     const otra = uid("otra");
@@ -401,35 +482,33 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
       await setDoc(doc(x, "moments", mid), { authorId: autor, expireAt, imageURL: "https://x/y.jpg", caption: "" });
       await setDoc(doc(x, "follows", `${t}_${autor}`), { follower: t, followed: autor, followerIsPrivate: false, createdAt: serverTimestamp() });
     });
+    const id = `momentLike_${mid}_${t}`;
     const star = notice(t, { type: "momentLike", postId: undefined, momentId: mid });
-    await failsAt("sin estrella", setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), star));
-    await failsAt("sin momentId", setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), notice(t, { type: "momentLike", postId: undefined })));
+    await failsAt("sin estrella", setDoc(inbox(t, autor, id), star));
+    await failsAt("sin momentId", setDoc(inbox(t, autor, `momentLike_undefined_${t}`), notice(t, { type: "momentLike", postId: undefined })));
     // DEBE PASAR: como setMomentLike() en moments.js y luego notify().
     await assertSucceeds(setDoc(doc(dbOf(t), "moments", mid, "momentViewers", t), { viewedAt: serverTimestamp(), expireAt, liked: true, likedAt: serverTimestamp(), firstLikedAt: serverTimestamp() }));
-    await failsAt("a otra persona con mi estrella", setDoc(doc(dbOf(t), "notifications", otra, "items", autoId()), star));
-    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), star));
+    await failsAt("a otra persona con mi estrella", setDoc(inbox(t, otra, id), star));
+    await failsAt("id al azar", setDoc(inbox(t, autor, autoId()), star));
+    await assertSucceeds(setDoc(inbox(t, autor, id), star));
+    await failsAt("repetirlo", setDoc(inbox(t, autor, id), star));
   });
 
   it("un aviso de tipo 'message' (ya no lo crea la app desde el punto 92)", async () => {
     const t = uid("tramposo");
     await seedUser(t);
-    await failsAt("message", setDoc(doc(dbOf(t), "notifications", uid("victima"), "items", autoId()), notice(t, { type: "message", postId: undefined })));
-  });
-
-  it("DEBE PASAR: los avisos de mención que manda la app", async () => {
-    const t = uid("ana");
-    await seedUser(t);
-    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", uid("bea"), "items", autoId()),
-      notice(t, { type: "mention", postId: "p1", expireAt: Timestamp.fromMillis(Date.now() + 30 * 86400e3) })));
+    await failsAt("message", setDoc(inbox(t, uid("victima"), autoId()), notice(t, { type: "message", postId: undefined })));
   });
 
   it("ocupar antes el lugar del aviso de una tienda para que nunca llegue", async () => {
     const t = uid("tramposo");
     const victima = uid("victima");
     await seedUser(t);
-    await failsAt("ocupar el id", setDoc(doc(dbOf(t), "notifications", victima, "items", `shopProduct_${autoId()}`), notice(t, { type: "mention", postId: "p1" })));
-    // DEBE PASAR: el mismo aviso con un id al azar (como addDoc en notify()).
-    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "mention", postId: "p1" })));
+    const pid = autoId();
+    await admin((x) => setDoc(doc(x, "posts", pid), { authorId: t, text: "hola", mentionedUids: [victima] }));
+    await failsAt("ocupar el id", setDoc(inbox(t, victima, `shopProduct_${autoId()}`), notice(t, { type: "mention", postId: pid })));
+    // DEBE PASAR: el mismo aviso con su id de siempre.
+    await assertSucceeds(setDoc(inbox(t, victima, `mention_post_${pid}`), notice(t, { type: "mention", postId: pid })));
   });
 
   it("reportes de tienda: pasar de 5 por hora, reiniciar o borrar el contador, repetir o no contarlo", async () => {

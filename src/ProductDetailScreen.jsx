@@ -429,6 +429,7 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
           fromUid: currentUid,
           fromName: myProfile?.displayName || "Alguien",
           fromIdentity: myProfile?.identity || "",
+          productId,
         });
       }
     } else {
