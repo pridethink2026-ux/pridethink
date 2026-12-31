@@ -4,21 +4,28 @@ import { db } from "./firebase";
 /*
   Límite de reportes (revisión de seguridad, 2026-12-31)
   -----------------------------------------------------
-  Todo reporte (de tienda, de producto, de post, de persona o de Momento)
-  va en el MISMO batch que reportLimits/{uid}: cuántos reportes mandé en la
-  última hora, hasta 5 en total. firestore.rules revisa la cuenta (antes,
-  solo para tiendas y productos, 1F-2; ahora la app también la manda en los
-  demás, y una regla posterior la exigirá).
+  Todo reporte va en el MISMO batch que su contador de la última hora. Dos
+  contadores aparte (Ernesto, 2026-12-31):
+  - "shop": tiendas y productos, reportLimits/{uid}, hasta 5 (1F-2).
+  - "social": personas, posts y Momentos, socialReportLimits/{uid}, hasta
+    20 (quien sufre acoso tiene que poder reportar a varias personas).
+  firestore.rules revisa la cuenta de los dos.
 
-  sendCountedReport(uid, reportId, data):
-  - lanza ReportLimitError si ya hay 5 en la hora (sin intentar);
+  sendCountedReport(uid, reportId, data, kind):
+  - lanza ReportLimitError si ya llegó al tope en la hora (sin intentar);
   - lanza AlreadyReportedError si las reglas lo rechazan dos veces (lo más
     probable: ya existía ese reporte, que no se puede reescribir);
   - cualquier otro error, tal cual.
 */
 
-export const REPORTS_PER_HOUR = 5; // igual que reportLimits en firestore.rules
+// Iguales que reportLimits y socialReportLimits en firestore.rules.
+export const REPORTS_PER_HOUR = 5;
+export const SOCIAL_REPORTS_PER_HOUR = 20;
 const HOUR_MS = 60 * 60 * 1000;
+const COUNTERS = {
+  shop: { collection: "reportLimits", max: REPORTS_PER_HOUR },
+  social: { collection: "socialReportLimits", max: SOCIAL_REPORTS_PER_HOUR },
+};
 
 export class ReportLimitError extends Error {
   constructor() {
@@ -33,12 +40,14 @@ export class AlreadyReportedError extends Error {
   }
 }
 
-export async function sendCountedReport(uid, reportId, data) {
-  const limitRef = doc(db, "reportLimits", uid);
+export async function sendCountedReport(uid, reportId, data, kind) {
+  const counter = COUNTERS[kind];
+  if (!counter) throw new Error(`sendCountedReport: tipo desconocido ${kind}`);
+  const limitRef = doc(db, counter.collection, uid);
   const limitSnap = await getDoc(limitRef);
   const current = limitSnap.exists() ? limitSnap.data() : null;
   const windowOpen = current && current.windowStart && current.windowStart.toMillis() + HOUR_MS > Date.now();
-  if (windowOpen && current.count >= REPORTS_PER_HOUR) throw new ReportLimitError();
+  if (windowOpen && current.count >= counter.max) throw new ReportLimitError();
 
   const send = (sameWindow) => {
     const batch = writeBatch(db);
@@ -57,7 +66,7 @@ export async function sendCountedReport(uid, reportId, data) {
     if (err.code !== "permission-denied") throw err;
     // Si el reloj del teléfono no coincide con el del servidor, la hora
     // pudo calcularse al revés: se prueba una vez con la otra.
-    const canFlip = current && current.windowStart && (windowOpen || current.count < REPORTS_PER_HOUR);
+    const canFlip = current && current.windowStart && (windowOpen || current.count < counter.max);
     if (canFlip) {
       try {
         await send(!windowOpen);

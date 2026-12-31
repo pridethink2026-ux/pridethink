@@ -487,14 +487,31 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("mi propio post", setDoc(doc(db, "reports", `${t}_post_post-mio`), { ...r, targetId: "post-mio" }));
     await failsAt("a mí mismo", setDoc(doc(db, "reports", `${t}_user_${t}`), { ...r, targetType: "user", targetId: t }));
     // DEBE PASAR: reportar a una persona con motivo "other" y detalle, y
-    // con el contador como lo manda la app nueva (reportLimits.js).
+    // con su contador aparte como lo manda la app nueva (reportLimits.js).
     const b = writeBatch(db);
     b.set(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, reason: "other", details: "me escribe a cada rato" });
-    b.set(doc(db, "reportLimits", t), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
+    b.set(doc(db, "socialReportLimits", t), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
     await assertSucceeds(b.commit());
   });
 
-  it("reportes de posts, personas y Momentos sin pasar por el límite de 5 por hora", { todo: "HUECO medio: la app nueva ya manda el contador; la regla que lo EXIGE se publica después (rama seguridad-b2-limite-reportes), cuando las apps instaladas se hayan actualizado" }, async () => {
+  it("el contador de reportes de personas, posts y Momentos: pasar de 20, reiniciarlo o borrarlo", async () => {
+    const t = uid("tramposo");
+    const db = dbOf(t);
+    const ref = doc(db, "socialReportLimits", t);
+    await failsAt("empezar en 5", setDoc(ref, { windowStart: serverTimestamp(), count: 5, lastAt: serverTimestamp() }));
+    await failsAt("campos de más", setDoc(ref, { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp(), extra: 1 }));
+    await assertSucceeds(setDoc(ref, { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() }));
+    let start;
+    await admin(async (x) => { start = (await getDoc(doc(x, "socialReportLimits", t))).data().windowStart; });
+    for (let i = 2; i <= 20; i += 1) await assertSucceeds(setDoc(ref, { windowStart: start, count: i, lastAt: serverTimestamp() }));
+    await failsAt("el 21", setDoc(ref, { windowStart: start, count: 21, lastAt: serverTimestamp() }));
+    await failsAt("ventana nueva antes de la hora", setDoc(ref, { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() }));
+    await failsAt("bajar la cuenta", setDoc(ref, { windowStart: start, count: 3, lastAt: serverTimestamp() }));
+    await failsAt("borrarlo", deleteDoc(ref));
+    await failsAt("el de otra persona", setDoc(doc(db, "socialReportLimits", uid("otra")), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() }));
+  });
+
+  it("reportes de posts, personas y Momentos sin pasar por el límite de 20 por hora", { todo: "HUECO medio: la app nueva ya manda el contador; la regla que lo EXIGE va en la rama seguridad-b2-limite-reportes, después de actualizar la app" }, async () => {
     const t = uid("tramposo");
     const autor = uid("autor");
     await seedUser(autor);
@@ -645,6 +662,7 @@ describe("6. Leer chats, reportes o datos privados de otros", () => {
       await setDoc(doc(x, "hiddenShops", ana, "items", "s1"), {});
       await setDoc(doc(x, "shopPrefs", ana), { shopNotices: true });
       await setDoc(doc(x, "reportLimits", ana), { count: 1 });
+      await setDoc(doc(x, "socialReportLimits", ana), { count: 1 });
       await setDoc(doc(x, "limits", ana), { lastPostAt: serverTimestamp() });
       await setDoc(doc(x, "reports", `${ana}_post_x`), { reporterUid: ana, targetType: "post", targetId: "x", status: "pending" });
     });
@@ -656,6 +674,7 @@ describe("6. Leer chats, reportes o datos privados de otros", () => {
     await failsAt("tiendas ocultas", getDocs(collection(db, "hiddenShops", ana, "items")));
     await failsAt("ajustes de tienda", getDoc(doc(db, "shopPrefs", ana)));
     await failsAt("contador de reportes", getDoc(doc(db, "reportLimits", ana)));
+    await failsAt("contador de reportes de personas", getDoc(doc(db, "socialReportLimits", ana)));
     await failsAt("límites", getDoc(doc(db, "limits", ana)));
     await failsAt("un reporte", getDoc(doc(db, "reports", `${ana}_post_x`)));
     await failsAt("listar reportes", getDocs(collection(db, "reports")));

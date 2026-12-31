@@ -213,7 +213,7 @@ export async function reportShopTarget(uid, target, reason, details = "") {
   if (target.type === "product") data.productTitle = target.productTitle;
 
   try {
-    await sendCountedReport(uid, `${uid}_${key}`, data);
+    await sendCountedReport(uid, `${uid}_${key}`, data, "shop");
   } catch (err) {
     // Lo más probable: ya lo había reportado (no se puede reescribir).
     if (err instanceof AlreadyReportedError) rememberReported(uid, key);

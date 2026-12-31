@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { serverTimestamp } from "firebase/firestore";
 import { AlreadyReportedError, ReportLimitError, sendCountedReport } from "./reportLimits";
+import { blockUser } from "./Blocks";
 import { useLanguage } from "./LanguageContext";
 
 /*
@@ -40,9 +41,11 @@ import { useLanguage } from "./LanguageContext";
   un reporte bien formado, esa es la única razón por la que fallaría).
 
   LÍMITE (revisión de seguridad, 2026-12-31): el reporte va en el mismo
-  batch que reportLimits/{uid} (reportLimits.js), el mismo contador de los
-  reportes de la Tienda: hasta 5 por hora entre todos. Si ya hay 5, se
-  avisa sin intentar.
+  batch que socialReportLimits/{uid} (reportLimits.js): hasta 20 por hora
+  entre personas, posts y Momentos (las tiendas tienen su propio contador
+  de 5). Al llegar al tope se avisa sin intentar y se ofrece bloquear a la
+  persona (`blockUid`: el autor del post; si no se pasa, la persona
+  reportada o el autor del Momento).
 */
 
 // Igual que el máximo de las reglas (1000), con margen.
@@ -222,11 +225,25 @@ const styles = {
   },
 };
 
-function ReportModal({ targetType, targetId, currentUid, extraFields, onClose }) {
+function ReportModal({ targetType, targetId, currentUid, extraFields, blockUid, onClose }) {
   const { t } = useLanguage();
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
   const [status, setStatus] = useState("idle"); // idle | sending | sent | duplicate | limit | error
+  const [blockStatus, setBlockStatus] = useState("idle"); // idle | blocking | blocked | error
+  const personUid = blockUid || (targetType === "user" ? targetId : extraFields?.momentAuthorId) || null;
+
+  const handleBlock = async () => {
+    if (!personUid || blockStatus === "blocking") return;
+    setBlockStatus("blocking");
+    try {
+      await blockUser(currentUid, personUid);
+      setBlockStatus("blocked");
+    } catch (err) {
+      console.error("reporte: no se pudo bloquear", err.code || err.message);
+      setBlockStatus("error");
+    }
+  };
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -243,7 +260,7 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
         createdAt: serverTimestamp(),
         status: "pending",
         ...extraFields,
-      });
+      }, "social");
       setStatus("sent");
     } catch (err) {
       if (err instanceof AlreadyReportedError) setStatus("duplicate");
@@ -267,7 +284,32 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
         ) : status === "duplicate" ? (
           <div style={styles.success}>{t("report.alreadyReported")}</div>
         ) : status === "limit" ? (
-          <div style={styles.error} role="alert">{t("report.limit")}</div>
+          <>
+            <div style={styles.error} role="alert">
+              {t(personUid && personUid !== currentUid ? "report.limitBlock" : "report.limit")}
+            </div>
+            {personUid && personUid !== currentUid && (
+              blockStatus === "blocked" ? (
+                <div style={styles.success}>{t("report.blocked")}</div>
+              ) : (
+                <>
+                  {blockStatus === "error" && <div style={styles.error}>{t("report.blockError")}</div>}
+                  <button
+                    type="button"
+                    className="pt-relief"
+                    style={styles.button}
+                    disabled={blockStatus === "blocking"}
+                    onClick={handleBlock}
+                  >
+                    {blockStatus === "blocking" ? t("report.blocking") : t("report.blockAction")}
+                  </button>
+                </>
+              )
+            )}
+            <button type="button" style={styles.buttonGhost} onClick={onClose}>
+              {t("report.close")}
+            </button>
+          </>
         ) : (
           <form onSubmit={handleSubmit}>
             {status === "error" && <div style={styles.error}>{t("report.error")}</div>}
@@ -321,7 +363,7 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
   );
 }
 
-export default function ReportButton({ targetType, targetId, currentUid, extraFields, menuButtonStyle, onOpenChange }) {
+export default function ReportButton({ targetType, targetId, currentUid, extraFields, blockUid, menuButtonStyle, onOpenChange }) {
   const { t } = useLanguage();
   const [menuOpen, setMenuOpen] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -378,6 +420,7 @@ export default function ReportButton({ targetType, targetId, currentUid, extraFi
           targetId={targetId}
           currentUid={currentUid}
           extraFields={extraFields}
+          blockUid={blockUid}
           onClose={() => setModalOpen(false)}
         />
       )}

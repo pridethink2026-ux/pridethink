@@ -2237,6 +2237,27 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // socialReportLimits/{uid} (revisión de seguridad, 2026-12-31): el
+    // contador APARTE de los reportes de personas, posts y Momentos, hasta
+    // 20 por hora (Ernesto: quien sufre acoso tiene que poder reportar a
+    // varias personas). Misma forma y mismas reglas que reportLimits.
+    match /socialReportLimits/{uid} {
+      allow read: if esDueno(uid);
+      allow create: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && request.resource.data.windowStart == request.time
+        && request.resource.data.count == 1;
+      allow update: if esDueno(uid)
+        && limiteDeReportesValido(request.resource.data)
+        && ((resource.data.windowStart + duration.value(1, 'h') <= request.time
+            && request.resource.data.windowStart == request.time
+            && request.resource.data.count == 1)
+          || (request.resource.data.windowStart == resource.data.windowStart
+            && request.resource.data.count == resource.data.count + 1
+            && request.resource.data.count <= 20));
+      allow delete: if false;
+    }
+
     function limiteDeReportesValido(d) {
       return d.keys().hasOnly(['windowStart', 'count', 'lastAt'])
         && d.keys().hasAll(['windowStart', 'count', 'lastAt'])
