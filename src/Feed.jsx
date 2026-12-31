@@ -745,6 +745,8 @@ function CommentRow({ comment, postId, currentUid, myProfile, allUsers, onOpenPr
           fromUid: currentUid,
           fromName: myProfile?.displayName || "Alguien",
           fromIdentity: myProfile?.identity || "",
+          postId,
+          commentId: comment.id,
         });
       }
     } else {
@@ -843,10 +845,12 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
     // Punto 107, parte 5A: el comentario va junto con su hora en
     // limits/{uid} (5 s entre comentarios). Si falla, se avisa y el texto
     // queda en el campo.
+    // El id del comentario se sabe antes de guardarlo: los avisos lo llevan.
+    const commentRef = doc(collection(db, "posts", post.id, "comments"));
     try {
       const sendLimit = simpleLimit(currentUid, "comment");
       const batch = writeBatch(db);
-      batch.set(doc(collection(db, "posts", post.id, "comments")), {
+      batch.set(commentRef, {
         authorId: currentUid,
         authorName: myProfile?.displayName || "Sin nombre",
         authorIdentity: myProfile?.identity || "",
@@ -873,6 +877,8 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
       fromUid: currentUid,
       fromName: myProfile?.displayName || "Alguien",
       fromIdentity: myProfile?.identity || "",
+      postId: post.id,
+      commentId: commentRef.id,
     });
     await Promise.all(
       mentionedUids.map((uid) =>
@@ -882,6 +888,7 @@ function PostComments({ post, comments, draft, setDraft, currentUid, myProfile, 
           fromName: myProfile?.displayName || "Alguien",
           fromIdentity: myProfile?.identity || "",
           postId: post.id,
+          commentId: commentRef.id,
         })
       )
     );
@@ -1067,6 +1074,7 @@ export function PostCard({ post, currentUid, myProfile, onOpenProfile, onHashtag
           fromUid: currentUid,
           fromName: myProfile?.displayName || "Alguien",
           fromIdentity: myProfile?.identity || "",
+          postId: post.id,
         });
       }
     } else {
