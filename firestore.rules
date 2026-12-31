@@ -1465,7 +1465,12 @@ service cloud.firestore {
         && r.createdAt == request.time
         && r.targetId is string && r.targetId.size() > 0 && r.targetId.size() <= 128
         && reportId == request.auth.uid + '_' + r.targetType + '_' + r.targetId
-        && motivoYDetalleDeReporteValidos(r);
+        && motivoYDetalleDeReporteValidos(r)
+        // Límite (segunda parte): el reporte suma uno a reportLimits/{uid}
+        // en el MISMO batch, el mismo contador de la Tienda (hasta 5 por
+        // hora entre todos). Se publica DESPUÉS de la app que lo manda
+        // (reportLimits.js): con una app vieja, reportar fallaría.
+        && getAfter(/databases/$(database)/documents/reportLimits/$(request.auth.uid)).data.lastAt == request.time;
     }
 
     function reporteDePostOUsuarioValido(r, reportId) {
