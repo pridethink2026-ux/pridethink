@@ -1473,7 +1473,12 @@ service cloud.firestore {
         && r.createdAt == request.time
         && r.targetId is string && r.targetId.size() > 0 && r.targetId.size() <= 128
         && reportId == request.auth.uid + '_' + r.targetType + '_' + r.targetId
-        && motivoYDetalleDeReporteValidos(r);
+        && motivoYDetalleDeReporteValidos(r)
+        // Límite (segunda parte): el reporte suma uno a
+        // socialReportLimits/{uid} en el MISMO batch (hasta 20 por hora; las
+        // tiendas tienen su propio contador). Se publica DESPUÉS de la app
+        // que lo manda (reportLimits.js): con una app vieja, reportar fallaría.
+        && getAfter(/databases/$(database)/documents/socialReportLimits/$(request.auth.uid)).data.lastAt == request.time;
     }
 
     function reporteDePostOUsuarioValido(r, reportId) {

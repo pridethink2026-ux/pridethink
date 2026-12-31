@@ -102,6 +102,23 @@ const notice = (me, over = {}) => {
   return d;
 };
 
+// Un reporte con su contador en el mismo batch, como sendCountedReport()
+// en reportLimits.js (sigue la ventana abierta si ya hay una). Personas,
+// posts y Momentos: socialReportLimits; tiendas: reportLimits.
+async function conContador(db, t, reportId, data, coleccion = "socialReportLimits") {
+  let lim = null;
+  await admin(async (x) => {
+    const snap = await getDoc(doc(x, coleccion, t));
+    lim = snap.exists() ? snap.data() : null;
+  });
+  const b = writeBatch(db);
+  b.set(doc(db, "reports", reportId), data);
+  b.set(doc(db, coleccion, t), lim
+    ? { windowStart: lim.windowStart, count: lim.count + 1, lastAt: serverTimestamp() }
+    : { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
+  return b.commit();
+}
+
 // El perfil que crea el registro (AuthScreen.jsx) y su parte privada.
 const perfilDeRegistro = () => ({
   isPrivate: false, isWallPrivate: false, joinedAt: serverTimestamp(), displayName: "Nueva",
@@ -475,8 +492,8 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await admin((x) => setDoc(doc(x, "posts", "post-mio"), { authorId: t, text: "mío", createdAt: serverTimestamp() }));
     // Igual que ReportButton.jsx.
     const r = { reporterUid: t, targetType: "post", targetId: "mismo-post", reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" };
-    await assertSucceeds(setDoc(doc(db, "reports", `${t}_post_mismo-post`), r));
-    await failsAt("el mismo post otra vez", setDoc(doc(db, "reports", `${t}_post_mismo-post`), r));
+    await assertSucceeds(conContador(db, t, `${t}_post_mismo-post`, r));
+    await failsAt("el mismo post otra vez", conContador(db, t, `${t}_post_mismo-post`, r));
     await failsAt("el mismo post con otro id", setDoc(doc(db, "reports", autoId()), r));
     await failsAt("campos de más (1 KB de basura)", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, basura: "x".repeat(1000) }));
     await failsAt("detalle sin motivo 'other'", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, details: "hola" }));
@@ -488,10 +505,7 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("a mí mismo", setDoc(doc(db, "reports", `${t}_user_${t}`), { ...r, targetType: "user", targetId: t }));
     // DEBE PASAR: reportar a una persona con motivo "other" y detalle, y
     // con su contador aparte como lo manda la app nueva (reportLimits.js).
-    const b = writeBatch(db);
-    b.set(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, reason: "other", details: "me escribe a cada rato" });
-    b.set(doc(db, "socialReportLimits", t), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
-    await assertSucceeds(b.commit());
+    await assertSucceeds(conContador(db, t, `${t}_user_${autor}`, { ...r, targetType: "user", targetId: autor, reason: "other", details: "me escribe a cada rato" }));
   });
 
   it("el contador de reportes de personas, posts y Momentos: pasar de 20, reiniciarlo o borrarlo", async () => {
@@ -511,12 +525,23 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("el de otra persona", setDoc(doc(db, "socialReportLimits", uid("otra")), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() }));
   });
 
-  it("reportes de posts, personas y Momentos sin pasar por el límite de 20 por hora", { todo: "HUECO medio: la app nueva ya manda el contador; la regla que lo EXIGE va en la rama seguridad-b2-limite-reportes, después de actualizar la app" }, async () => {
+  it("reportes de posts, personas y Momentos sin pasar por el límite de 20 por hora", async () => {
     const t = uid("tramposo");
-    const autor = uid("autor");
-    await seedUser(autor);
-    await failsAt("sin contador", setDoc(doc(dbOf(t), "reports", `${t}_user_${autor}`),
-      { reporterUid: t, targetType: "user", targetId: autor, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" }));
+    const db = dbOf(t);
+    const r = (type, id) => ({ reporterUid: t, targetType: type, targetId: id, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" });
+    const personas = [];
+    for (let i = 0; i < 21; i += 1) {
+      personas.push(uid("p"));
+      await seedUser(personas[i]);
+    }
+    await failsAt("sin contador", setDoc(doc(db, "reports", `${t}_user_${personas[0]}`), r("user", personas[0])));
+    await failsAt("con el contador de la tienda", conContador(db, t, `${t}_user_${personas[0]}`, r("user", personas[0]), "reportLimits"));
+    for (let i = 0; i < 20; i += 1) await assertSucceeds(conContador(db, t, `${t}_user_${personas[i]}`, r("user", personas[i])));
+    await failsAt("el 21", conContador(db, t, `${t}_user_${personas[20]}`, r("user", personas[20])));
+    // DEBE PASAR: las tiendas tienen su propio contador (5), aparte.
+    const shop = await makeShop(uid("dueno"));
+    await assertSucceeds(conContador(db, t, `${t}_shop_${shop.id}`,
+      { ...r("shop", shop.id), reason: "fraud", shopId: shop.id, shopName: shop.name }, "reportLimits"));
   });
 
   it("reportar el mismo Momento muchas veces", async () => {
@@ -533,8 +558,8 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("con otro id", setDoc(doc(dbOf(t), "reports", autoId()), r));
     await failsAt("motivo inventado", setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), { ...r, reason: "x" }));
     // DEBE PASAR: como ReportButton.jsx en MomentViewer.jsx.
-    await assertSucceeds(setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), r));
-    await failsAt("otra vez", setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), r));
+    await assertSucceeds(conContador(dbOf(t), t, `${t}_moment_${mid}`, r));
+    await failsAt("otra vez", conContador(dbOf(t), t, `${t}_moment_${mid}`, r));
   });
 });
 
