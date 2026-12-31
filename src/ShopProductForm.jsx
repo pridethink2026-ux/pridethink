@@ -267,7 +267,6 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
   const [photosBusy, setPhotosBusy] = useState(false);
   const [notice, setNotice] = useState(null); // { text, isError }
   const uploaderRef = useRef(null);
-  const previousCatalogRef = useRef(null);
   const savedImagesRef = useRef([]);
   // Id del producto: el real al editar, o uno nuevo (sin escribir nada)
   // para que las fotos ya vayan a su carpeta antes de guardar.
@@ -291,7 +290,6 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
           setForm(loaded);
           setSavedSnapshot(JSON.stringify(loaded));
           setStatus(p.status === "published" ? "published" : "draft");
-          previousCatalogRef.current = p.catalogId || null;
           savedImagesRef.current = loaded.imageUrls;
         }
       } catch (err) {
@@ -337,9 +335,7 @@ export default function ShopProductForm({ productId, shop, onDone, onCancel }) {
         isNew,
         fields,
         status: nextStatus,
-        previousCatalogId: previousCatalogRef.current,
       });
-      previousCatalogRef.current = fields.catalogId || null;
       savedImagesRef.current = fields.imageUrls;
       // Las fotos quitadas con la ✕ se borran ahora que quedó guardado.
       uploaderRef.current?.deleteRemoved(fields.imageUrls);

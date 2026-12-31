@@ -1,7 +1,8 @@
 /*
   Pruebas de los catálogos de una tienda (2026-12-31). El catálogo lleva
-  el shopId (nunca el uid), con una lista cerrada de campos, y un producto
-  solo puede estar en un catálogo de su misma tienda. Los documentos se
+  el shopId (nunca el uid), con una lista cerrada de campos y sin cuenta
+  de productos (la app los cuenta), y un producto solo puede estar en un
+  catálogo de su misma tienda. Los documentos se
   arman igual que src/shopCatalogs.js y src/shopProducts.js.
 */
 import { after, before, describe, it } from "node:test";
@@ -15,7 +16,6 @@ import {
   doc,
   getDoc,
   getDocs,
-  increment,
   query,
   serverTimestamp,
   setDoc,
@@ -71,7 +71,6 @@ const catalogData = (shop, over = {}) => ({
   shopId: shop.shopId,
   name: "Verano",
   description: "Lo de esta temporada",
-  productCount: 0,
   createdAt: serverTimestamp(),
   updatedAt: serverTimestamp(),
   ...over,
@@ -107,7 +106,7 @@ describe("Catálogos — lo que DEBE PASAR", () => {
     const list = await assertSucceeds(getDocs(query(collection(db, "catalogs"), where("shopId", "==", shop.shopId))));
     assert.deepEqual(list.docs.map((d) => d.id), [id]);
     const data = (await assertSucceeds(getDoc(doc(db, "catalogs", id)))).data();
-    assert.deepEqual(Object.keys(data).sort(), ["createdAt", "description", "name", "productCount", "shopId", "updatedAt"]);
+    assert.deepEqual(Object.keys(data).sort(), ["createdAt", "description", "name", "shopId", "updatedAt"]);
     assert.ok(!JSON.stringify(data).includes(shop.owner), "el uid aparece en el catálogo");
     await assertSucceeds(updateDoc(doc(db, "catalogs", id), touch({ name: "Invierno", description: "" })));
     await assertSucceeds(deleteDoc(doc(db, "catalogs", id)));
@@ -119,16 +118,20 @@ describe("Catálogos — lo que DEBE PASAR", () => {
     await makeCatalog(shop, { name: "a".repeat(60), description: "b".repeat(500) });
   });
 
-  it("un producto entra en un catálogo de su tienda, cambia a otro y sale; la cuenta sube y baja", async () => {
+  it("un producto entra en un catálogo de su tienda, cambia a otro y sale", async () => {
     const shop = await makeShop(uid("ana"));
     const db = dbOf(shop.owner);
     const a = await makeCatalog(shop);
     const b = await makeCatalog(shop, { name: "Otro" });
     const pid = await makeProduct(shop, { catalogId: a });
-    await passes("sumar en a", updateDoc(doc(db, "catalogs", a), touch({ productCount: increment(1) })));
     await passes("cambiar a b", updateDoc(doc(db, "products", pid), touch({ catalogId: b })));
-    await passes("restar en a", updateDoc(doc(db, "catalogs", a), touch({ productCount: increment(-1) })));
     await passes("sin catálogo", updateDoc(doc(db, "products", pid), touch({ catalogId: null })));
+    await passes("volver a a", updateDoc(doc(db, "products", pid), touch({ catalogId: a })));
+    // Mi tienda cuenta los productos de cada catálogo con la consulta por
+    // tienda que ya hace (también los borradores).
+    const mine = await getDocs(query(collection(db, "products"), where("shopId", "==", shop.shopId)));
+    assert.equal(mine.docs.filter((d) => d.data().catalogId === a).length, 1);
+    assert.equal(mine.docs.filter((d) => d.data().catalogId === b).length, 0);
   });
 
   it("un producto cuyo catálogo ya no existe se puede seguir editando", async () => {
@@ -170,7 +173,6 @@ describe("Catálogos — lo que DEBE FALLAR", () => {
       await fails(`${who}: listar todos`, getDocs(collection(db, "catalogs")));
       await fails(`${who}: crear`, setDoc(doc(db, "catalogs", autoId()), catalogData(shop)));
       await fails(`${who}: editar`, updateDoc(ref, touch({ name: "Robado" })));
-      await fails(`${who}: sumar`, updateDoc(ref, touch({ productCount: increment(1) })));
       await fails(`${who}: borrar`, deleteDoc(ref));
     }
   });
@@ -179,12 +181,12 @@ describe("Catálogos — lo que DEBE FALLAR", () => {
     const shop = await makeShop(uid("ana"));
     const db = dbOf(shop.owner);
     const id = await makeCatalog(shop);
-    for (const extra of [{ sellerId: shop.owner }, { ownerUid: shop.owner }, { sellerName: "Ana" }, { imageUrl: "" }, { expireAt: new Date() }]) {
+    for (const extra of [{ sellerId: shop.owner }, { ownerUid: shop.owner }, { sellerName: "Ana" }, { imageUrl: "" }, { expireAt: new Date() }, { productCount: 0 }]) {
       const label = Object.keys(extra)[0];
       await fails(`crear con ${label}`, setDoc(doc(db, "catalogs", autoId()), catalogData(shop, extra)));
       await fails(`editar con ${label}`, updateDoc(doc(db, "catalogs", id), touch(extra)));
     }
-    const old = { name: "Viejo", description: "", sellerId: shop.owner, productCount: 0, createdAt: serverTimestamp() };
+    const old = { name: "Viejo", description: "", sellerId: shop.owner, productCount: 0, createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
     await fails("con la forma de antes", setDoc(doc(db, "catalogs", autoId()), old));
   });
 
@@ -200,23 +202,20 @@ describe("Catálogos — lo que DEBE FALLAR", () => {
     }
   });
 
-  it("nombre vacío, de espacios o de 61; descripción de 501; otros tipos; cuentas imposibles", async () => {
+  it("nombre vacío, de espacios o de 61; descripción de 501; otros tipos", async () => {
     const shop = await makeShop(uid("ana"));
     const db = dbOf(shop.owner);
     const id = await makeCatalog(shop);
     for (const bad of [
       { name: "" }, { name: "   " }, { name: "a".repeat(61) }, { name: 7 }, { name: null }, { name: ["a"] },
       { description: "b".repeat(501) }, { description: null }, { description: { a: 1 } },
-      { productCount: -1 }, { productCount: 1.5 }, { productCount: "1" }, { productCount: 10001 },
       { updatedAt: new Date(2020, 0, 1) },
     ]) {
       const label = JSON.stringify(bad).slice(0, 50);
       await fails(`crear ${label}`, setDoc(doc(db, "catalogs", autoId()), catalogData(shop, bad)));
       await fails(`editar ${label}`, updateDoc(doc(db, "catalogs", id), { ...touch({}), ...bad }));
     }
-    await fails("crear con la cuenta ya en 1", setDoc(doc(db, "catalogs", autoId()), catalogData(shop, { productCount: 1 })));
     await fails("crear con otra fecha", setDoc(doc(db, "catalogs", autoId()), catalogData(shop, { createdAt: new Date(2020, 0, 1) })));
-    await fails("restar por debajo de 0", updateDoc(doc(db, "catalogs", id), touch({ productCount: increment(-1) })));
     await fails("un id que no es automático", setDoc(doc(db, "catalogs", "mi-catalogo"), catalogData(shop)));
   });
 
@@ -229,6 +228,11 @@ describe("Catálogos — lo que DEBE FALLAR", () => {
     await fails("cambiar la fecha", updateDoc(doc(db, "catalogs", id), touch({ createdAt: new Date(2020, 0, 1) })));
     await fails("tienda que no existe", setDoc(doc(db, "catalogs", autoId()), catalogData({ shopId: autoId() })));
     await fails("uid como shopId", setDoc(doc(db, "catalogs", autoId()), catalogData({ shopId: shop.owner })));
+  });
+
+  it("alguien sin tienda crea un catálogo con la tienda de otra persona", async () => {
+    const shop = await makeShop(uid("ana"));
+    await assertFails(setDoc(doc(dbOf(uid("sinTienda")), "catalogs", autoId()), catalogData(shop)));
   });
 
   it("crear un catálogo con la tienda en pausa", async () => {

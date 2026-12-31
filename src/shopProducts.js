@@ -17,7 +17,6 @@ import { db } from "./firebase";
 import { storage } from "./firebaseStorage";
 import { findContactInfo } from "./shopContact";
 import { buildSearchWords } from "./productPages";
-import { changeCatalogCount } from "./shopCatalogs";
 
 /*
   shopProducts.js — punto 151, Tienda Fase 1, partes 1B y 1C
@@ -209,9 +208,8 @@ export function productToForm(p) {
 }
 
 // Guarda (crea o edita) un producto de la tienda. `fields` viene de
-// buildProductFields y ya pasó validateShopProduct. Al cambiar de
-// catálogo mantiene productCount.
-export async function saveShopProduct({ shop, productId, isNew, fields, status, previousCatalogId = null }) {
+// buildProductFields y ya pasó validateShopProduct.
+export async function saveShopProduct({ shop, productId, isNew, fields, status }) {
   const data = {
     ...fields,
     shopId: shop.id,
@@ -226,19 +224,6 @@ export async function saveShopProduct({ shop, productId, isNew, fields, status, 
     // shopId y createdAt no cambian (updateDoc deja los que había).
     delete data.shopId;
     await updateDoc(productRef, data);
-  }
-  const nextCatalogId = fields.catalogId || null;
-  if (previousCatalogId !== nextCatalogId) {
-    // Cada cuenta por su lado: si la del catálogo de antes falla (ya no
-    // existe o estaba en 0), la del nuevo se suma igual.
-    const changes = [[previousCatalogId, -1], [nextCatalogId, 1]].filter(([id]) => id);
-    await Promise.all(
-      changes.map(([id, delta]) =>
-        changeCatalogCount(id, delta).catch((err) => {
-          console.error("tienda: no se pudo actualizar el catálogo", err.code || err.message);
-        })
-      )
-    );
   }
 }
 

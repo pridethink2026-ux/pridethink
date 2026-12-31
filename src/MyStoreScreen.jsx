@@ -10,7 +10,6 @@ import { findContactInfo } from "./shopContact";
 import {
   CATALOG_DESCRIPTION_MAX,
   CATALOG_NAME_MAX,
-  changeCatalogCount,
   createShopCatalog,
   useShopCatalogs,
   validateCatalog,
@@ -421,9 +420,6 @@ export default function MyStoreScreen({
     await deleteShopProduct(product);
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(product.id));
-    if (product.catalogId) {
-      await changeCatalogCount(product.catalogId, -1).catch(() => {});
-    }
   };
 
   const handleTogglePublish = async (product) => {
@@ -594,7 +590,7 @@ export default function MyStoreScreen({
                       {c.description && <p style={styles.catalogDescription}>{c.description}</p>}
                     </div>
                     <span style={styles.catalogCount}>
-                      {t("store.mine.catalogProductCount", { count: c.productCount || 0 })}
+                      {t("store.mine.catalogProductCount", { count: allProducts.filter((p) => p.catalogId === c.id).length })}
                     </span>
                   </div>
                 ))

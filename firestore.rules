@@ -1136,11 +1136,10 @@ service cloud.firestore {
     // app (shopContact.js), igual que en los productos.
     // --------------------------------------------------------------------
     function catalogoValido(d) {
-      return d.keys().toSet() == ['shopId', 'name', 'description', 'productCount', 'createdAt', 'updatedAt'].toSet()
+      return d.keys().toSet() == ['shopId', 'name', 'description', 'createdAt', 'updatedAt'].toSet()
         && d.shopId is string && d.shopId.matches('[A-Za-z0-9]{20}')
         && d.name is string && d.name.size() <= 60 && d.name.trim().size() >= 1
         && textoValido(d.description, 500)
-        && d.productCount is int && d.productCount >= 0 && d.productCount <= 10000
         && d.updatedAt == request.time;
     }
 
@@ -1159,11 +1158,10 @@ service cloud.firestore {
         && catalogoValido(request.resource.data)
         && esDuenoDeTienda(request.resource.data.shopId)
         && get(rutaDe('shops', request.resource.data.shopId)).data.status == 'active'
-        && request.resource.data.productCount == 0
         && request.resource.data.createdAt == request.time;
 
-      // Renombrar, cambiar la descripción o la cuenta de productos. Nunca
-      // cambia de tienda ni de fecha de creación.
+      // Renombrar o cambiar la descripción. Nunca cambia de tienda ni de
+      // fecha de creación. Sin cuenta de productos: la app los cuenta.
       allow update: if estaAutenticado()
         && esDuenoDeTienda(resource.data.shopId)
         && request.resource.data.shopId == resource.data.shopId
