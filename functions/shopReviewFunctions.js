@@ -67,10 +67,21 @@ async function annotatePhoto(image) {
 
 // --- QR ------------------------------------------------------------------
 
+// Pasadas del lector: la foto tal cual y, si no encuentra nada, con más
+// contraste (QR gris sobre gris) y enfocada (QR algo borroso). Probado con
+// QR reales (reporte-revision-tienda.txt).
+// Las extra no buscan el QR invertido (blanco sobre negro): eso ya lo hace
+// la primera, y así tardan la mitad.
+const QR_PASSES = [
+  ["", "attemptBoth"],
+  [",eq=contrast=3", "dontInvert"],
+  [",unsharp=9:9:3", "dontInvert"],
+];
+
 // La foto en gris (PGM) con ffmpeg, a lo más QR_MAX_SIDE de lado.
-function toGray(input, output) {
+function toGray(input, output, extra = "") {
   const ffmpeg = require("ffmpeg-static");
-  const scale = `scale='min(${QR_MAX_SIDE},iw)':'min(${QR_MAX_SIDE},ih)':force_original_aspect_ratio=decrease`;
+  const scale = `scale='min(${QR_MAX_SIDE},iw)':'min(${QR_MAX_SIDE},ih)':force_original_aspect_ratio=decrease,format=gray${extra}`;
   return new Promise((resolve, reject) => {
     execFile(ffmpeg, ["-v", "error", "-y", "-i", input, "-vf", scale, "-frames:v", "1", "-f", "image2", "-c:v", "pgm", output], { timeout: 30000 }, (err) =>
       err ? reject(err) : resolve()
@@ -95,15 +106,18 @@ async function decodeQr(image) {
     const input = path.join(dir, "in");
     const output = path.join(dir, "out.pgm");
     await fs.writeFile(input, image);
-    await toGray(input, output);
-    const { width, height, pixels } = parsePgm(await fs.readFile(output));
-    const rgba = new Uint8ClampedArray(width * height * 4);
-    for (let i = 0; i < width * height; i += 1) {
-      rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = pixels[i];
-      rgba[i * 4 + 3] = 255;
+    for (const [extra, inversionAttempts] of QR_PASSES) {
+      await toGray(input, output, extra);
+      const { width, height, pixels } = parsePgm(await fs.readFile(output));
+      const rgba = new Uint8ClampedArray(width * height * 4);
+      for (let i = 0; i < width * height; i += 1) {
+        rgba[i * 4] = rgba[i * 4 + 1] = rgba[i * 4 + 2] = pixels[i];
+        rgba[i * 4 + 3] = 255;
+      }
+      const code = jsQR(rgba, width, height, { inversionAttempts });
+      if (code) return code.data;
     }
-    const code = jsQR(rgba, width, height);
-    return code ? code.data : null;
+    return null;
   } finally {
     await fs.rm(dir, { recursive: true, force: true }).catch(() => {});
   }

@@ -32,8 +32,10 @@
     - Catálogo: solo lo ve su dueño; se guarda el resultado en "review".
     - Lo que ya existía: retryShopReviews lo pasa por la revisión UNA vez
       (shopReviewState/migration).
-  El resultado (si no se aprueba): review = { status: "blocked" | "doubt"
-  | "error" | "limit", kind: "contact" | "safety", where: ["title",
+    - Si una revisión se cae a medias, retryShopReviews la recoge sola
+      (hasta MAX_ATTEMPTS intentos; después, a revisión a mano).
+  El resultado (si no se aprueba): review = { status: "pending" (en
+  curso) | "blocked" | "doubt" | "error" | "limit", kind: "contact" | "safety", where: ["title",
   "photo2", …], updatedAt (la versión revisada), attempts, day }. Nunca
   lleva lo que se encontró (para no enseñar a saltarse el filtro).
 
@@ -190,25 +192,80 @@ function combine(parts) {
 
 async function reviewParts(db, deps, shopId, texts, photos) {
   const parts = texts.map(([where, text]) => ({ where, verdict: classifyText(text) }));
-  for (const [where, path] of photos) {
-    if (!path) {
-      parts.push({ where, verdict: "doubt" });
-      continue;
-    }
-    const r = await reviewPhoto(db, deps, shopId, path);
-    parts.push({ where, verdict: r.verdict, kind: r.kind });
-  }
-  return combine(parts);
+  // Las fotos a la vez (hasta 5): el lector de QR tarda unos segundos.
+  const photoParts = await Promise.all(
+    photos.map(async ([where, path]) => {
+      if (!path) return { where, verdict: "doubt" };
+      const r = await reviewPhoto(db, deps, shopId, path);
+      return { where, verdict: r.verdict, kind: r.kind };
+    })
+  );
+  return combine([...parts, ...photoParts]);
 }
 
 // Error o límite: se guarda para reintentar (retryShopReviews). Después de
-// MAX_ATTEMPTS errores, a revisión a mano.
-function failureOf(err, previous, deps) {
-  const attempts = ((previous && previous.attempts) || 0) + 1;
-  if (err instanceof LimitError) return { status: "limit", day: dayOf(deps.now()), attempts: (previous && previous.attempts) || 0 };
-  if (attempts >= MAX_ATTEMPTS) return { status: "doubt", where: [], attempts };
-  return { status: "error", attempts };
+// MAX_ATTEMPTS intentos, a revisión a mano. El límite no gasta intentos.
+function failureOf(err, start, deps) {
+  if (err instanceof LimitError) return { status: "limit", day: dayOf(deps.now()), attempts: start.attempts - 1 };
+  if (start.attempts >= MAX_ATTEMPTS) return { status: "doubt", where: [], attempts: start.attempts };
+  return { status: "error", attempts: start.attempts };
 }
+
+// ---------------------------------------------------------------------------
+// Intentos: cada revisión deja primero review = { status: "pending",
+// attempts, startedAt } para ESA versión (updatedAt). Si se cae a medias
+// (la función se corta, se acaba el tiempo), retryShopReviews la ve
+// pasados STUCK_MS y la vuelve a intentar; después de MAX_ATTEMPTS, a
+// revisión a mano. También recoge lo que nunca se revisó (un evento que
+// no llegó).
+// ---------------------------------------------------------------------------
+
+const STUCK_MS = 10 * 60 * 1000;
+const RETRY_STATUSES = ["error", "limit", "pending"];
+
+const sameTime = (a, b) => {
+  if (!a || !b) return a === b;
+  return typeof a.isEqual === "function" ? a.isEqual(b) : String(a) === String(b);
+};
+const millisOf = (t) => (t && typeof t.toMillis === "function" ? t.toMillis() : t instanceof Date ? t.getTime() : 0);
+// ¿Tiene resultado (o revisión en curso) para su versión actual?
+const isCurrent = (item) => !!item && !!item.review && sameTime(item.review.updatedAt, item.updatedAt);
+
+// ¿Lo recoge el reintento de cada hora?
+function retryDue(item, deps) {
+  const now = deps.now().getTime();
+  if (!isCurrent(item)) return now - millisOf(item.updatedAt) > STUCK_MS;
+  const r = item.review;
+  if (r.status === "error") return true;
+  if (r.status === "limit") return r.day !== dayOf(deps.now());
+  if (r.status === "pending") return now - (r.startedAt || 0) > STUCK_MS;
+  return false;
+}
+
+// Reserva la revisión de esta versión. null = no hay que hacer nada (otra
+// revisión la tiene, ya tiene resultado o cambió). { gaveUp } = se pasó
+// de intentos y quedó para revisión a mano.
+async function startReview(db, deps, ref, still) {
+  return db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const cur = snap.exists ? snap.data() : null;
+    if (!cur || !still(cur)) return null;
+    if (isCurrent(cur) && !retryDue(cur, deps)) return null;
+    const prev = isCurrent(cur) ? cur.review : null;
+    const attempts = ((prev && prev.attempts) || 0) + 1;
+    if (attempts > MAX_ATTEMPTS) {
+      tx.update(ref, { review: { status: "doubt", where: [], attempts: prev.attempts, updatedAt: cur.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
+      return { gaveUp: true };
+    }
+    const startedAt = deps.now().getTime();
+    tx.update(ref, { review: { status: "pending", attempts, updatedAt: cur.updatedAt, startedAt } });
+    return { cur, attempts, startedAt };
+  });
+}
+
+// ¿Sigue siendo mía la revisión al escribir el resultado?
+const stillMine = (cur, start) =>
+  !!cur && !!cur.review && cur.review.status === "pending" && cur.review.startedAt === start.startedAt && sameTime(cur.updatedAt, start.cur.updatedAt);
 
 // ---------------------------------------------------------------------------
 // Producto
@@ -224,18 +281,12 @@ function productContent(p) {
   };
 }
 
-const sameTime = (a, b) => {
-  if (!a || !b) return a === b;
-  return typeof a.isEqual === "function" ? a.isEqual(b) : String(a) === String(b);
-};
+const inReview = (p) => !!p && p.status === "review" && ID.test(p.shopId || "");
 
-// ¿Hay que revisar esta versión? (evita repetir por la propia escritura
-// del servidor; los errores y el límite los reintenta retryShopReviews).
-function productNeedsReview(p, { retry = false } = {}) {
-  if (!p || p.status !== "review" || !ID.test(p.shopId || "")) return false;
-  if (!p.review) return true;
-  if (!sameTime(p.review.updatedAt, p.updatedAt)) return true;
-  return retry && (p.review.status === "error" || p.review.status === "limit");
+// ¿Lo revisa el evento de esta escritura? (no repite por la propia
+// escritura del servidor).
+function productNeedsReview(p) {
+  return inReview(p) && !isCurrent(p);
 }
 
 async function reviewProduct(db, deps, productId, { retry = false } = {}) {
@@ -243,18 +294,21 @@ async function reviewProduct(db, deps, productId, { retry = false } = {}) {
   const ref = db.doc(`products/${productId}`);
   const snap = await ref.get();
   const p = snap.exists ? snap.data() : null;
-  if (!productNeedsReview(p, { retry })) return { status: "ignored" };
-  if (retry && p.review && p.review.status === "limit" && p.review.day === dayOf(deps.now())) return { status: "ignored" };
+  if (!inReview(p) || (retry ? !retryDue(p, deps) : isCurrent(p))) return { status: "ignored" };
+  const start = await startReview(db, deps, ref, (cur) => inReview(cur) && sameTime(cur.updatedAt, p.updatedAt));
+  if (!start) return { status: "ignored" };
+  if (start.gaveUp) return { status: "doubt" };
 
-  const content = productContent(p);
+  const content = productContent(start.cur);
   const hash = hashOf(content);
-  const prefix = `shopImages/${p.shopId}/${productId}/`;
+  const shopId = start.cur.shopId;
+  const prefix = `shopImages/${shopId}/${productId}/`;
   let outcome;
   try {
     outcome = await reviewParts(
       db,
       deps,
-      p.shopId,
+      shopId,
       [["title", content.title], ["description", content.description], ["manufacturer", content.manufacturer], ["shopName", content.shopName]],
       content.imageUrls.map((url, i) => {
         const path = pathOfUrl(url);
@@ -262,21 +316,19 @@ async function reviewProduct(db, deps, productId, { retry = false } = {}) {
       })
     );
   } catch (err) {
-    outcome = failureOf(err, p.review, deps);
+    outcome = failureOf(err, start, deps);
   }
 
   return db.runTransaction(async (tx) => {
     const now = await tx.get(ref);
     const cur = now.exists ? now.data() : null;
-    // Cambió mientras se revisaba: este resultado ya no vale.
-    if (!cur || cur.status !== "review" || hashOf(productContent(cur)) !== hash || !sameTime(cur.updatedAt, p.updatedAt)) {
-      return { status: "stale" };
-    }
+    // Cambió mientras se revisaba (o la tomó otro intento): no vale.
+    if (!inReview(cur) || !stillMine(cur, start) || hashOf(productContent(cur)) !== hash) return { status: "stale" };
     if (outcome.status === "approved") {
       tx.update(ref, { status: "published", approvedHash: hash, review: FieldValue.delete() });
       return { status: "published" };
     }
-    tx.update(ref, { review: { ...outcome, updatedAt: p.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
+    tx.update(ref, { review: { attempts: start.attempts, ...outcome, updatedAt: cur.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
     return { status: outcome.status, where: outcome.where, kind: outcome.kind };
   });
 }
@@ -286,25 +338,20 @@ async function reviewProduct(db, deps, productId, { retry = false } = {}) {
 // ---------------------------------------------------------------------------
 
 const shopContent = (s) => ({ name: s.name || "", description: s.description || "", logoUrl: s.logoUrl || "" });
-
-function shopNeedsReview(s, { retry = false } = {}) {
-  if (!s) return false;
-  const content = shopContent(s);
-  if (s.public && hashOf(shopContent(s.public)) === hashOf(content)) return false;
-  if (!s.review) return true;
-  if (!sameTime(s.review.updatedAt, s.updatedAt)) return true;
-  return retry && (s.review.status === "error" || s.review.status === "limit");
-}
+// ¿Lo que ven los demás ("public") no es lo que tiene ahora?
+const shopChanged = (s) => !!s && !(s.public && hashOf(shopContent(s.public)) === hashOf(shopContent(s)));
 
 async function reviewShop(db, deps, shopId, { retry = false } = {}) {
   if (!ID.test(shopId)) return { status: "ignored" };
   const ref = db.doc(`shops/${shopId}`);
   const snap = await ref.get();
   const s = snap.exists ? snap.data() : null;
-  if (!shopNeedsReview(s, { retry })) return { status: "ignored" };
-  if (retry && s.review && s.review.status === "limit" && s.review.day === dayOf(deps.now())) return { status: "ignored" };
+  if (!shopChanged(s) || (retry ? !retryDue(s, deps) : isCurrent(s))) return { status: "ignored" };
+  const start = await startReview(db, deps, ref, (cur) => shopChanged(cur) && sameTime(cur.updatedAt, s.updatedAt));
+  if (!start) return { status: "ignored" };
+  if (start.gaveUp) return { status: "doubt" };
 
-  const content = shopContent(s);
+  const content = shopContent(start.cur);
   const hash = hashOf(content);
   let outcome;
   try {
@@ -312,18 +359,18 @@ async function reviewShop(db, deps, shopId, { retry = false } = {}) {
     const photos = content.logoUrl ? [["logo", path && path.startsWith(`shopLogos/${shopId}/`) ? path : null]] : [];
     outcome = await reviewParts(db, deps, shopId, [["name", content.name], ["description", content.description]], photos);
   } catch (err) {
-    outcome = failureOf(err, s.review, deps);
+    outcome = failureOf(err, start, deps);
   }
 
   return db.runTransaction(async (tx) => {
     const now = await tx.get(ref);
     const cur = now.exists ? now.data() : null;
-    if (!cur || hashOf(shopContent(cur)) !== hash || !sameTime(cur.updatedAt, s.updatedAt)) return { status: "stale" };
+    if (!stillMine(cur, start) || hashOf(shopContent(cur)) !== hash) return { status: "stale" };
     if (outcome.status === "approved") {
       tx.update(ref, { public: content, review: FieldValue.delete() });
       return { status: "approved" };
     }
-    tx.update(ref, { review: { ...outcome, updatedAt: s.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
+    tx.update(ref, { review: { attempts: start.attempts, ...outcome, updatedAt: cur.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
     return { status: outcome.status, where: outcome.where, kind: outcome.kind };
   });
 }
@@ -332,13 +379,18 @@ async function reviewShop(db, deps, shopId, { retry = false } = {}) {
 // Catálogo (solo textos)
 // ---------------------------------------------------------------------------
 
-async function reviewCatalog(db, deps, catalogId) {
+const catalogContent = (c) => ({ name: c.name || "", description: c.description || "" });
+
+async function reviewCatalog(db, deps, catalogId, { retry = false } = {}) {
   if (!ID.test(catalogId)) return { status: "ignored" };
   const ref = db.doc(`catalogs/${catalogId}`);
   const snap = await ref.get();
   const c = snap.exists ? snap.data() : null;
-  if (!c || (c.review && sameTime(c.review.updatedAt, c.updatedAt))) return { status: "ignored" };
-  const content = { name: c.name || "", description: c.description || "" };
+  if (!c || (retry ? !retryDue(c, deps) : isCurrent(c))) return { status: "ignored" };
+  const start = await startReview(db, deps, ref, (cur) => sameTime(cur.updatedAt, c.updatedAt));
+  if (!start) return { status: "ignored" };
+  if (start.gaveUp) return { status: "doubt" };
+  const content = catalogContent(start.cur);
   const outcome = combine([
     { where: "name", verdict: classifyText(content.name) },
     { where: "description", verdict: classifyText(content.description) },
@@ -346,10 +398,8 @@ async function reviewCatalog(db, deps, catalogId) {
   return db.runTransaction(async (tx) => {
     const now = await tx.get(ref);
     const cur = now.exists ? now.data() : null;
-    if (!cur || hashOf({ name: cur.name || "", description: cur.description || "" }) !== hashOf(content) || !sameTime(cur.updatedAt, c.updatedAt)) {
-      return { status: "stale" };
-    }
-    tx.update(ref, { review: { ...outcome, updatedAt: c.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
+    if (!stillMine(cur, start) || hashOf(catalogContent(cur)) !== hashOf(content)) return { status: "stale" };
+    tx.update(ref, { review: { attempts: start.attempts, ...outcome, updatedAt: cur.updatedAt, reviewedAt: FieldValue.serverTimestamp() } });
     return { status: outcome.status, where: outcome.where };
   });
 }
@@ -359,12 +409,14 @@ async function reviewCatalog(db, deps, catalogId) {
 // ---------------------------------------------------------------------------
 
 const PAGE = 200;
+const HOUR_MS = 60 * 60 * 1000;
 
-// Recorre una consulta completa, de a PAGE (por id, sin índices nuevos).
-async function forEachDoc(query, fn) {
+// Recorre una consulta completa, de a PAGE (sin índices nuevos: por id, o
+// por el campo del filtro de rango).
+async function forEachDoc(query, fn, orderField = null) {
   let last = null;
   for (;;) {
-    let q = query.orderBy(FieldPath.documentId()).limit(PAGE);
+    let q = query.orderBy(orderField || FieldPath.documentId()).limit(PAGE);
     if (last) q = q.startAfter(last);
     const snap = await q.get();
     for (const d of snap.docs) await fn(d);
@@ -406,27 +458,52 @@ async function migrateOnce(db, deps) {
   return counts;
 }
 
-// Cada hora: la migración (la primera vez) y lo que quedó con error o con
-// el límite del día anterior. Lo dudoso no se reintenta: espera al equipo.
+// Cada hora: la migración (la primera vez), y lo que quedó con error, con
+// el límite de un día anterior, a medias o sin revisar. Lo dudoso y lo
+// bloqueado no se reintenta: espera al equipo o al vendedor.
+//  - Productos: todos los que están en "review" (consulta por status).
+//  - Tiendas y catálogos: los que tienen error/límite/a medias, y los que
+//    cambiaron desde la vuelta anterior (por si un evento no llegó).
 async function retryReviews(db, deps, { limit = 50 } = {}) {
+  const startedAt = deps.now().getTime();
   const migration = await migrateOnce(db, deps);
-  const counts = { products: 0, shops: 0, migration };
-  const products = await db.collection("products").where("review.status", "in", ["error", "limit"]).limit(limit).get();
-  for (const d of products.docs) {
+  const stateRef = db.doc("shopReviewState/retry");
+  const state = await stateRef.get();
+  const lastRun = state.exists ? state.data().lastRunAt : null;
+  const since = Timestamp.fromMillis((lastRun || startedAt - 48 * HOUR_MS) - HOUR_MS);
+  const counts = { products: 0, shops: 0, catalogs: 0, migration };
+  let budget = limit;
+
+  await forEachDoc(db.collection("products").where("status", "==", "review"), async (d) => {
+    if (budget <= 0 || !retryDue(d.data(), deps)) return;
     const r = await reviewProduct(db, deps, d.id, { retry: true });
-    if (r.status !== "ignored") counts.products += 1;
+    if (r.status !== "ignored") {
+      counts.products += 1;
+      budget -= 1;
+    }
+  });
+
+  for (const [collection, review, key] of [["shops", reviewShop, "shops"], ["catalogs", reviewCatalog, "catalogs"]]) {
+    const ids = new Set();
+    (await db.collection(collection).where("review.status", "in", RETRY_STATUSES).limit(limit).get()).docs.forEach((d) => ids.add(d.id));
+    await forEachDoc(db.collection(collection).where("updatedAt", ">=", since), async (d) => ids.add(d.id), "updatedAt");
+    for (const id of ids) {
+      if (budget <= 0) break;
+      const r = await review(db, deps, id, { retry: true });
+      if (r.status !== "ignored") {
+        counts[key] += 1;
+        budget -= 1;
+      }
+    }
   }
-  const shops = await db.collection("shops").where("review.status", "in", ["error", "limit"]).limit(limit).get();
-  for (const d of shops.docs) {
-    const r = await reviewShop(db, deps, d.id, { retry: true });
-    if (r.status !== "ignored") counts.shops += 1;
-  }
+  await stateRef.set({ lastRunAt: startedAt });
   return counts;
 }
 
 module.exports = {
   SHOP_PHOTOS_PER_DAY,
   MAX_ATTEMPTS,
+  STUCK_MS,
   pathOfUrl,
   photoVerdict,
   reviewPhoto,

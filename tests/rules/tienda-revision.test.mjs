@@ -292,7 +292,8 @@ describe("Revisión en el servidor — productos", () => {
     assert.equal((await review.reviewProduct(admin, deps, id)).status, "stale");
     let p = await read(`products/${id}`);
     assert.equal(p.status, "review");
-    assert.ok(!p.approvedHash && !p.review);
+    assert.ok(!p.approvedHash);
+    assert.equal(p.review.status, "pending", "queda la marca de la versión vieja, sin resultado");
     // La versión nueva se revisa por su cuenta (el evento de su escritura).
     assert.equal((await review.reviewProduct(admin, deps, id)).status, "blocked");
     p = await read(`products/${id}`);
@@ -406,6 +407,114 @@ describe("Revisión en el servidor — tienda y catálogos", () => {
     assert.equal(r.status, "blocked");
     assert.deepEqual(r.where, ["description"]);
     assert.equal((await review.reviewCatalog(admin, deps, bad)).status, "ignored");
+  });
+});
+
+describe("Revisión en el servidor — si una revisión se cae a medias", () => {
+  const later = (min) => new Date(Date.now() + min * 60 * 1000);
+  // Una revisión que se cortó: quedó la marca "en curso" y nada más.
+  async function crashed(path, attempts, minutesAgo = 30) {
+    const d = await read(path);
+    await admin.doc(path).update({ review: { status: "pending", attempts, updatedAt: d.updatedAt, startedAt: Date.now() - minutesAgo * 60 * 1000 } });
+  }
+  before(async () => {
+    await admin.doc("shopReviewState/retry").delete(); // que mire desde hace 48 h
+  });
+
+  it("producto: el reintento lo recoge solo, pero no toca una revisión que sigue en curso", async () => {
+    const deps = fakeDeps();
+    deps.clock.now = later(0);
+    const shop = await makeShop();
+    const a = await sendProduct(deps, shop);
+    const b = await sendProduct(deps, shop);
+    await crashed(`products/${a.id}`, 1, 30);
+    await crashed(`products/${b.id}`, 1, 2); // empezó hace 2 minutos
+    await review.retryReviews(admin, deps);
+    assert.equal((await read(`products/${a.id}`)).status, "published");
+    const pb = await read(`products/${b.id}`);
+    assert.equal(pb.status, "review");
+    assert.equal(pb.review.status, "pending");
+    assert.equal(deps.calls.vision, 1);
+  });
+
+  it("producto: si el evento nunca llegó, también lo recoge (pasados 10 minutos)", async () => {
+    const deps = fakeDeps();
+    const shop = await makeShop();
+    const { id } = await sendProduct(deps, shop);
+    deps.clock.now = later(1);
+    await review.retryReviews(admin, deps);
+    assert.ok(!(await read(`products/${id}`)).review, "recién mandado: lo espera el evento");
+    deps.clock.now = later(15);
+    await review.retryReviews(admin, deps);
+    assert.equal((await read(`products/${id}`)).status, "published");
+  });
+
+  it("producto: después de 5 intentos caídos, a revisión a mano sin gastar más", async () => {
+    const deps = fakeDeps();
+    deps.clock.now = later(0);
+    const shop = await makeShop();
+    const { id } = await sendProduct(deps, shop);
+    // El 5.º intento también se cortó: quedó en curso con attempts = 5.
+    await crashed(`products/${id}`, review.MAX_ATTEMPTS);
+    await review.retryReviews(admin, deps);
+    const p = await read(`products/${id}`);
+    assert.equal(p.status, "review");
+    assert.equal(p.review.status, "doubt");
+    assert.equal(p.review.attempts, review.MAX_ATTEMPTS);
+    assert.equal(deps.calls.vision, 0);
+    // Y no se vuelve a intentar.
+    await review.retryReviews(admin, deps);
+    assert.equal((await read(`products/${id}`)).review.status, "doubt");
+  });
+
+  it("tienda: caída a medias o sin revisar, el reintento la recoge; tras 5 intentos, a mano", async () => {
+    const deps = fakeDeps();
+    deps.clock.now = later(15);
+    const a = await makeShop();
+    const b = await makeShop();
+    const c = await makeShop();
+    await crashed(`shops/${a.id}`, 2);
+    await crashed(`shops/${c.id}`, review.MAX_ATTEMPTS);
+    await review.retryReviews(admin, deps);
+    assert.ok((await read(`shops/${a.id}`)).public, "la caída se terminó de revisar");
+    assert.ok((await read(`shops/${b.id}`)).public, "la que nunca se revisó, también");
+    const sc = await read(`shops/${c.id}`);
+    assert.ok(!sc.public);
+    assert.equal(sc.review.status, "doubt");
+  });
+
+  it("catálogo: igual", async () => {
+    const deps = fakeDeps();
+    deps.clock.now = later(15);
+    const shop = await makeShop();
+    const db = dbOf(shop.owner);
+    const base = { shopId: shop.id, description: "", createdAt: serverTimestamp(), updatedAt: serverTimestamp() };
+    const a = autoId();
+    const b = autoId();
+    const c = autoId();
+    await assertSucceeds(setDoc(doc(db, "catalogs", a), { ...base, name: "Verano" }));
+    await assertSucceeds(setDoc(doc(db, "catalogs", b), { ...base, name: "Invierno" }));
+    await assertSucceeds(setDoc(doc(db, "catalogs", c), { ...base, name: "Otoño" }));
+    await crashed(`catalogs/${a}`, 1);
+    await crashed(`catalogs/${c}`, review.MAX_ATTEMPTS);
+    await review.retryReviews(admin, deps);
+    assert.equal((await read(`catalogs/${a}`)).review.status, "approved");
+    assert.equal((await read(`catalogs/${b}`)).review.status, "approved");
+    assert.equal((await read(`catalogs/${c}`)).review.status, "doubt");
+  });
+
+  it("un reintento lento no pisa al que ya lo terminó", async () => {
+    const deps = fakeDeps();
+    const shop = await makeShop();
+    const { id } = await sendProduct(deps, shop);
+    // Mientras el primero espera a Vision, otro intento toma la revisión.
+    deps.onVision = async () => {
+      deps.onVision = null;
+      const d = await read(`products/${id}`);
+      await admin.doc(`products/${id}`).update({ review: { ...d.review, startedAt: 1 } });
+    };
+    assert.equal((await review.reviewProduct(admin, deps, id)).status, "stale");
+    assert.equal((await read(`products/${id}`)).status, "review");
   });
 });
 
