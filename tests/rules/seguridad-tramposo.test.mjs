@@ -18,6 +18,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -100,6 +101,19 @@ const notice = (me, over = {}) => {
   for (const k of Object.keys(d)) if (d[k] === undefined) delete d[k];
   return d;
 };
+
+// El perfil que crea el registro (AuthScreen.jsx) y su parte privada.
+const perfilDeRegistro = () => ({
+  isPrivate: false, isWallPrivate: false, joinedAt: serverTimestamp(), displayName: "Nueva",
+  identity: "trans", bio: "", datingPreference: "", identityUpdatedAt: serverTimestamp(),
+});
+const privadoDeRegistro = () => ({
+  fullName: "Nueva Persona", birthDate: Timestamp.fromDate(new Date("1995-03-01")), country: "MX", language: "es", gender: "", genderOther: "",
+});
+// Una URL de foto de perfil como la de getDownloadURL() en ProfilePhotoUploader.jsx.
+const fotoDePerfil = (u, extra = "") =>
+  "https://firebasestorage.googleapis.com/v0/b/pridethink-prototipo.firebasestorage.app/o/" +
+  `profilePhotos%2F${u}%2Favatar-1767139200000${extra}.jpg?alt=media&token=0a1b2c3d-4e5f-6789-abcd-ef0123456789`;
 
 // ---------------------------------------------------------------------
 describe("1. Tocar productos, fotos, logos o tiendas de otra persona", () => {
@@ -351,12 +365,62 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("con el nombre de otro", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { fromName: "Pridethink" })));
   });
 
-  it("avisar 'le gustó tu post' sin haberle dado me gusta (o 'te sigue' sin seguir)", { todo: "HUECO medio: los avisos los escribe la app, no se comprueba que el me gusta, el comentario o el seguimiento existan" }, async () => {
+  it("avisar 'le gustó tu post' o 'comentó' sin haberlo hecho", { todo: "HUECO medio: el aviso de like/comentario/mención no dice a qué post se refiere, así que la regla no lo puede comprobar; hace falta que la app mande el id (grupo B, segunda parte)" }, async () => {
     const t = uid("tramposo");
     const victima = uid("victima");
     await seedUser(t);
     await failsAt("like falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t)));
-    await failsAt("follow falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "follow", postId: undefined })));
+    await failsAt("comentario falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "comment", postId: undefined })));
+  });
+
+  it("avisar 'te sigue' sin seguir, o mucho después de seguir", async () => {
+    const t = uid("tramposo");
+    const victima = uid("victima");
+    const otra = uid("otra");
+    await seedUser(t);
+    const follow = notice(t, { type: "follow", postId: undefined });
+    await failsAt("sin seguir", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), follow));
+    await admin(async (x) => {
+      await setDoc(doc(x, "follows", `${t}_${otra}`), { follower: t, followed: otra, followerIsPrivate: false, createdAt: Timestamp.fromMillis(Date.now() - 3600e3) });
+    });
+    await failsAt("seguimiento de hace 1 hora", setDoc(doc(dbOf(t), "notifications", otra, "items", autoId()), follow));
+    // DEBE PASAR: como UserProfile.jsx / Explore.jsx, seguir y avisar.
+    await assertSucceeds(setDoc(doc(dbOf(t), "follows", `${t}_${victima}`), { follower: t, followed: victima, followerIsPrivate: false, createdAt: serverTimestamp() }));
+    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), follow));
+  });
+
+  it("avisar 'le dio una estrella a tu momento' sin darla, o con el momento de otra persona", async () => {
+    const t = uid("tramposo");
+    const autor = uid("autor");
+    const otra = uid("otra");
+    await seedUser(t);
+    await seedUser(autor);
+    const mid = autoId();
+    const expireAt = Timestamp.fromMillis(Date.now() + 3600e3);
+    await admin(async (x) => {
+      await setDoc(doc(x, "moments", mid), { authorId: autor, expireAt, imageURL: "https://x/y.jpg", caption: "" });
+      await setDoc(doc(x, "follows", `${t}_${autor}`), { follower: t, followed: autor, followerIsPrivate: false, createdAt: serverTimestamp() });
+    });
+    const star = notice(t, { type: "momentLike", postId: undefined, momentId: mid });
+    await failsAt("sin estrella", setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), star));
+    await failsAt("sin momentId", setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), notice(t, { type: "momentLike", postId: undefined })));
+    // DEBE PASAR: como setMomentLike() en moments.js y luego notify().
+    await assertSucceeds(setDoc(doc(dbOf(t), "moments", mid, "momentViewers", t), { viewedAt: serverTimestamp(), expireAt, liked: true, likedAt: serverTimestamp(), firstLikedAt: serverTimestamp() }));
+    await failsAt("a otra persona con mi estrella", setDoc(doc(dbOf(t), "notifications", otra, "items", autoId()), star));
+    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", autor, "items", autoId()), star));
+  });
+
+  it("un aviso de tipo 'message' (ya no lo crea la app desde el punto 92)", async () => {
+    const t = uid("tramposo");
+    await seedUser(t);
+    await failsAt("message", setDoc(doc(dbOf(t), "notifications", uid("victima"), "items", autoId()), notice(t, { type: "message", postId: undefined })));
+  });
+
+  it("DEBE PASAR: los avisos de mención que manda la app", async () => {
+    const t = uid("ana");
+    await seedUser(t);
+    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", uid("bea"), "items", autoId()),
+      notice(t, { type: "mention", postId: "p1", expireAt: Timestamp.fromMillis(Date.now() + 30 * 86400e3) })));
   });
 
   it("ocupar antes el lugar del aviso de una tienda para que nunca llegue", { todo: "HUECO bajo: el id 'shopProduct_…' lo puede ocupar cualquiera; el servidor ve que ya existe y no lo manda" }, async () => {
@@ -399,16 +463,44 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("en nombre de otro", setDoc(doc(dbOf(t), "reports", autoId()), { reporterUid: uid("otro"), targetType: "post", targetId: "x", status: "pending" }));
   });
 
-  it("reportes de posts y usuarios sin límite, repetidos y con campos de más", { todo: "HUECO medio: el bloque de posts/usuarios no exige el id fijo, ni límite por hora, ni lista de campos" }, async () => {
+  it("reportes de posts y usuarios repetidos, con campos de más o inventados", async () => {
     const t = uid("tramposo");
+    const autor = uid("autor");
     const db = dbOf(t);
-    const r = { reporterUid: t, targetType: "post", targetId: "mismo-post", reason: "spam", status: "pending" };
+    await seedUser(t);
+    await seedUser(autor);
+    await admin((x) => setDoc(doc(x, "posts", "mismo-post"), { authorId: autor, text: "hola", createdAt: serverTimestamp() }));
+    await admin((x) => setDoc(doc(x, "posts", "post-mio"), { authorId: t, text: "mío", createdAt: serverTimestamp() }));
+    // Igual que ReportButton.jsx.
+    const r = { reporterUid: t, targetType: "post", targetId: "mismo-post", reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" };
     await assertSucceeds(setDoc(doc(db, "reports", `${t}_post_mismo-post`), r));
+    await failsAt("el mismo post otra vez", setDoc(doc(db, "reports", `${t}_post_mismo-post`), r));
     await failsAt("el mismo post con otro id", setDoc(doc(db, "reports", autoId()), r));
-    await failsAt("campos de más (1 KB de basura)", setDoc(doc(db, "reports", `${t}_user_x`), { ...r, targetType: "user", targetId: "x", basura: "x".repeat(1000) }));
+    await failsAt("campos de más (1 KB de basura)", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, basura: "x".repeat(1000) }));
+    await failsAt("detalle sin motivo 'other'", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, details: "hola" }));
+    await failsAt("detalle de 2000", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, reason: "other", details: "x".repeat(2000) }));
+    await failsAt("motivo inventado", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, reason: "porque sí" }));
+    await failsAt("fecha inventada", setDoc(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, createdAt: Timestamp.fromMillis(0) }));
+    await failsAt("un post que no existe", setDoc(doc(db, "reports", `${t}_post_no-existe`), { ...r, targetId: "no-existe" }));
+    await failsAt("mi propio post", setDoc(doc(db, "reports", `${t}_post_post-mio`), { ...r, targetId: "post-mio" }));
+    await failsAt("a mí mismo", setDoc(doc(db, "reports", `${t}_user_${t}`), { ...r, targetType: "user", targetId: t }));
+    // DEBE PASAR: reportar a una persona con motivo "other" y detalle, y
+    // con el contador como lo manda la app nueva (reportLimits.js).
+    const b = writeBatch(db);
+    b.set(doc(db, "reports", `${t}_user_${autor}`), { ...r, targetType: "user", targetId: autor, reason: "other", details: "me escribe a cada rato" });
+    b.set(doc(db, "reportLimits", t), { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() });
+    await assertSucceeds(b.commit());
   });
 
-  it("reportar el mismo Momento muchas veces", { todo: "HUECO bajo: el bloque de Momentos no exige el id fijo ni límite" }, async () => {
+  it("reportes de posts, personas y Momentos sin pasar por el límite de 5 por hora", { todo: "HUECO medio: la app nueva ya manda el contador; la regla que lo EXIGE se publica después (rama seguridad-b2-limite-reportes), cuando las apps instaladas se hayan actualizado" }, async () => {
+    const t = uid("tramposo");
+    const autor = uid("autor");
+    await seedUser(autor);
+    await failsAt("sin contador", setDoc(doc(dbOf(t), "reports", `${t}_user_${autor}`),
+      { reporterUid: t, targetType: "user", targetId: autor, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" }));
+  });
+
+  it("reportar el mismo Momento muchas veces", async () => {
     const t = uid("tramposo");
     const autor = uid("autor");
     const mid = autoId();
@@ -419,8 +511,11 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
       await setDoc(doc(x, "follows", `${t}_${autor}`), { followerId: t, followingId: autor });
     });
     const r = { reporterUid: t, targetType: "moment", targetId: mid, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending", momentAuthorId: autor, momentImageURL: "https://x/y.jpg", momentCaption: "hola" };
+    await failsAt("con otro id", setDoc(doc(dbOf(t), "reports", autoId()), r));
+    await failsAt("motivo inventado", setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), { ...r, reason: "x" }));
+    // DEBE PASAR: como ReportButton.jsx en MomentViewer.jsx.
     await assertSucceeds(setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), r));
-    await failsAt("otra vez con otro id", setDoc(doc(dbOf(t), "reports", autoId()), r));
+    await failsAt("otra vez", setDoc(doc(dbOf(t), "reports", `${t}_moment_${mid}`), r));
   });
 });
 
@@ -442,18 +537,68 @@ describe("5. Darme verificación, PridePlus o permisos en mi perfil", () => {
     await failsAt("nombre de 51 letras", updateDoc(doc(dbOf(t), "users", t), { displayName: "x".repeat(51) }));
   });
 
-  it("ponerme campos de permisos o planes inventados (isAdmin, role, pridePlus…)", { todo: "HUECO latente: el perfil acepta cualquier campo; hoy la app no los usa, pero el día que algo lea 'role' o 'pridePlus' del perfil, cualquiera se lo pone" }, async () => {
+  it("ponerme campos de permisos o planes inventados (isAdmin, role, pridePlus…)", async () => {
     const t = uid("tramposo");
     await seedUser(t);
-    for (const extra of ["isAdmin", "role", "isModerator", "pridePlus", "plan", "isOfficialBrand"]) {
+    for (const extra of ["isAdmin", "role", "isModerator", "pridePlus", "plan", "isOfficialBrand", "isVerified"]) {
       await failsAt(extra, updateDoc(doc(dbOf(t), "users", t), { [extra]: true }));
     }
+    // Tampoco al registrarme.
+    const n = uid("nuevo");
+    const ndb = dbOf(n);
+    const b = writeBatch(ndb);
+    b.set(doc(ndb, "users", n), { ...perfilDeRegistro(), pridePlus: true }, { merge: true });
+    b.set(doc(ndb, "users", n, "private", "data"), privadoDeRegistro(), { merge: true });
+    await failsAt("registro con pridePlus", b.commit());
   });
 
-  it("inflar mi perfil con un campo enorme (lo descargan TODOS los usuarios)", { todo: "HUECO medio: AllUsersContext baja todos los perfiles; uno de 900 KB lo paga cada persona que abre la app" }, async () => {
+  it("inflar mi perfil con un campo enorme (lo descargan TODOS los usuarios)", async () => {
     const t = uid("tramposo");
     await seedUser(t);
     await failsAt("campo de 900 KB", updateDoc(doc(dbOf(t), "users", t), { relleno: "x".repeat(900 * 1024) }));
+    await failsAt("símbolo de 1000", updateDoc(doc(dbOf(t), "users", t), { symbol: "x".repeat(1000) }));
+    await failsAt("privado como texto", updateDoc(doc(dbOf(t), "users", t), { isPrivate: "sí" }));
+    await failsAt("fecha de edición inventada", updateDoc(doc(dbOf(t), "users", t), { identityUpdatedAt: Timestamp.fromMillis(0) }));
+  });
+
+  it("foto de perfil de otro sitio o de la carpeta de otra persona", async () => {
+    const t = uid("tramposo");
+    await seedUser(t);
+    await failsAt("otro sitio", updateDoc(doc(dbOf(t), "users", t), { photoURL: "https://espia.example/pixel.jpg" }));
+    await failsAt("carpeta ajena", updateDoc(doc(dbOf(t), "users", t), { photoURL: fotoDePerfil("otra") }));
+    await failsAt("otra carpeta del bucket", updateDoc(doc(dbOf(t), "users", t), { photoURL: fotoDePerfil(t).replace("profilePhotos", "postImages") }));
+  });
+
+  it("DEBE PASAR: todo lo que hace la app con el perfil", async () => {
+    // Registro (AuthScreen.jsx): público y privado en el mismo batch.
+    const n = uid("nuevo");
+    const db = dbOf(n);
+    const b = writeBatch(db);
+    b.set(doc(db, "users", n), perfilDeRegistro(), { merge: true });
+    b.set(doc(db, "users", n, "private", "data"), privadoDeRegistro(), { merge: true });
+    await assertSucceeds(b.commit());
+    const me = doc(db, "users", n);
+    // Editar (AuthProfile.jsx).
+    await assertSucceeds(setDoc(me, { displayName: "Ana", identity: "lesbiana", bio: "hola", datingPreference: "", identityUpdatedAt: serverTimestamp() }, { merge: true }));
+    await assertSucceeds(setDoc(me, { symbol: "angel" }, { merge: true }));
+    await assertSucceeds(setDoc(me, { symbol: "" }, { merge: true }));
+    await assertSucceeds(setDoc(me, { isPrivate: true }, { merge: true }));
+    await assertSucceeds(setDoc(me, { isWallPrivate: true }, { merge: true }));
+    // Foto (ProfilePhotoUploader.jsx): poner y quitar.
+    await assertSucceeds(updateDoc(me, { photoURL: fotoDePerfil(n), photoLargeURL: fotoDePerfil(n, "-large") }));
+    await assertSucceeds(updateDoc(me, { photoURL: "", photoLargeURL: "" }));
+  });
+
+  it("DEBE PASAR: un perfil viejo (como los reales) puede seguir editándose", async () => {
+    const v = uid("viejo");
+    // Como 4 perfiles reales: identityUpdatedAt como texto, "following"
+    // viejo, joinedAt como texto (lo repara AuthProfile.jsx).
+    await seedUser(v, { identityUpdatedAt: "2026-05-01 10:00", following: ["a"], joinedAt: "mayo de 2026", bio: "", isWallPrivate: false, photoURL: fotoDePerfil(v).replace(/avatar-[0-9]+/, "avatar") });
+    const me = doc(dbOf(v), "users", v);
+    await assertSucceeds(setDoc(me, { isPrivate: true }, { merge: true }));
+    await assertSucceeds(setDoc(me, { joinedAt: Timestamp.fromMillis(Date.now() - 200 * 86400e3) }, { merge: true }));
+    await failsAt("joinedAt otra vez, ya reparado", setDoc(me, { joinedAt: Timestamp.fromMillis(0) }, { merge: true }));
+    await assertSucceeds(updateDoc(me, { following: deleteField() }));
   });
 });
 

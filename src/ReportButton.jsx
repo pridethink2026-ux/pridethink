@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
-import { db } from "./firebase";
-import { doc, setDoc, serverTimestamp } from "firebase/firestore";
+import { serverTimestamp } from "firebase/firestore";
+import { AlreadyReportedError, ReportLimitError, sendCountedReport } from "./reportLimits";
 import { useLanguage } from "./LanguageContext";
 
 /*
@@ -38,7 +38,15 @@ import { useLanguage } from "./LanguageContext";
   interpreta cualquier error "permission-denied" al enviar como "ya
   reportaste esto" (en este flujo específico, con un usuario autenticado y
   un reporte bien formado, esa es la única razón por la que fallaría).
+
+  LÍMITE (revisión de seguridad, 2026-12-31): el reporte va en el mismo
+  batch que reportLimits/{uid} (reportLimits.js), el mismo contador de los
+  reportes de la Tienda: hasta 5 por hora entre todos. Si ya hay 5, se
+  avisa sin intentar.
 */
+
+// Igual que el máximo de las reglas (1000), con margen.
+const REPORT_DETAILS_MAX = 500;
 
 const REPORT_REASONS = [
   { value: "spam", labelKey: "report.reasonSpam" },
@@ -218,7 +226,7 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
   const { t } = useLanguage();
   const [reason, setReason] = useState("");
   const [details, setDetails] = useState("");
-  const [status, setStatus] = useState("idle"); // idle | sending | sent | duplicate | error
+  const [status, setStatus] = useState("idle"); // idle | sending | sent | duplicate | limit | error
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -226,19 +234,21 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
     setStatus("sending");
     try {
       const reportId = `${currentUid}_${targetType}_${targetId}`;
-      await setDoc(doc(db, "reports", reportId), {
+      await sendCountedReport(currentUid, reportId, {
         reporterUid: currentUid,
         targetType,
         targetId,
         reason,
-        details: reason === "other" ? details.trim() : "",
+        details: reason === "other" ? details.trim().slice(0, REPORT_DETAILS_MAX) : "",
         createdAt: serverTimestamp(),
         status: "pending",
         ...extraFields,
       });
       setStatus("sent");
     } catch (err) {
-      setStatus(err.code === "permission-denied" ? "duplicate" : "error");
+      if (err instanceof AlreadyReportedError) setStatus("duplicate");
+      else if (err instanceof ReportLimitError) setStatus("limit");
+      else setStatus("error");
     }
   };
 
@@ -256,6 +266,8 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
           <div style={styles.success}>{t("report.success")}</div>
         ) : status === "duplicate" ? (
           <div style={styles.success}>{t("report.alreadyReported")}</div>
+        ) : status === "limit" ? (
+          <div style={styles.error} role="alert">{t("report.limit")}</div>
         ) : (
           <form onSubmit={handleSubmit}>
             {status === "error" && <div style={styles.error}>{t("report.error")}</div>}
@@ -290,6 +302,7 @@ function ReportModal({ targetType, targetId, currentUid, extraFields, onClose })
                   style={styles.textarea}
                   placeholder={t("report.detailsPlaceholder")}
                   value={details}
+                  maxLength={REPORT_DETAILS_MAX}
                   onChange={(e) => setDetails(e.target.value)}
                 />
               </>

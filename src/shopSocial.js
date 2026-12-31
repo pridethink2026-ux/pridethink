@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { collection, deleteDoc, doc, getDoc, onSnapshot, serverTimestamp, setDoc, writeBatch } from "firebase/firestore";
 import { db } from "./firebase";
+import { AlreadyReportedError, sendCountedReport } from "./reportLimits";
 
 /*
   shopSocial.js — punto 151, Tienda 1E-1 (seguir tiendas) y 1F (ocultar
@@ -30,8 +31,9 @@ import { db } from "./firebase";
 */
 
 export const SHOP_NOTICES_READY = true;
-export const REPORTS_PER_HOUR = 5; // igual que reportLimits en firestore.rules
-const HOUR_MS = 60 * 60 * 1000;
+// El límite de reportes vive en reportLimits.js (lo usan también los
+// reportes de posts, personas y Momentos).
+export { REPORTS_PER_HOUR, ReportLimitError, AlreadyReportedError } from "./reportLimits";
 
 export const SHOP_REPORT_REASONS = [
   "fraud",
@@ -167,18 +169,6 @@ export function unhideShop(uid, shopId) {
 
 // --- Reportes ---------------------------------------------------------
 
-export class ReportLimitError extends Error {
-  constructor() {
-    super("report-limit");
-    this.name = "ReportLimitError";
-  }
-}
-export class AlreadyReportedError extends Error {
-  constructor() {
-    super("already-reported");
-    this.name = "AlreadyReportedError";
-  }
-}
 
 // Recuerdo en el teléfono lo que ya reporté (los reportes no se pueden
 // leer), para decir "ya lo reportaste" sin volver a intentarlo.
@@ -209,12 +199,6 @@ export async function reportShopTarget(uid, target, reason, details = "") {
   const key = `${target.type}_${target.id}`;
   if (readReported(uid).has(key)) throw new AlreadyReportedError();
 
-  const limitRef = doc(db, "reportLimits", uid);
-  const limitSnap = await getDoc(limitRef);
-  const current = limitSnap.exists() ? limitSnap.data() : null;
-  const windowOpen = current && current.windowStart && current.windowStart.toMillis() + HOUR_MS > Date.now();
-  if (windowOpen && current.count >= REPORTS_PER_HOUR) throw new ReportLimitError();
-
   const data = {
     reporterUid: uid,
     targetType: target.type,
@@ -228,38 +212,12 @@ export async function reportShopTarget(uid, target, reason, details = "") {
   };
   if (target.type === "product") data.productTitle = target.productTitle;
 
-  const send = (sameWindow) => {
-    const batch = writeBatch(db);
-    batch.set(doc(db, "reports", `${uid}_${key}`), data);
-    batch.set(
-      limitRef,
-      sameWindow
-        ? { windowStart: current.windowStart, count: current.count + 1, lastAt: serverTimestamp() }
-        : { windowStart: serverTimestamp(), count: 1, lastAt: serverTimestamp() }
-    );
-    return batch.commit();
-  };
   try {
-    await send(windowOpen);
+    await sendCountedReport(uid, `${uid}_${key}`, data);
   } catch (err) {
-    if (err.code !== "permission-denied") throw err;
-    // Si el reloj del teléfono no coincide con el del servidor, la hora
-    // pudo calcularse al revés: se prueba una vez con la otra.
-    const canFlip = current && current.windowStart && (windowOpen || current.count < REPORTS_PER_HOUR);
-    let sent = false;
-    if (canFlip) {
-      try {
-        await send(!windowOpen);
-        sent = true;
-      } catch (err2) {
-        if (err2.code !== "permission-denied") throw err2;
-      }
-    }
-    if (!sent) {
-      // Lo más probable: ya lo había reportado (no se puede reescribir).
-      rememberReported(uid, key);
-      throw new AlreadyReportedError();
-    }
+    // Lo más probable: ya lo había reportado (no se puede reescribir).
+    if (err instanceof AlreadyReportedError) rememberReported(uid, key);
+    throw err;
   }
   rememberReported(uid, key);
 }

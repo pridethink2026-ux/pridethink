@@ -289,6 +289,10 @@ describe("Tienda 1F-2 — reportar una tienda o un producto", () => {
   it("los reportes de publicaciones y usuarios siguen igual", async () => {
     const ana = uid("ana");
     const postId = autoId();
+    // Desde la revisión de seguridad (2026-12-31) el post tiene que existir.
+    await env.withSecurityRulesDisabled((ctx) =>
+      setDoc(doc(ctx.firestore(), "posts", postId), { authorId: uid("autor"), text: "hola" })
+    );
     await assertSucceeds(
       setDoc(doc(dbOf(ana), "reports", `${ana}_post_${postId}`), { reporterUid: ana, targetType: "post", targetId: postId, reason: "spam", details: "", createdAt: serverTimestamp(), status: "pending" })
     );

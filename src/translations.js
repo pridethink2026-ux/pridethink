@@ -927,6 +927,7 @@ export const translations = {
     "report.success": "Gracias, revisaremos tu reporte.",
     "report.alreadyReported": "Ya habías reportado esto. Gracias de todas formas.",
     "report.error": "No se pudo enviar el reporte. Intenta de nuevo.",
+    "report.limit": "Ya enviaste 5 reportes en la última hora. Intenta más tarde.",
     "report.close": "Cerrar",
     "report.cancel": "Cancelar",
 
@@ -2098,6 +2099,7 @@ export const translations = {
     "report.success": "Thanks, we'll review your report.",
     "report.alreadyReported": "You already reported this. Thanks anyway.",
     "report.error": "Couldn't send the report. Try again.",
+    "report.limit": "You already sent 5 reports in the last hour. Try again later.",
     "report.close": "Close",
     "report.cancel": "Cancel",
 

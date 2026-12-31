@@ -305,6 +305,49 @@ service cloud.firestore {
         && (!('datingPreference' in datos) || textoValido(datos.datingPreference, 150));
     }
 
+    // Revisión de seguridad (2026-12-31): lista CERRADA de campos de
+    // users/{uid}. Antes se aceptaba cualquier campo de cualquier tamaño,
+    // y este documento lo descarga cada persona que abre la app
+    // (AllUsersContext.jsx): un perfil de 900 KB lo pagaban todos, y
+    // cualquiera podía ponerse "isAdmin", "role" o "pridePlus". Son los
+    // campos que escribe la app hoy (registro en AuthScreen.jsx; editar,
+    // símbolo, privacidad y joinedAt en AuthProfile.jsx; foto en
+    // ProfilePhotoUploader.jsx). isVerified no está: lo pone solo la
+    // consola. "following" (viejo) solo se puede quitar.
+    function camposDePerfil() {
+      return ['displayName', 'identity', 'bio', 'datingPreference',
+        'isPrivate', 'isWallPrivate', 'joinedAt', 'identityUpdatedAt',
+        'symbol', 'photoURL', 'photoLargeURL'];
+    }
+
+    // Foto de perfil: vacía, o una de NUESTRO bucket y de SU carpeta
+    // (profilePhotos/{uid}/avatar-{hora}.jpg o avatar-{hora}-large.jpg; las
+    // más viejas, avatar.jpg). Así nadie pone de foto un enlace a otro
+    // sitio que se entere de quién abre su perfil.
+    function fotoDePerfilValida(uid, url) {
+      return url == ''
+        || (url is string && url.size() <= 500
+          && url.matches('https://firebasestorage[.]googleapis[.]com/v0/b/pridethink-prototipo[.]firebasestorage[.]app/o/profilePhotos%2F'
+            + uid + '%2Favatar(-[0-9]+)?(-large)?[.]jpg[?]alt=media&token=[A-Za-z0-9-]+'));
+    }
+
+    // Tipo y tamaño de cada campo que se escribe (en "cambiados"). Los que
+    // no cambian no se miran: 4 perfiles reales todavía tienen
+    // identityUpdatedAt como texto, y tienen que poder seguir editando lo
+    // demás. Quitar un campo se permite.
+    function camposDePerfilBienTipados(uid, d, cambiados, antes) {
+      return (!('isPrivate' in cambiados) || !('isPrivate' in d) || d.isPrivate is bool)
+        && (!('isWallPrivate' in cambiados) || !('isWallPrivate' in d) || d.isWallPrivate is bool)
+        && (!('symbol' in cambiados) || !('symbol' in d) || textoValido(d.symbol, 30))
+        && (!('photoURL' in cambiados) || !('photoURL' in d) || fotoDePerfilValida(uid, d.photoURL))
+        && (!('photoLargeURL' in cambiados) || !('photoLargeURL' in d) || fotoDePerfilValida(uid, d.photoLargeURL))
+        && (!('identityUpdatedAt' in cambiados) || !('identityUpdatedAt' in d) || d.identityUpdatedAt == request.time)
+        && (!('joinedAt' in cambiados) || !('joinedAt' in d)
+          || d.joinedAt == request.time
+          || (d.joinedAt is timestamp && d.joinedAt <= request.time
+            && !(antes.get('joinedAt', null) is timestamp)));
+    }
+
     // Categorías fijas de la Tienda (Marketplace, Fase 1) — mismo arreglo
     // que CATEGORIES en storeData.js, duplicado acá porque las reglas no
     // pueden importar el archivo del cliente.
@@ -384,13 +427,42 @@ service cloud.firestore {
         && datos.createdAt == request.time
         && (!('postId' in datos) || textoValido(datos.postId, 128))
         && (!('momentId' in datos) || textoValido(datos.momentId, 128))
-        && datos.type in ['like', 'comment', 'message', 'follow', 'mention', 'newProduct', 'momentLike']
+        && datos.type in ['like', 'comment', 'follow', 'mention', 'newProduct', 'momentLike']
+        && accionDelAvisoExiste(ownerUid, datos)
         && (datos.fromName == miNombre || datos.fromName == 'Alguien')
         && (datos.fromIdentity == miIdentidad || datos.fromIdentity == '')
         && (!('expireAt' in datos) || datos.expireAt is timestamp)
         && !exists(/databases/$(database)/documents/blocks/$(yo + '_' + ownerUid))
         && !exists(/databases/$(database)/documents/blocks/$(ownerUid + '_' + yo))
         && productoDeAvisoValido(datos);
+    }
+
+    // Revisión de seguridad (2026-12-31): un aviso de "te sigue" o de
+    // "le dio una estrella a tu momento" solo si de verdad pasó, y hace
+    // poco (10 minutos: la app avisa justo después de seguir o de dar la
+    // estrella). "message" ya no se crea desde el punto 92, así que salió
+    // de la lista de tipos.
+    // Pendiente: "like", "comment" y "mention" no dicen a qué post o
+    // comentario se refieren, así que una regla no los puede comprobar
+    // todavía (hace falta que la app mande el id; ver CONTEXTO.md).
+    function accionDelAvisoExiste(ownerUid, datos) {
+      return datos.type == 'follow'
+        ? seguimientoReciente(ownerUid)
+        : (datos.type == 'momentLike' ? estrellaReciente(ownerUid, datos) : true);
+    }
+
+    function seguimientoReciente(ownerUid) {
+      let fila = get(/databases/$(database)/documents/follows/$(request.auth.uid + '_' + ownerUid)).data;
+      return fila.followed == ownerUid
+        && fila.createdAt > request.time - duration.value(10, 'm');
+    }
+
+    function estrellaReciente(ownerUid, datos) {
+      let vista = get(/databases/$(database)/documents/moments/$(datos.momentId)/momentViewers/$(request.auth.uid)).data;
+      return 'momentId' in datos
+        && get(/databases/$(database)/documents/moments/$(datos.momentId)).data.authorId == ownerUid
+        && vista.get('liked', false) == true
+        && vista.get('firstLikedAt', request.time - duration.value(1, 'd')) > request.time - duration.value(10, 'm');
     }
 
     // "newProduct" lleva el producto real; los demás tipos, ninguno.
@@ -531,12 +603,16 @@ service cloud.firestore {
         && !('isVerified' in request.resource.data)
         && !request.resource.data.keys().hasAny(camposSensiblesDePerfil().concat(camposDePresenciaViejos()).concat(['following']))
         && privadoEsDeMayorDeEdad(uid)
-        && camposDePerfilValidos(request.resource.data);
+        && camposDePerfilValidos(request.resource.data)
+        && request.resource.data.keys().hasOnly(camposDePerfil())
+        && camposDePerfilBienTipados(uid, request.resource.data, request.resource.data.keys(), {});
       allow update: if esDueno(uid)
         && request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(camposSensiblesDePerfil().concat(camposDePresenciaViejos()))
         && noEscribeFollowingViejo()
-        && camposDePerfilValidos(request.resource.data);
+        && camposDePerfilValidos(request.resource.data)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(camposDePerfil().concat(['following']))
+        && camposDePerfilBienTipados(uid, request.resource.data, request.resource.data.diff(resource.data).affectedKeys(), resource.data);
 
       // Nadie borra perfiles desde la app.
       allow delete: if false;
@@ -1364,10 +1440,42 @@ service cloud.firestore {
       // leer la colección para revisar duplicados de antemano.
       // Los reportes de momentos (targetType "moment") tienen su propio
       // `allow create` más abajo, junto a las reglas de Momentos.
+      //
+      // Revisión de seguridad (2026-12-31): antes el id era solo una
+      // costumbre de la app. Ahora se EXIGE (si no, el mismo post se podía
+      // reportar mil veces con ids al azar), con los campos que manda
+      // ReportButton.jsx y nada más, un motivo de su lista, la hora del
+      // servidor y algo que exista y no sea de uno mismo.
       allow create: if estaAutenticado()
-        && request.resource.data.reporterUid == request.auth.uid
-        && request.resource.data.status == "pending"
-        && request.resource.data.targetType in ["post", "user"];
+        && reporteDePostOUsuarioValido(request.resource.data, reportId);
+    }
+
+    // Mismos motivos que REPORT_REASONS en ReportButton.jsx. "details"
+    // solo con "other" (como en la tienda); 1000 caracteres de margen.
+    function motivoYDetalleDeReporteValidos(r) {
+      return r.reason in ['spam', 'hate_speech', 'harassment', 'inappropriate_content', 'impersonation', 'other']
+        && r.details is string
+        && (r.reason == 'other' ? r.details.size() <= 1000 : r.details == '');
+    }
+
+    // Lo común a los reportes de post, usuario y Momento.
+    function reporteBaseValido(r, reportId) {
+      return r.reporterUid == request.auth.uid
+        && r.status == 'pending'
+        && r.createdAt == request.time
+        && r.targetId is string && r.targetId.size() > 0 && r.targetId.size() <= 128
+        && reportId == request.auth.uid + '_' + r.targetType + '_' + r.targetId
+        && motivoYDetalleDeReporteValidos(r);
+    }
+
+    function reporteDePostOUsuarioValido(r, reportId) {
+      return r.keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status'])
+        && r.keys().hasAll(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status'])
+        && r.targetType in ['post', 'user']
+        && reporteBaseValido(r, reportId)
+        && (r.targetType == 'post'
+          ? get(/databases/$(database)/documents/posts/$(r.targetId)).data.authorId != request.auth.uid
+          : (r.targetId != request.auth.uid && exists(/databases/$(database)/documents/users/$(r.targetId))));
     }
 
     // --------------------------------------------------------------------
@@ -1711,9 +1819,9 @@ service cloud.firestore {
     match /reports/{reportId} {
       allow create: if estaAutenticado()
         && request.resource.data.keys().hasOnly(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status', 'momentAuthorId', 'momentImageURL', 'momentCaption'])
-        && request.resource.data.reporterUid == request.auth.uid
-        && request.resource.data.status == "pending"
+        && request.resource.data.keys().hasAll(['reporterUid', 'targetType', 'targetId', 'reason', 'details', 'createdAt', 'status'])
         && request.resource.data.targetType == "moment"
+        && reporteBaseValido(request.resource.data, reportId)
         && reporteDeMomentoValido(request.resource.data);
     }
 
