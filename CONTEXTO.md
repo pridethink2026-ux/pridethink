@@ -1673,6 +1673,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
             - **"PridePlus" en una tarjeta:** viene del campo `tier: "prime"` del producto, que el vendedor elige en el formulario ("Nivel de visibilidad"); no sale de su cuenta y no da pistas de quién es. Hoy: Estándar "10%" y PridePlus "12%" + insignia "⭐ PridePlus"; no hay cobro ni orden distinto en el código (ver pendiente de abajo).
             - **Categoría "Autos y motos"** ("Cars & Motorcycles", 🏍️): en `storeData.js`, traducciones y `categoriaDeProductoValida()` de `firestore.rules`. Prueba nueva en `tienda-1b-1c.test.mjs`: la lista de la app y la de las reglas tienen que ser iguales; se acepta al crear, publicar y editar; una categoría inventada ("Motos", "Autos y Motos", con espacio, vacía, un número) se rechaza. 98 de 98.
             - **Reglas publicadas (solo `firestore:rules`) el 2026-12-31:** antes, idénticas a `main` (2188 líneas); el único cambio es esa línea. Respaldo en la etiqueta local `reglas-antes-de-autos-motos` y en `C:\Users\HP\Desktop\respaldo-reglas-antes-de-autos-motos\`. Después: ruleset `5776e2e9-c125-4092-9f2a-3db046c82bb6`, igual a la rama; Storage sin cambios.
+            - **App publicada el 2026-12-31:** push a `main` (`39c481b`); Vercel sirve `main.afb7bc5f.js`, idéntico byte por byte al build local.
             - **Tiendas en Firebase al 2026-12-31:** ALLTOKE (se conserva), "Natasha" y "Taza muñeca roja" (nuevas, de las pruebas; no están en ninguna lista de borrado).
         - **1H. Limpieza:** borrar los productos de prueba (ver decisión 4) y después quitar las reglas viejas (`productImages/` y los caminos viejos de `products`).
     - **Catálogos:** siguen privados; pueden guardar el `ownerUid` (nadie más los lee), sin `sellerName`. **Favoritos:** sin cambios; si el producto ya no existe, "ya no disponible".
@@ -1680,6 +1681,7 @@ categorías fijas. Prototipo funcional en fase de prueba con un socio.
 
 ## Pendientes / ideas para seguir
 
+- **ANTES DE COBRAR — Tienda, niveles "Estándar (10%)" y "PridePlus (12%)"** (2026-12-31): hoy son solo texto en el formulario ("Nivel de visibilidad") y una insignia "⭐ PridePlus" en la tarjeta y en el detalle; el porcentaje no se cobra en ningún lado y PridePlus no cambia el orden ni el alcance en la lista ("Mayor visibilidad" todavía no se cumple). Decidir qué hace cada nivel antes de Stripe. Ernesto pidió no cambiarlos por ahora.
 - **ANTES DEL LANZAMIENTO — Tienda, reportes** (Ernesto, 2026-12-30, punto 151 1F-2):
     - **Borrar los reportes de prueba** de tiendas y productos (`reports` con `targetType` `shop` o `product`) y sus contadores `reportLimits/{uid}`. Igual que con los productos de prueba: Claude muestra la lista exacta y espera el OK; Ernesto los borra en la consola, sin claves de servicio.
     - **Hace falta una pantalla para revisar reportes sin entrar a la consola** (solo para el equipo de Pridethink): ver los reportes pendientes, la tienda o el producto, y marcarlos como revisados. Necesita un permiso de moderador que hoy no existe (las reglas no dejan leer `reports` desde la app) y probablemente una función; planearla antes de escribir código.
