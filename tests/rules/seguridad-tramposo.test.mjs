@@ -359,11 +359,13 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("follow falso", setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "follow", postId: undefined })));
   });
 
-  it("ocupar antes el lugar del aviso de una tienda para que nunca llegue", { todo: "HUECO bajo: el id 'shopProduct_…' lo puede ocupar cualquiera; el servidor ve que ya existe y no lo manda" }, async () => {
+  it("ocupar antes el lugar del aviso de una tienda para que nunca llegue", async () => {
     const t = uid("tramposo");
     const victima = uid("victima");
     await seedUser(t);
-    await failsAt("ocupar el id", setDoc(doc(dbOf(t), "notifications", victima, "items", `shopProduct_${autoId()}`), notice(t)));
+    await failsAt("ocupar el id", setDoc(doc(dbOf(t), "notifications", victima, "items", `shopProduct_${autoId()}`), notice(t, { type: "mention", postId: "p1" })));
+    // DEBE PASAR: el mismo aviso con un id al azar (como addDoc en notify()).
+    await assertSucceeds(setDoc(doc(dbOf(t), "notifications", victima, "items", autoId()), notice(t, { type: "mention", postId: "p1" })));
   });
 
   it("reportes de tienda: pasar de 5 por hora, reiniciar o borrar el contador, repetir o no contarlo", async () => {

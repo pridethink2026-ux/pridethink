@@ -953,7 +953,15 @@ service cloud.firestore {
       // remitente (fromUid) — no puedes notificar en nombre de alguien más.
       // Y (hallazgo H3) que el tipo y el nombre/identidad que se muestran
       // sean reales, no inventados — ver notificacionValida() arriba.
+      //
+      // Revisión de seguridad (2026-12-31): los ids que empiezan con
+      // "shopProduct_" son del aviso de producto nuevo de una tienda, que
+      // solo escribe el servidor (functions/shopNotify.js, con el SDK de
+      // administrador). Si la app pudiera crear uno antes, el servidor lo
+      // vería ocupado y no mandaría el aviso. La app usa ids al azar
+      // (addDoc), que nunca empiezan así.
       allow create: if estaAutenticado()
+        && !itemId.matches('shopProduct_.*')
         && request.resource.data.fromUid == request.auth.uid
         && notificacionValida(ownerUid, request.resource.data);
     }
