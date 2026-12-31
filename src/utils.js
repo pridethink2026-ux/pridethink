@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { addDoc, collection, doc, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
+import { doc, serverTimestamp, setDoc, Timestamp } from "firebase/firestore";
 import { db } from "./firebase";
 
 /*
@@ -35,12 +35,6 @@ export function isIOS() {
 // patrón para likes, comentarios, mensajes nuevos, seguidores nuevos y
 // menciones. "postId" es opcional (solo lo usan las menciones, para poder
 // llevar directo al post/comentario donde ocurrió — ver Notifications.jsx).
-// "productId"/"productTitle" son opcionales (solo el tipo "newProduct",
-// punto 60): mismo criterio que "postId", solo se agregan al documento si
-// vienen, y sirven para poder llevar directo al producto y mostrar su
-// título sin tener que leerlo de nuevo — ver CreateProductScreen.jsx/
-// MyStoreScreen.jsx (quién las crea) y Notifications.jsx (cómo se
-// muestran y a dónde navegan).
 // "momentId" es opcional (solo el tipo "momentLike", punto 66): mismo
 // criterio, sirve para abrir ese momento al tocar la notificación.
 //
@@ -59,13 +53,11 @@ const NOTIFICATION_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 // compruebe que el me gusta, el comentario, la mención, el seguimiento o la
 // estrella existen de verdad, y tiene un id FIJO (noticeId) para que el
 // mismo aviso no se pueda mandar dos veces: si ya existe, las reglas lo
-// rechazan (no hay "update" para quien lo manda). "newProduct" (productos
-// de antes) sigue con id al azar; se va con la 1H.
-export function noticeId(type, fromUid, { postId, commentId, productId, momentId } = {}) {
+// rechazan (no hay "update" para quien lo manda).
+export function noticeId(type, fromUid, { postId, commentId, momentId } = {}) {
   if (type === "follow") return `follow_${fromUid}`;
   if (type === "like") {
     if (commentId) return `like_comment_${commentId}_${fromUid}`;
-    if (productId) return `like_product_${productId}_${fromUid}`;
     if (postId) return `like_post_${postId}_${fromUid}`;
     return null;
   }
@@ -84,7 +76,7 @@ export function noticeId(type, fromUid, { postId, commentId, productId, momentId
 // tiene que terminar igual.
 export async function notify(
   targetUid,
-  { type, fromUid, fromName, fromIdentity, postId, commentId, productId, productTitle, momentId }
+  { type, fromUid, fromName, fromIdentity, postId, commentId, momentId }
 ) {
   if (!targetUid || targetUid === fromUid) return;
   const data = {
@@ -98,13 +90,10 @@ export async function notify(
   };
   if (postId) data.postId = postId;
   if (commentId) data.commentId = commentId;
-  if (productId) data.productId = productId;
-  if (productTitle) data.productTitle = productTitle;
   if (momentId) data.momentId = momentId;
   try {
-    const id = noticeId(type, fromUid, { postId, commentId, productId, momentId });
+    const id = noticeId(type, fromUid, { postId, commentId, momentId });
     if (id) await setDoc(doc(db, "notifications", targetUid, "items", id), data);
-    else if (type === "newProduct") await addDoc(collection(db, "notifications", targetUid, "items"), data);
   } catch (err) {
     console.warn("No se pudo crear la notificación:", err?.code || err);
   }

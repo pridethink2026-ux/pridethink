@@ -319,24 +319,23 @@ describe("3. Precios, cantidades y campos de más", () => {
     await makeProduct(t, shop, { tier: "prime" });
   });
 
-  it("un producto de los de antes con mi uid (ese camino sigue abierto)", { todo: "HUECO bajo: cerrar la creación de productos de antes en la 1H" }, async () => {
+  it("un producto de los de antes con mi uid (cerrado en la 1H)", async () => {
     const t = uid("tramposo");
     await failsAt("crear de antes", setDoc(doc(dbOf(t), "products", autoId()), oldProduct(t)));
   });
 
-  it("un producto de los de antes con cantidad o precio absurdos", { todo: "HUECO bajo: sin tope en los de antes; se va con la 1H" }, async () => {
+  it("un producto de los de antes con cantidad o precio absurdos (cerrado en la 1H)", async () => {
     const t = uid("tramposo");
     await failsAt("cantidad", setDoc(doc(dbOf(t), "products", autoId()), oldProduct(t, { quantity: 999999999 })));
     await failsAt("precio", setDoc(doc(dbOf(t), "products", autoId()), oldProduct(t, { price: 99999999 })));
   });
 
-  it("inflar las vistas de un producto de antes sin límite", { todo: "HUECO bajo: cualquiera suma +1 las veces que quiera; se va con la 1H" }, async () => {
+  it("inflar las vistas de un producto de antes (cerrado en la 1H)", async () => {
     const ana = uid("ana");
     const t = uid("tramposo");
     const id = autoId();
     await admin((db) => setDoc(doc(db, "products", id), oldProduct(ana)));
-    await assertSucceeds(updateDoc(doc(dbOf(t), "products", id), { viewCount: 1 }));
-    await failsAt("segunda vista seguida", updateDoc(doc(dbOf(t), "products", id), { viewCount: 2 }));
+    await failsAt("una vista", updateDoc(doc(dbOf(t), "products", id), { viewCount: 1 }));
   });
 });
 
@@ -385,7 +384,7 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
   // Los avisos llevan id fijo (noticeId() en utils.js): uno por acción.
   const inbox = (who, owner, id) => doc(dbOf(who), "notifications", owner, "items", id);
 
-  it("avisar 'le gustó tu post', 'tu comentario' o 'tu producto' sin haberlo hecho, o repetirlo", async () => {
+  it("avisar 'le gustó tu post' o 'tu comentario' sin haberlo hecho, o repetirlo; 'tu producto' ya no existe (1H)", async () => {
     const t = uid("tramposo");
     const autor = uid("autor");
     const otra = uid("otra");
@@ -405,14 +404,14 @@ describe("4. Inflar seguidores, fabricar avisos, saltarse límites y reportes", 
     await failsAt("post sin mi reacción", setDoc(inbox(t, autor, `like_post_${sinReaccion}_${t}`), like({ postId: sinReaccion })));
     await failsAt("id al azar", setDoc(inbox(t, autor, autoId()), like({ postId: pid })));
     await failsAt("a quien no es el autor", setDoc(inbox(t, otra, `like_post_${pid}_${t}`), like({ postId: pid })));
-    // DEBE PASAR: como PostCard (Feed.jsx), CommentRow y ProductDetailScreen.
+    // 1H: los productos de antes (con reacciones) ya no avisan.
+    await failsAt("me gusta en producto de antes", setDoc(inbox(t, autor, `like_product_${prod}_${t}`), like({ productId: prod })));
+    // DEBE PASAR: como PostCard (Feed.jsx) y CommentRow.
     await assertSucceeds(setDoc(inbox(t, autor, `like_post_${pid}_${t}`), like({ postId: pid })));
     await assertSucceeds(setDoc(inbox(t, autor, `like_comment_${cid}_${t}`), like({ postId: pid, commentId: cid })));
-    await assertSucceeds(setDoc(inbox(t, autor, `like_product_${prod}_${t}`), like({ productId: prod })));
     // ...y una sola vez.
     await failsAt("repetir el del post", setDoc(inbox(t, autor, `like_post_${pid}_${t}`), like({ postId: pid })));
     await failsAt("repetir el del comentario", setDoc(inbox(t, autor, `like_comment_${cid}_${t}`), like({ postId: pid, commentId: cid })));
-    await failsAt("repetir el del producto", setDoc(inbox(t, autor, `like_product_${prod}_${t}`), like({ productId: prod })));
   });
 
   it("avisar 'comentó tu post' sin comentar, tarde o repetido", async () => {

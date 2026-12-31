@@ -1,7 +1,7 @@
 import React, { useState } from "react";
 import { useLanguage } from "./LanguageContext";
 import { ShopLogo } from "./ShopLogoPicker";
-import { SHOPS_ENABLED, useShop } from "./shops";
+import { useShop } from "./shops";
 import { SHOP_NOTICES_READY, setShopNoticesEnabled, unhideShop, useHiddenShops, useShopPrefs } from "./shopSocial";
 
 /*
@@ -125,8 +125,8 @@ function HiddenShopRow({ uid, shopId }) {
 
 export default function HiddenShopsSection({ uid }) {
   const { t } = useLanguage();
-  const hidden = useHiddenShops(SHOPS_ENABLED ? uid : null);
-  if (!SHOPS_ENABLED || !uid) return null;
+  const hidden = useHiddenShops(uid);
+  if (!uid) return null;
   return (
     <>
       {SHOP_NOTICES_READY && (

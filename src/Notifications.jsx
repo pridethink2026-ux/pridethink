@@ -28,15 +28,13 @@ import { useLanguage } from "./LanguageContext";
 
   Estructura en Firestore:
   - "notifications/{uid}/items/{itemId}"
-      -> { type: 'like' | 'comment' | 'message' | 'follow' | 'mention' | 'newProduct' | 'momentLike', fromUid, fromName, fromIdentity, createdAt, read, postId?, productId?, productTitle?, momentId? }
+      -> { type: 'like' | 'comment' | 'message' | 'follow' | 'mention' | 'momentLike' | 'shopProduct', fromUid, fromName, fromIdentity, createdAt, read, postId?, commentId?, productId?, momentId? }
       -> "postId" solo lo trae "mention" (ver utils.notify y Mentions.jsx):
          al tocar esa notificación se navega directo al post en vez de al
          perfil de quien la generó.
-      -> "productId"/"productTitle" solo los trae "newProduct" (punto 60,
-         ver CreateProductScreen.jsx/MyStoreScreen.jsx: se crea para cada
-         seguidor del vendedor cuando un producto pasa de borrador a
-         publicado) — al tocar esa notificación se navega directo al
-         producto, mismo criterio que "mention" con el post.
+      -> "productId" solo lo trae "shopProduct" (1E-3, lo escribe el
+         servidor): al tocarla se abre ese producto. "newProduct" (el aviso
+         de la Tienda de antes) ya no existe desde la 1H (2026-12-31).
       -> "momentId" solo lo trae "momentLike" (punto 66, commit 6: la
          primera estrella que alguien le da a uno de tus momentos) — al
          tocarla se abre ese momento (App.js -> MomentViewer con
@@ -75,12 +73,6 @@ const LABELS = {
   comment: (n, t) => t("notifications.comment", { name: n.fromName }),
   follow: (n, t) => t("notifications.follow", { name: n.fromName }),
   mention: (n, t) => t("notifications.mention", { name: n.fromName }),
-  // Punto 60: se crea para cada seguidor del vendedor cuando uno de sus
-  // productos pasa de borrador a publicado — ver CreateProductScreen.jsx/
-  // MyStoreScreen.jsx. "productTitle" es una copia del momento en que se
-  // publicó (no se vuelve a leer el producto en vivo), mismo criterio que
-  // "productTitle" en giftShares/{giftId}.
-  newProduct: (n, t) => t("notifications.newProduct", { name: n.fromName, title: n.productTitle }),
   momentLike: (n, t) => t("notifications.momentLike", { name: n.fromName }),
   // Punto 151, Tienda 1E-3: lo crea el SERVIDOR (functions/shopNotify.js)
   // a nombre de la tienda; no trae fromUid ni nada del dueño.
@@ -235,7 +227,9 @@ export function useNotifications(uid) {
       setItems(
         snap.docs
           .map((d) => ({ id: d.id, ...d.data() }))
-          .filter((n) => n.type !== "message")
+          // "message" (punto 92) y "newProduct" (Tienda de antes, 1H) ya
+          // no se crean; las que queden no se muestran y vencen solas.
+          .filter((n) => n.type !== "message" && n.type !== "newProduct")
           .slice(0, NOTIFICATIONS_SHOWN)
       );
     });
@@ -291,12 +285,6 @@ function NotificationItem({ n, photoURL, onOpenProfile, onOpenPost, onOpenProduc
   const handleClick = () => {
     if (n.type === "mention" && n.postId && onOpenPost) {
       onOpenPost(n.postId);
-      return;
-    }
-    // Punto 60: mismo criterio que "mention" -> onOpenPost, pero al
-    // producto en vez de al perfil de quien la generó.
-    if (n.type === "newProduct" && n.productId && onOpenProduct) {
-      onOpenProduct(n.productId);
       return;
     }
     // 1E-3: abre el producto; si ya no existe, la pantalla del producto

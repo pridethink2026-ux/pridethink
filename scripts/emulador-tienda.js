@@ -10,8 +10,7 @@
        (prende sesión, Firestore y Storage locales con el proyecto de
        mentira demo-pridethink y los llena con scripts/seed-tienda.mjs;
        se apaga con Ctrl+C y se borra todo)
-    2) set REACT_APP_SHOPS_1A=1
-       set REACT_APP_EMULATOR=1
+    2) set REACT_APP_EMULATOR=1
        npm start
        (la app en http://localhost:3000 usa los emuladores: crear una
        cuenta nueva ahí, de mentira)
@@ -59,7 +58,6 @@ waitForFirestore().then((up) => {
   const seed = spawnSync(process.execPath, [path.join(root, "scripts", "seed-tienda.mjs")], { cwd: root, env, stdio: "inherit" });
   if (seed.status === 0) {
     console.log("\nEmuladores listos con datos inventados. En otra ventana de cmd:");
-    console.log("  set REACT_APP_SHOPS_1A=1");
     console.log("  set REACT_APP_EMULATOR=1");
     console.log("  npm start");
     console.log("Ctrl+C aquí para apagarlos (se borra todo).\n");

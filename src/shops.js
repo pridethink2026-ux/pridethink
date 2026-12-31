@@ -33,17 +33,6 @@ import { syncShopNameInProducts } from "./shopProducts";
   (shopContact.js); el filtro del servidor va en su fase.
 */
 
-// INTERRUPTOR de las partes 1A, 1B y 1C (decisión de Ernesto,
-// 2026-12-30): APAGADO para todos. Apagado, no se ve la tarjeta "Crea tu
-// tienda", no se lee nada de las colecciones de tiendas, los productos se
-// crean como antes y la lista no muestra los productos de tienda.
-// Encendido: para publicar hace falta la tienda y los productos nuevos son
-// de tienda (shopProducts.js). Para probarlo en tu
-// computadora, arrancar la app con la variable REACT_APP_SHOPS_1A=1
-// (PowerShell: $env:REACT_APP_SHOPS_1A="1"; npm start). Vercel no la
-// tiene, así que la app publicada sigue igual. Al terminar la 1B se
-// cambia esta línea a `true` (o se quita el interruptor).
-export const SHOPS_ENABLED = process.env.REACT_APP_SHOPS_1A === "1";
 
 export const SHOP_NAME_MIN = 3;
 export const SHOP_NAME_MAX = 40;

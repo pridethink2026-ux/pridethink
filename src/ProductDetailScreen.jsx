@@ -1,28 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useState } from "react";
 import { auth, db } from "./firebase";
-import {
-  doc,
-  onSnapshot,
-  deleteDoc,
-  updateDoc,
-  increment,
-  setDoc,
-  deleteField,
-  serverTimestamp,
-} from "firebase/firestore";
-import Avatar from "./Avatar";
-import { useAllUsersContext } from "./AllUsersContext";
+import { doc, onSnapshot, deleteDoc, setDoc, serverTimestamp } from "firebase/firestore";
 import { useLanguage } from "./LanguageContext";
 import { getCategoryEmoji, getCategoryLabelKey, getProductImages } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
-import { getReactionEmoji, getReactionSummary, useReactionPicker, ReactionPicker } from "./Reactions";
-import { playReactionSound } from "./sound";
-import { notify } from "./utils";
-import GiftFriendModal from "./GiftFriendModal";
 import ImageViewer from "./ImageViewer";
 import { ShopLogo } from "./ShopLogoPicker";
-import { SHOPS_ENABLED, useShop } from "./shops";
+import { useShop } from "./shops";
 import { deleteShopProduct, formatProductPrice, isShopProduct } from "./shopProducts";
 import ShopReportSheet from "./ShopReportSheet";
 
@@ -31,19 +16,13 @@ import ShopReportSheet from "./ShopReportSheet";
   --------------------
   Sub-vista de StoreScreen.jsx (no un overlay de App.js — ver el
   docstring de StoreScreen.jsx). Muestra el detalle completo de un
-  producto y suma una vista (products/{productId}.viewCount) una sola
-  vez al entrar, con el carve-out de firestore.rules que permite a
-  CUALQUIER autenticado tocar solo ese campo (no es el vendedor quien
-  suma la vista).
+  producto de tienda: fotos, precio, envío, la tienda (nunca la persona),
+  guardar (savedProducts/{miUid}/items/{productId}: "está guardado" es
+  solo que el documento exista) y "Reportar producto".
 
-  REACCIONES Y GUARDAR (2026-08-04): mismo sistema que los posts del muro
-  (ver Feed.jsx -> PostCard), reutilizado tal cual desde Reactions.jsx —
-  reacciones guardadas como products/{productId}.reactions:{[uid]:tipo}
-  (mapa, una por persona, la última pisa la anterior) y favoritos como
-  savedProducts/{miUid}/items/{productId} (id del documento = id del
-  producto, "está guardado" es solo "existe el documento", igual que
-  savedPosts). Ambos botones se muestran siempre, incluso viendo tu propio
-  producto, igual que en el muro.
+  1H (2026-12-31): los productos de antes (sin "shopId", con vendedor
+  personal, vistas, regalos y reacciones) se borraron. Si llega uno (un
+  enlace o un regalo viejo en el chat), se ve como "no encontrado".
 */
 
 const styles = {
@@ -200,9 +179,6 @@ const styles = {
     padding: "12px 0",
     marginBottom: "4px",
   },
-  reactionWrapper: {
-    position: "relative",
-  },
   actionBtn: (active, hovered) => ({
     background: hovered ? "var(--surface-alt)" : "transparent",
     // Con hover, anillo de 3:1 (punto 85, solo Ángel; ver themes.js).
@@ -219,16 +195,6 @@ const styles = {
     padding: "6px 10px",
   }),
   actionsCol: { display: "flex", flexDirection: "column", gap: "10px", marginTop: "20px" },
-  giftBtn: {
-    padding: "13px",
-    borderRadius: "12px",
-    border: "1px solid var(--accent2)",
-    background: "var(--accent2-soft)",
-    color: "var(--accent2)",
-    fontSize: "15px",
-    fontWeight: 700,
-    cursor: "pointer",
-  },
   reportLink: {
     background: "none",
     border: "none",
@@ -305,62 +271,28 @@ function BookmarkIcon({ filled }) {
 // para los productos de tienda: se ve la tienda, nunca el perfil social.
 // 1F-2: myShopReady (ya se sabe cuál es mi tienda) para mostrar "Reportar
 // producto" solo en productos de tiendas ajenas.
-export default function ProductDetailScreen({ productId, currentUid, myProfile, onBack, onOpenProfile, onEdit, onGoToSearch, myShopId = null, myShopReady = false, onOpenShop }) {
+export default function ProductDetailScreen({ productId, currentUid, onBack, onEdit, myShopId = null, myShopReady = false, onOpenShop }) {
   const { t } = useLanguage();
   const [product, setProduct] = useState(undefined); // undefined: cargando | null: no existe
-  const [giftOpen, setGiftOpen] = useState(false);
   const [saved, setSaved] = useState(false);
   const [reportOpen, setReportOpen] = useState(false);
-  const [reactionHover, setReactionHover] = useState(false);
   const [saveHover, setSaveHover] = useState(false);
   const [viewerOpen, setViewerOpen] = useState(false);
-  const {
-    open: pickerOpen,
-    setOpen: setPickerOpen,
-    containerRef: reactionRef,
-    triggerProps: reactionTriggerProps,
-    consumeLongPress,
-  } = useReactionPicker();
-  const viewCounted = useRef(false);
-
-  // Foto de perfil del vendedor (punto 58): el producto guarda
-  // sellerName/sellerIdentity como copia del momento en que se publicó,
-  // pero la foto se busca en vivo por uid en el listener único de
-  // AllUsersContext — mismo criterio que el badge de verificado en
-  // Feed.jsx.
-  const allUsers = useAllUsersContext();
-  const sellerPhotoURL = product
-    ? allUsers.find((u) => u.uid === product.sellerId)?.photoURL
-    : undefined;
 
   useEffect(() => {
     setProduct(undefined);
-    viewCounted.current = false;
-    // Si la lectura falla (borrado, sin permiso): "no encontrado".
+    // Si la lectura falla (borrado, sin permiso) o no es de una tienda:
+    // "no encontrado".
     const unsub = onSnapshot(
       doc(db, "products", productId),
-      (snap) => setProduct(snap.exists() ? { id: snap.id, ...snap.data() } : null),
+      (snap) => setProduct(snap.exists() && isShopProduct(snap.data()) ? { id: snap.id, ...snap.data() } : null),
       () => setProduct(null)
     );
     return unsub;
   }, [productId]);
 
   // Punto 151 (1B): la tienda del producto, en vivo (nombre y logo al día).
-  const fromShop = isShopProduct(product);
-  const liveShop = useShop(fromShop ? product.shopId : null);
-  // Punto 151 (1D): con el interruptor encendido, NINGÚN producto (tampoco
-  // los de antes) muestra reacciones, "Regalar" ni suma vistas. Apagado,
-  // los de antes siguen como siempre. Los datos no se tocan (1H).
-  const noExtras = fromShop || SHOPS_ENABLED;
-
-  useEffect(() => {
-    if (!product || viewCounted.current) return;
-    viewCounted.current = true;
-    // Los de tienda no cuentan vistas, ni ninguno con el interruptor
-    // encendido (decisión de Ernesto, 1D).
-    if (isShopProduct(product) || SHOPS_ENABLED) return;
-    updateDoc(doc(db, "products", productId), { viewCount: increment(1) }).catch(() => {});
-  }, [product, productId]);
+  const liveShop = useShop(product ? product.shopId : null);
 
   // Escucha si el producto ya está en savedProducts/{miUid}/items/{productId}
   // — el id del documento es el propio id del producto, así que "está
@@ -398,50 +330,16 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
     );
   }
 
-  const isMine = fromShop ? !!myShopId && product.shopId === myShopId : currentUid && product.sellerId === currentUid;
+  const isMine = !!myShopId && product.shopId === myShopId;
   const shopName = (liveShop && liveShop.name) || product.shopName;
   const images = getProductImages(product);
-  const myReaction = (product.reactions || {})[currentUid] || null;
-  const reactionSummary = getReactionSummary(product.reactions);
 
   const handleDelete = async () => {
     if (!window.confirm(t("store.detail.deleteConfirm"))) return;
-    if (fromShop) await deleteShopProduct(product);
-    else await deleteDoc(doc(db, "products", productId));
+    await deleteShopProduct(product);
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(productId));
     onBack();
-  };
-
-  // Mismo patrón que setMyReaction en Feed.jsx -> PostCard: mapa
-  // reactions:{[uid]:tipo} en el propio documento, updateDoc con la ruta
-  // "reactions.<uid>" (o deleteField() al quitarla). La primera vez que
-  // alguien reacciona (no al cambiar de tipo) se notifica al vendedor.
-  const setMyReaction = async (type) => {
-    const productRef = doc(db, "products", productId);
-    const hadReaction = !!myReaction;
-    playReactionSound(!!type);
-    if (type) {
-      await updateDoc(productRef, { [`reactions.${currentUid}`]: type });
-      if (!hadReaction) {
-        await notify(product.sellerId, {
-          type: "like",
-          fromUid: currentUid,
-          fromName: myProfile?.displayName || "Alguien",
-          fromIdentity: myProfile?.identity || "",
-          productId,
-        });
-      }
-    } else {
-      await updateDoc(productRef, { [`reactions.${currentUid}`]: deleteField() });
-    }
-  };
-
-  // Clic simple (sin long-press ni hover previo): alterna "sin reacción" /
-  // "❤️", igual que el botón de "Me gusta" del muro.
-  const handleQuickReact = () => {
-    if (consumeLongPress()) return;
-    setMyReaction(myReaction ? null : "like");
   };
 
   const toggleSave = async () => {
@@ -478,11 +376,9 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         <h1 style={styles.title}>{product.title}</h1>
         <p style={styles.price}>{formatProductPrice(product)}</p>
-        {fromShop && (
-          <p style={styles.sellerLink}>
-            {product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.shippingAtCheckout")}
-          </p>
-        )}
+        <p style={styles.sellerLink}>
+          {product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.shippingAtCheckout")}
+        </p>
 
         <div style={styles.badgeRow}>
           <span style={styles.badge}>
@@ -502,37 +398,21 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {product.description && <p style={styles.description}>{product.description}</p>}
 
-        {fromShop ? (
-          <div
-            style={styles.sellerCard}
-            role="button"
-            tabIndex={0}
-            onClick={() => onOpenShop && onOpenShop(product.shopId)}
-            onKeyDown={(e) => {
-              if ((e.key === "Enter" || e.key === " ") && onOpenShop) onOpenShop(product.shopId);
-            }}
-          >
-            <ShopLogo shop={liveShop || { name: shopName }} size={44} />
-            <div>
-              <p style={styles.sellerName}>{shopName}</p>
-              <p style={styles.sellerLink}>{t("store.detail.viewShop")}</p>
-            </div>
-          </div>
-        ) : (
-        <div style={styles.sellerCard} onClick={() => onOpenProfile(product.sellerId)}>
-          <Avatar
-            uid={product.sellerId}
-            name={product.sellerName}
-            identity={product.sellerIdentity}
-            photoURL={sellerPhotoURL}
-            size="md"
-          />
+        <div
+          style={styles.sellerCard}
+          role="button"
+          tabIndex={0}
+          onClick={() => onOpenShop && onOpenShop(product.shopId)}
+          onKeyDown={(e) => {
+            if ((e.key === "Enter" || e.key === " ") && onOpenShop) onOpenShop(product.shopId);
+          }}
+        >
+          <ShopLogo shop={liveShop || { name: shopName }} size={44} />
           <div>
-            <p style={styles.sellerName}>{product.sellerName}</p>
-            <p style={styles.sellerLink}>{t("store.detail.viewProfile")}</p>
+            <p style={styles.sellerName}>{shopName}</p>
+            <p style={styles.sellerLink}>{t("store.detail.viewShop")}</p>
           </div>
         </div>
-        )}
 
         <div style={styles.infoRow}>
           <span style={styles.infoLabel}>{t("store.detail.quantityLabel")}</span>
@@ -547,31 +427,6 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
 
         {currentUid && (
           <div style={styles.actionsRow}>
-            {!noExtras && (
-            <div ref={reactionRef} style={styles.reactionWrapper} {...reactionTriggerProps}>
-              <button
-                style={styles.actionBtn(!!myReaction, reactionHover)}
-                onClick={handleQuickReact}
-                onMouseEnter={() => setReactionHover(true)}
-                onMouseLeave={() => setReactionHover(false)}
-              >
-                {myReaction ? getReactionEmoji(myReaction) : "🤍"}{" "}
-                {reactionSummary.length > 0
-                  ? reactionSummary.map((r) => `${r.emoji} ${r.count}`).join(" · ")
-                  : t("feed.like")}
-              </button>
-              {pickerOpen && (
-                <ReactionPicker
-                  myReaction={myReaction}
-                  onSelect={(type) => {
-                    setMyReaction(type);
-                    setPickerOpen(false);
-                  }}
-                  style={{ bottom: "100%", left: 0 }}
-                />
-              )}
-            </div>
-            )}
             <button
               style={styles.actionBtn(saved, saveHover)}
               onClick={toggleSave}
@@ -597,15 +452,10 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
             </>
           ) : (
             <>
-              {currentUid && !noExtras && (
-                <button style={styles.giftBtn} onClick={() => setGiftOpen(true)}>
-                  {t("store.detail.giftButton")}
-                </button>
-              )}
               <button style={styles.buyBtn} disabled title={t("store.detail.buySoon")}>
                 {t("store.detail.buyButton")} — {t("store.detail.buySoon")}
               </button>
-              {fromShop && currentUid && myShopReady && (
+              {currentUid && myShopReady && (
                 <button type="button" style={styles.reportLink} onClick={() => setReportOpen(true)}>
                   {t("shopReport.titleProduct")}
                 </button>
@@ -614,16 +464,6 @@ export default function ProductDetailScreen({ productId, currentUid, myProfile, 
           )}
         </div>
       </div>
-
-      {giftOpen && (
-        <GiftFriendModal
-          product={product}
-          currentUid={currentUid}
-          myProfile={myProfile}
-          onClose={() => setGiftOpen(false)}
-          onGoToSearch={onGoToSearch}
-        />
-      )}
 
       {viewerOpen && (
         <ImageViewer images={images} startIndex={0} onClose={() => setViewerOpen(false)} />

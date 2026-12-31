@@ -458,11 +458,12 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
     await assertFails(updateDoc(doc(db, "products", id), { title: "Otra", searchWords: buildSearchWords("Otra"), updatedAt: serverTimestamp() }));
   });
 
-  it("un producto de los de antes se hace pasar por uno de tienda", async () => {
+  it("un producto de los de antes, con o sin datos de tienda (1H: ya no se crean)", async () => {
     const ana = uid("ana");
     const victim = await makeShop(uid("beto"));
     const db = dbOf(ana);
     for (const extra of [
+      {},
       { shopId: victim.shopId, status: "published" },
       { shopId: victim.shopId },
       { shopName: victim.name },
@@ -471,9 +472,9 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
     ]) {
       await assertFails(setDoc(doc(db, "products", autoId()), oldProductData(ana, extra)), JSON.stringify(extra));
     }
-    // Y uno viejo ya creado no se puede convertir.
+    // Y uno viejo que quede en la base no se puede convertir.
     const oldId = autoId();
-    await assertSucceeds(setDoc(doc(db, "products", oldId), oldProductData(ana)));
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "products", oldId), oldProductData(ana)));
     await assertFails(updateDoc(doc(db, "products", oldId), { shopId: victim.shopId, status: "published", updatedAt: serverTimestamp() }));
     await assertFails(updateDoc(doc(db, "products", oldId), { status: "published", updatedAt: serverTimestamp() }));
   });
@@ -503,44 +504,38 @@ describe("Tienda 1B/1C — lo que DEBE FALLAR", () => {
   });
 });
 
-describe("Los productos de antes siguen funcionando igual", () => {
-  it("crear, listar, ver, sumar una vista, reaccionar, editar, despublicar y borrar", async () => {
+describe("1H: los productos de antes ya no funcionan", () => {
+  it("nadie los crea, lista, ve, suma vistas, reacciona, regala, edita ni borra", async () => {
     const ana = uid("ana");
     const beto = uid("beto");
     const anaDb = dbOf(ana);
     const betoDb = dbOf(beto);
+    await assertFails(setDoc(doc(anaDb, "products", autoId()), oldProductData(ana)));
+    // Uno que haya quedado en la base (antes de que Ernesto lo borre).
     const id = autoId();
-    await assertSucceeds(setDoc(doc(anaDb, "products", id), oldProductData(ana)));
-    // Una tienda con productos en la misma colección no estorba.
+    await env.withSecurityRulesDisabled((ctx) => setDoc(doc(ctx.firestore(), "products", id), oldProductData(ana)));
+    await assertFails(getDocs(query(collection(betoDb, "products"), where("isPublished", "==", true))));
+    await assertFails(getDocs(query(collection(anaDb, "products"), where("sellerId", "==", ana))));
+    await assertFails(getDoc(doc(betoDb, "products", id)));
+    await assertFails(getDoc(doc(anaDb, "products", id)));
+    await assertFails(updateDoc(doc(betoDb, "products", id), { viewCount: increment(1) }));
+    await assertFails(updateDoc(doc(betoDb, "products", id), { [`reactions.${beto}`]: "like" }));
+    await assertFails(updateDoc(doc(betoDb, "products", id), { [`reactions.${beto}`]: deleteField() }));
+    await assertFails(updateDoc(doc(betoDb, "products", id), { giftCount: increment(1) }));
+    await assertFails(updateDoc(doc(anaDb, "products", id), { title: "Pulsera roja", price: 15, updatedAt: serverTimestamp() }));
+    await assertFails(updateDoc(doc(anaDb, "products", id), { isPublished: false, updatedAt: serverTimestamp() }));
+    await assertFails(deleteDoc(doc(anaDb, "products", id)));
+    // Los regalos de productos (giftShares) también se cerraron.
+    await assertFails(setDoc(doc(anaDb, "giftShares", autoId()), { senderId: ana, recipientId: beto, productId: id, createdAt: serverTimestamp() }));
+    // Y la Tienda nueva, en la misma colección, sigue igual.
     const shop = await makeShop(uid("caro"));
     await makeProduct(shop.owner, shop, { status: "published" });
-    await assertSucceeds(getDocs(query(collection(betoDb, "products"), where("isPublished", "==", true))));
-    await assertSucceeds(getDocs(query(collection(anaDb, "products"), where("sellerId", "==", ana))));
-    await assertSucceeds(getDoc(doc(betoDb, "products", id)));
-    await assertSucceeds(updateDoc(doc(betoDb, "products", id), { viewCount: increment(1) }));
-    await assertSucceeds(updateDoc(doc(betoDb, "products", id), { [`reactions.${beto}`]: "like" }));
-    await assertSucceeds(updateDoc(doc(betoDb, "products", id), { [`reactions.${beto}`]: deleteField() }));
-    await assertSucceeds(updateDoc(doc(betoDb, "products", id), { giftCount: increment(1) }));
-    await assertSucceeds(updateDoc(doc(anaDb, "products", id), { title: "Pulsera roja", price: 15, updatedAt: serverTimestamp() }));
-    await assertSucceeds(updateDoc(doc(anaDb, "products", id), { isPublished: false, updatedAt: serverTimestamp() }));
-    await assertFails(getDoc(doc(betoDb, "products", id)));
-    await assertSucceeds(deleteDoc(doc(anaDb, "products", id)));
+    await assertSucceeds(getDocs(query(collection(betoDb, "products"), where("status", "==", "published"))));
   });
 
-  it("sigue rechazando lo que rechazaba (otro vendedor, marca oficial, editar lo ajeno)", async () => {
-    const ana = uid("ana");
-    const beto = uid("beto");
-    await assertFails(setDoc(doc(dbOf(ana), "products", autoId()), oldProductData(beto)));
-    await assertFails(setDoc(doc(dbOf(ana), "products", autoId()), oldProductData(ana, { isOfficialBrand: true })));
-    const id = autoId();
-    await assertSucceeds(setDoc(doc(dbOf(ana), "products", id), oldProductData(ana)));
-    await assertFails(updateDoc(doc(dbOf(beto), "products", id), { title: "Mía", updatedAt: serverTimestamp() }));
-    await assertFails(deleteDoc(doc(dbOf(beto), "products", id)));
-  });
-
-  it("las fotos de antes (productImages/{uid}/…) se siguen subiendo", async () => {
+  it("las fotos de antes (productImages/{uid}/…) ya no se suben", async () => {
     const ana = uid("ana");
     const r = ref(storageOf(ana), `productImages/${ana}/${autoId()}/img_0_1767000000000.jpg`);
-    await assertSucceeds(uploadBytes(r, FAKE_JPEG, { contentType: "image/jpeg" }));
+    await assertFails(uploadBytes(r, FAKE_JPEG, { contentType: "image/jpeg" }));
   });
 });

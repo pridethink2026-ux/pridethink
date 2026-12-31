@@ -21,10 +21,8 @@ import {
 /*
   ShopProductForm — punto 151, Tienda partes 1B y 1C
   --------------------------------------------------
-  Crear o editar un producto DE TIENDA (shopProducts.js). Reemplaza a
-  CreateProductScreen.jsx solo con el interruptor encendido
-  (SHOPS_ENABLED); ese archivo queda igual para los productos de antes.
-  Se publica con el nombre de la tienda, nunca con el de la persona.
+  Crear o editar un producto DE TIENDA (shopProducts.js). Desde la 1H
+  (2026-12-31) es el único formulario de productos. Se publica con el nombre de la tienda, nunca con el de la persona.
 
   Igual que la pantalla de la tienda (1A): después de guardar no se sale
   sola; abajo dice "✓ Todo guardado" con el botón "Listo" (vuelve a Mi

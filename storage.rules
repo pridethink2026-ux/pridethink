@@ -9,10 +9,9 @@ rules_version = '2';
 //
 // El bucket guarda: la foto de perfil de cada persona
 // (`profilePhotos/{uid}/avatar-{hora}.jpg` y su versión grande
-// `avatar-{hora}-large.jpg`, ver ProfilePhotoUploader.jsx), la
-// imagen de cada producto de la Tienda (`productImages/{userId}/
-// {productId}/{fileName}`, ver MultiImageUploader.jsx + CreateProductScreen.jsx,
-// punto 59-60), las fotos de un post del muro (`postImages/{userId}/
+// `avatar-{hora}-large.jpg`, ver ProfilePhotoUploader.jsx), las fotos y
+// el logo de las tiendas (`shopImages/` y `shopLogos/`, punto 151), las
+// fotos de un post del muro (`postImages/{userId}/
 // {postId}/{fileName}`, ver MultiImageUploader.jsx + Feed.jsx, punto 61) y
 // la imagen de un mensaje de chat (`chatImages/{chatId}/{messageId}/
 // {fileName}`, ver Chat.jsx, punto 61), la foto de un momento
@@ -68,47 +67,16 @@ service firebase.storage {
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
 
-    // ------------------------------------------------------------------
-    // productImages/{userId}/{productId}/{fileName} — imagen de producto
-    // ------------------------------------------------------------------
-    // Solo el vendedor (userId == su propio uid) puede escribir dentro de
-    // su propia carpeta. A diferencia de la foto de perfil, acá SÍ importa
-    // el productId en la ruta (un vendedor puede tener muchos productos a
-    // la vez, cada uno con su propia imagen — no hay una sola ruta fija
-    // que "pisar"), pero NO se valida que ese productId corresponda a un
-    // documento real en products/{productId}: como en el resto de la app
-    // (ver "camposDeProductoValidos" en firestore.rules, que tampoco
-    // consulta otras colecciones), Storage Rules no puede hacer un get()
-    // cruzado a Firestore de forma práctica acá, así que la única defensa
-    // real es "userId == quien está subiendo" — igual que profilePhotos.
-    // "fileName" queda libre a propósito: CreateProductScreen.jsx sube
-    // hasta 5 fotos por producto (punto 60, MultiImageUploader.jsx),
-    // numeradas "img_0.jpg".."img_4.jpg" — no hace falta forzar ese
-    // patrón en la regla, la app nunca sube nada más ahí.
-    match /productImages/{userId}/{productId}/{fileName} {
-      allow read: if request.auth != null;
-
-      // ImageUploader.jsx redimensiona a maxSize manteniendo aspect ratio
-      // y exporta a JPEG antes de subir, así que el resultado real pesa
-      // poco. El tope de 5 MB acá (más alto que los 2 MB de la foto de
-      // perfil, porque una foto de producto puede necesitar más detalle
-      // que un avatar circular chico) es el respaldo del servidor para
-      // alguien que llame al SDK directo salteándose la interfaz.
-      allow create, update: if request.auth != null
-        && request.auth.uid == userId
-        && request.resource.size < 5 * 1024 * 1024
-        && request.resource.contentType.matches('image/.*');
-
-      allow delete: if request.auth != null && request.auth.uid == userId;
-    }
+    // productImages/ (las fotos de los productos de antes) se quitó en la 1H
+    // (2026-12-31): ya no se sube nada ahí y cae en el "cerrado" del final.
 
     // ------------------------------------------------------------------
     // postImages/{userId}/{postId}/{fileName} — foto de un post del muro
     // ------------------------------------------------------------------
-    // Copia exacta del bloque de productImages de arriba, mismo motivo:
-    // solo el autor (userId == su propio uid) escribe dentro de su propia
-    // carpeta, el postId no se valida contra un documento real en
-    // posts/{postId} (misma limitación de Storage Rules explicada arriba),
+    // Solo el autor (userId == su propio uid) escribe dentro de su propia
+    // carpeta; el postId no se valida contra un documento real en
+    // posts/{postId} (Storage Rules no puede hacer un get() cruzado a
+    // Firestore de forma práctica acá),
     // y "fileName" queda libre — Feed.jsx sube hasta 4 fotos por post
     // (punto 61, MultiImageUploader.jsx), numeradas "img_0.jpg".."img_3.jpg".
     match /postImages/{userId}/{postId}/{fileName} {
@@ -135,7 +103,7 @@ service firebase.storage {
     // que Firestore Rules, así que "chatId.split('_')" funciona igual acá.
     // "fileName" siempre es "img.jpg" (Chat.jsx sube UNA sola imagen por
     // mensaje, cada mensaje ya tiene su propia carpeta por messageId, así
-    // que no hace falta numerar como en productImages/postImages).
+    // que no hace falta numerar como en postImages).
     match /chatImages/{chatId}/{messageId}/{fileName} {
       allow read: if request.auth != null && request.auth.uid in chatId.split('_');
 

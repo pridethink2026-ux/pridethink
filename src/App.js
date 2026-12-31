@@ -1505,10 +1505,8 @@ function App() {
   } else if (view === "tienda") {
     content = (
       <StoreScreen
-        onOpenProfile={openProfile}
         initialProductId={storeProductId}
         onConsumeInitialProductId={() => setStoreProductId(null)}
-        onGoToSearch={() => navigate("buscar")}
       />
     );
   } else if (view === "notificaciones") {

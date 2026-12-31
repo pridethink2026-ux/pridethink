@@ -3,7 +3,6 @@ import { auth, db } from "./firebase";
 import {
   addDoc,
   collection,
-  deleteDoc,
   doc,
   increment,
   onSnapshot,
@@ -13,17 +12,15 @@ import {
   where,
 } from "firebase/firestore";
 import { useLanguage } from "./LanguageContext";
-import { getProductImages, notifyFollowersOfNewProduct } from "./storeData";
+import { getProductImages } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import { ShopLogo } from "./ShopLogoPicker";
 import { useShopFollowerCount } from "./shopSocial";
-import { SHOPS_ENABLED } from "./shops";
 import {
   deleteShopProduct,
   formatProductPrice,
   isProductPublished,
-  isShopProduct,
   setShopProductStatus,
   syncShopNameInProducts,
   useShopProducts,
@@ -32,19 +29,13 @@ import {
 /*
   MyStoreScreen
   -------------
-  Sub-vista de StoreScreen.jsx: dashboard del vendedor (Publicados /
-  Borradores / Catálogos). Escucha SOLO products/{*} donde
-  sellerId == currentUid (sin orderBy, para no necesitar un índice
-  compuesto — mismo motivo que StoreScreen.jsx) y separa publicados de
-  borradores en el cliente con "isPublished".
+  Sub-vista de StoreScreen.jsx: el panel de MI tienda (Publicados /
+  Borradores / Catálogos). Los productos son los de mi tienda, también los
+  borradores (useShopProducts en shopProducts.js). Los catálogos son
+  privados: catalogs/{id} con sellerId == mi uid (nadie más los lee).
 
-  "myProfile" es nuevo (punto 60): antes esta pantalla no lo necesitaba
-  (solo mostraba y administraba TUS propios productos, nunca escribía
-  nada que necesitara tu nombre/identidad) — ahora hace falta para poder
-  notificar a los seguidores al publicar un borrador desde acá (ver
-  handleTogglePublish), con tu nombre/identidad real (exigido por
-  notificacionValida() en firestore.rules). StoreScreen.jsx ya lo tenía
-  cargado, así que solo hizo falta pasarlo hacia abajo.
+  1H (2026-12-31): sin los productos de antes (con vendedor personal,
+  vistas y regalos) ni el aviso "newProduct" a mis seguidores.
 */
 
 const styles = {
@@ -254,16 +245,6 @@ const styles = {
     boxShadow: "0 4px 14px rgba(var(--shadow-rgb), 0.15)",
   },
   firstProductTitle: { fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "var(--text)" },
-  // Productos de antes de las tiendas (sin shopId), hasta la limpieza.
-  legacyBadge: {
-    fontSize: "11px",
-    fontWeight: 700,
-    color: "var(--text-muted)",
-    border: "1px solid var(--border)",
-    borderRadius: "999px",
-    padding: "1px 8px",
-    margin: 0,
-  },
 };
 
 // Ícono chico de cámara, mismo trazo que el de ProductDetailScreen.jsx/
@@ -280,8 +261,6 @@ function CameraIcon() {
 }
 
 function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogglePublish }) {
-  // getProductImages: retrocompatible con productos de antes del punto 60
-  // que solo tenían "imageUrl" — ver storeData.js.
   const allImages = getProductImages(product);
   const cover = allImages[0];
   return (
@@ -304,19 +283,8 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
         <p style={styles.productPrice}>{formatProductPrice(product)}</p>
         <div style={styles.metaRow}>
           <p style={styles.metaText}>{t("store.mine.quantityLabel", { count: product.quantity ?? 0 })}</p>
-          {isShopProduct(product) ? (
-            // Punto 151 (1B): sin vistas ni regalos; se ve que es de la tienda.
-            // 1D: con el interruptor encendido, tampoco en los de antes.
-            <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
-          ) : SHOPS_ENABLED ? (
-            // Mientras existan, los de antes se marcan para no confundirlos.
-            <p style={styles.legacyBadge}>{t("store.mine.legacyBadge")}</p>
-          ) : (
-            <>
-              <p style={styles.metaText}>{t("store.mine.viewsLabel", { count: product.viewCount || 0 })}</p>
-              <p style={styles.metaText}>{t("store.mine.giftsLabel", { count: product.giftCount || 0 })}</p>
-            </>
-          )}
+          {/* Punto 151 (1B): sin vistas ni regalos. */}
+          <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
         </div>
         <div style={styles.actionsRow}>
           <button style={styles.smallBtn} onClick={() => onEditProduct(product.id, product)}>
@@ -408,7 +376,6 @@ function ShopFollowersLine({ shopId }) {
 
 export default function MyStoreScreen({
   currentUid,
-  myProfile,
   shop = null,
   shopLoading = false,
   onOpenShopSetup,
@@ -419,32 +386,17 @@ export default function MyStoreScreen({
 }) {
   const { t } = useLanguage();
   const [tab, setTab] = useState("published");
-  const [products, setProducts] = useState([]);
-  const [legacyLoaded, setLegacyLoaded] = useState(false);
   const [catalogs, setCatalogs] = useState([]);
   const [creatingCatalog, setCreatingCatalog] = useState(false);
   const [viewingCatalogId, setViewingCatalogId] = useState(null);
 
-  useEffect(() => {
-    if (!currentUid) return;
-    const q = query(collection(db, "products"), where("sellerId", "==", currentUid));
-    const unsub = onSnapshot(q, (snap) => {
-      const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-      list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-      setProducts(list);
-      setLegacyLoaded(true);
-    }, () => setLegacyLoaded(true));
-    return unsub;
-  }, [currentUid]);
-
-  // Punto 151 (1B): los productos de mi tienda (también los borradores),
-  // junto a los de antes, que siguen igual hasta la limpieza.
-  const shopId = SHOPS_ENABLED && shop ? shop.id : null;
+  // Punto 151 (1B): los productos de mi tienda (también los borradores).
+  const shopId = shop ? shop.id : null;
   const { products: myShopProducts, loading: shopProductsLoading } = useShopProducts(shopId);
-  const allProducts = useMemo(() => {
-    const list = [...products.filter((p) => !isShopProduct(p)), ...myShopProducts];
-    return list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
-  }, [products, myShopProducts]);
+  const allProducts = useMemo(
+    () => [...myShopProducts].sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)),
+    [myShopProducts]
+  );
 
   // Si cambió el nombre de la tienda y algún producto quedó con el viejo
   // (se cortó la actualización), se arregla al abrir Mi tienda.
@@ -467,8 +419,7 @@ export default function MyStoreScreen({
 
   const handleDelete = async (product) => {
     if (!window.confirm(t("store.mine.deleteConfirm"))) return;
-    if (isShopProduct(product)) await deleteShopProduct(product);
-    else await deleteDoc(doc(db, "products", product.id));
+    await deleteShopProduct(product);
     // Punto 116: y sus fotos guardadas en este teléfono (wallImages.js).
     wallPhotoStore.deleteGroup(auth.currentUser?.uid, productGroup(product.id));
     if (product.catalogId) {
@@ -477,39 +428,20 @@ export default function MyStoreScreen({
   };
 
   const handleTogglePublish = async (product) => {
-    // Punto 151 (1B): los de tienda no avisan a los seguidores del perfil
-    // (eso delataría quién es el dueño); el aviso de la tienda va en la 1E.
-    if (isShopProduct(product)) {
-      if (!shop) return;
-      try {
-        await setShopProductStatus(product, shop, isProductPublished(product) ? "draft" : "published");
-      } catch (err) {
-        console.error("tienda: no se pudo cambiar el estado", err.code || err.message);
-        window.alert(t("store.product.errorSave"));
-      }
-      return;
-    }
-    const willPublish = !product.isPublished;
-    await updateDoc(doc(db, "products", product.id), {
-      isPublished: willPublish,
-      updatedAt: serverTimestamp(),
-    });
-    // Notificar a los seguidores SOLO al pasar de borrador a publicado
-    // (punto 60) — no al despublicar. Mismo criterio y misma función
-    // compartida que CreateProductScreen.jsx.
-    if (willPublish) {
-      notifyFollowersOfNewProduct({
-        sellerId: currentUid,
-        sellerName: myProfile?.displayName,
-        sellerIdentity: myProfile?.identity,
-        productId: product.id,
-        productTitle: product.title,
-      }).catch(() => {});
+    // Punto 151 (1B): el aviso a los seguidores de la tienda lo manda el
+    // servidor (1E-3), nunca a los seguidores del perfil (delataría quién
+    // es el dueño).
+    if (!shop) return;
+    try {
+      await setShopProductStatus(product, shop, isProductPublished(product) ? "draft" : "published");
+    } catch (err) {
+      console.error("tienda: no se pudo cambiar el estado", err.code || err.message);
+      window.alert(t("store.product.errorSave"));
     }
   };
 
   // Sin ningún producto (ni publicado ni borrador), ya cargado todo.
-  const noProducts = legacyLoaded && !shopLoading && !shopProductsLoading && allProducts.length === 0;
+  const noProducts = !shopLoading && !shopProductsLoading && allProducts.length === 0;
   const published = allProducts.filter((p) => isProductPublished(p));
   const drafts = allProducts.filter((p) => !isProductPublished(p));
   const viewingCatalog = catalogs.find((c) => c.id === viewingCatalogId);
@@ -524,7 +456,7 @@ export default function MyStoreScreen({
           <span />
         </div>
 
-        {SHOPS_ENABLED && !shopLoading && (
+        {!shopLoading && (
           <div style={styles.shopCard}>
             {shop ? (
               <>

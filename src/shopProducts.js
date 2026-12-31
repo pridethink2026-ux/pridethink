@@ -23,12 +23,10 @@ import { buildSearchWords } from "./productPages";
   shopProducts.js — punto 151, Tienda Fase 1, partes 1B y 1C
   ----------------------------------------------------------
   Productos de una TIENDA, sin datos personales. Viven en
-  products/{productId} junto a los de antes, pero:
+  products/{productId} (desde la 1H, 2026-12-31, son los únicos):
     - guardan "shopId" y "shopName" (el nombre de la tienda), NUNCA
       sellerId, el nombre personal, la identidad ni la foto de perfil;
-    - "status" ("draft" | "published") en vez de "isPublished": la app de
-      antes busca isPublished == true, así que no los ve (y la de ahora,
-      con el interruptor apagado, tampoco los busca);
+    - "status" ("draft" | "published");
     - precio en centavos enteros ("priceCents", de 50 a 1 000 000 =
       $0.50 a $10,000) y "currency" USD;
     - "freeShipping" (respuesta obligatoria a "¿Ofreces envío gratis?") y
@@ -74,10 +72,8 @@ export function isShopProduct(product) {
   return !!product && typeof product.shopId === "string";
 }
 
-// Publicado, sea de tienda (status) o de los de antes (isPublished).
 export function isProductPublished(product) {
-  if (!product) return false;
-  return isShopProduct(product) ? product.status === "published" : !!product.isPublished;
+  return !!product && product.status === "published";
 }
 
 export function shopImagesPath(shopId, productId) {
@@ -214,7 +210,7 @@ export function productToForm(p) {
 
 // Guarda (crea o edita) un producto de la tienda. `fields` viene de
 // buildProductFields y ya pasó validateShopProduct. Al cambiar de
-// catálogo mantiene productCount (como CreateProductScreen.jsx).
+// catálogo mantiene productCount.
 export async function saveShopProduct({ shop, productId, isNew, fields, status, previousCatalogId = null }) {
   const data = {
     ...fields,

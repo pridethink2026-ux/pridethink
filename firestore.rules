@@ -359,29 +359,6 @@ service cloud.firestore {
       ];
     }
 
-    // Campos de products/{productId} (ver el bloque más abajo). Se exige
-    // un documento completo y bien tipado en cada create/edición del
-    // vendedor (nunca en los caminos de "sumar una vista"/"sumar un
-    // regalo", que solo tocan su propio contador — ver más abajo), mismo
-    // criterio de "hallazgo M1" que ya se aplica al resto de la app.
-    function camposDeProductoValidos(datos) {
-      return textoValido(datos.title, 100)
-        && textoValido(datos.description, 2000)
-        && categoriaDeProductoValida(datos.category)
-        && datos.quantity is int && datos.quantity >= 0
-        && datos.condition in ['new', 'used']
-        && textoValido(datos.manufacturer, 100)
-        && datos.isPersonalDesign is bool
-        && datos.price is number && datos.price >= 0
-        && datos.tier in ['standard', 'prime'];
-    }
-
-    // Punto 107, parte 3: precio con máximo 2 decimales (centavos). La app
-    // ya lo redondea al guardar (CreateProductScreen.jsx).
-    function precioValido(precio) {
-      return precio is int || math.round(precio * 100) / 100.0 == precio;
-    }
-
     // Auditoría de seguridad (2026-07-28, hallazgo H3): antes, cualquier
     // autenticado podía crear una notificación en la bandeja de OTRA
     // persona con un "type" inventado y un "fromName"/"fromIdentity"
@@ -404,12 +381,9 @@ service cloud.firestore {
       let miPerfil = get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
       let miNombre = miPerfil.get('displayName', null);
       let miIdentidad = miPerfil.get('identity', null);
-      // "newProduct" es nuevo (punto 60): se crea para cada seguidor del
-      // vendedor cuando uno de sus productos pasa de borrador a publicado
-      // — ver CreateProductScreen.jsx/MyStoreScreen.jsx. No lleva
-      // "postId" (usa "productId"/"productTitle" en su lugar, validados en
-      // productoDeAvisoValido). "postId" es solo un dato de navegación: se
-      // valida que sea un texto corto, no que el post exista.
+      // 1H (2026-12-31): sin "newProduct" (el aviso de producto nuevo de la
+      // Tienda de antes) ni "productId"/"productTitle": el aviso de un
+      // producto de tienda lo escribe solo el servidor (shopProduct_…).
       //
       // "expireAt" (punto 64): fecha en la que la política TTL de Firestore
       // (grupo de colecciones "items") borra la notificación sola, 30 días
@@ -422,20 +396,19 @@ service cloud.firestore {
       // le da a un momento. Trae "momentId", que tampoco se valida (dato de
       // navegación, mismo criterio que "postId").
       return datos.keys().hasOnly(['type', 'fromUid', 'fromName', 'fromIdentity', 'createdAt', 'expireAt',
-          'read', 'postId', 'commentId', 'productId', 'productTitle', 'momentId'])
+          'read', 'postId', 'commentId', 'momentId'])
         && datos.read == false
         && datos.createdAt == request.time
         && (!('postId' in datos) || textoValido(datos.postId, 128))
         && (!('momentId' in datos) || textoValido(datos.momentId, 128))
         && (!('commentId' in datos) || (textoValido(datos.commentId, 128) && datos.type in ['like', 'comment', 'mention']))
-        && datos.type in ['like', 'comment', 'follow', 'mention', 'newProduct', 'momentLike']
+        && datos.type in ['like', 'comment', 'follow', 'mention', 'momentLike']
         && accionDelAvisoExiste(ownerUid, itemId, datos)
         && (datos.fromName == miNombre || datos.fromName == 'Alguien')
         && (datos.fromIdentity == miIdentidad || datos.fromIdentity == '')
         && (!('expireAt' in datos) || datos.expireAt is timestamp)
         && !exists(/databases/$(database)/documents/blocks/$(yo + '_' + ownerUid))
-        && !exists(/databases/$(database)/documents/blocks/$(ownerUid + '_' + yo))
-        && productoDeAvisoValido(datos);
+        && !exists(/databases/$(database)/documents/blocks/$(ownerUid + '_' + yo));
     }
 
     // Revisión de seguridad (2026-12-31): cada aviso solo si de verdad
@@ -448,12 +421,10 @@ service cloud.firestore {
     //   follow      follow_{yo}                     fila follows/{yo}_{dueño} de hace < 10 min
     //   like        like_post_{postId}_{yo}         el post es del dueño y tiene mi reacción
     //               like_comment_{commentId}_{yo}   el comentario es del dueño y tiene mi reacción
-    //               like_product_{productId}_{yo}   el producto (de antes) es del dueño y tiene mi reacción
     //   comment     comment_{commentId}             el comentario es mío, de hace < 10 min, en un post del dueño
     //   mention     mention_post_{postId}           el post es mío y menciona al dueño
     //               mention_comment_{commentId}     el comentario es mío y menciona al dueño
     //   momentLike  momentLike_{momentId}_{yo}      el momento es del dueño y le di la estrella hace < 10 min
-    //   newProduct  (al azar; productos de antes, se va con la 1H)
     // "message" ya no se crea desde el punto 92, así que salió de la lista.
     function accionDelAvisoExiste(ownerUid, itemId, d) {
       let yo = request.auth.uid;
@@ -461,14 +432,11 @@ service cloud.firestore {
         : (d.type == 'momentLike' ? (itemId == 'momentLike_' + d.momentId + '_' + yo && estrellaReciente(ownerUid, d))
         : (d.type == 'like' ? meGustaReal(ownerUid, itemId, d)
         : (d.type == 'comment' ? comentarioReal(ownerUid, itemId, d)
-        : (d.type == 'mention' ? mencionReal(ownerUid, itemId, d)
-        : d.type == 'newProduct'))));
+        : (d.type == 'mention' && mencionReal(ownerUid, itemId, d)))));
     }
 
     function meGustaReal(ownerUid, itemId, d) {
-      return ('commentId' in d) ? meGustaEnComentario(ownerUid, itemId, d)
-        : (('productId' in d) ? meGustaEnProducto(ownerUid, itemId, d)
-        : meGustaEnPost(ownerUid, itemId, d));
+      return ('commentId' in d) ? meGustaEnComentario(ownerUid, itemId, d) : meGustaEnPost(ownerUid, itemId, d);
     }
 
     function meGustaEnPost(ownerUid, itemId, d) {
@@ -483,14 +451,6 @@ service cloud.firestore {
       return itemId == 'like_comment_' + d.commentId + '_' + request.auth.uid
         && c.authorId == ownerUid
         && c.get('reactions', {}).get(request.auth.uid, null) != null;
-    }
-
-    function meGustaEnProducto(ownerUid, itemId, d) {
-      let producto = get(/databases/$(database)/documents/products/$(d.productId)).data;
-      return itemId == 'like_product_' + d.productId + '_' + request.auth.uid
-        && !('postId' in d)
-        && producto.get('sellerId', null) == ownerUid
-        && producto.get('reactions', {}).get(request.auth.uid, null) != null;
     }
 
     function comentarioReal(ownerUid, itemId, d) {
@@ -531,21 +491,6 @@ service cloud.firestore {
         && get(/databases/$(database)/documents/moments/$(datos.momentId)).data.authorId == ownerUid
         && vista.get('liked', false) == true
         && vista.get('firstLikedAt', request.time - duration.value(1, 'd')) > request.time - duration.value(10, 'm');
-    }
-
-    // "newProduct" lleva el producto real; un "like" a un producto, solo su
-    // id (meGustaEnProducto); los demás tipos, ninguno.
-    function productoDeAvisoValido(datos) {
-      return datos.type == 'newProduct'
-        ? productoPropioPublicado(datos)
-        : (!('productTitle' in datos) && (!('productId' in datos) || datos.type == 'like'));
-    }
-
-    function productoPropioPublicado(datos) {
-      let producto = get(/databases/$(database)/documents/products/$(datos.productId)).data;
-      return producto.sellerId == request.auth.uid
-        && producto.isPublished == true
-        && producto.title == datos.productTitle;
     }
 
     // Punto 64: la política TTL se configura por GRUPO de colecciones
@@ -1140,124 +1085,39 @@ service cloud.firestore {
 
     // --------------------------------------------------------------------
     // products/{productId}
-    // Artículos de la Tienda (Marketplace, Fase 1). "imageUrl" (portada,
-    // string) e "imageUrls" (hasta 5, array — punto 60) los sube el
-    // vendedor a Cloud Storage; ninguno de los dos se valida acá, mismo
-    // criterio que el resto de los campos de esta colección. El tier
-    // (comisión 10%/12%) y "Comprar" son solo informativos en esta fase,
-    // todavía no hay cobro real (Stripe pendiente).
+    // Productos de las tiendas (punto 151). Desde la 1H (2026-12-31) solo
+    // existen los de tienda (con "shopId", sin "sellerId"): los de antes,
+    // con su vendedor personal, vistas, regalos y reacciones, se borraron y
+    // sus caminos se quitaron de acá. El tier (comisión 10%/12%) y
+    // "Comprar" son solo informativos en esta fase (Stripe pendiente).
     // --------------------------------------------------------------------
     match /products/{productId} {
-      // Cualquier autenticado ve productos publicados; el vendedor
-      // siempre ve los propios (incluidos los borradores). En términos de
-      // resource.data (no de un get() al perfil), mismo motivo que
-      // authorIsPrivate en posts/{postId}: StoreScreen.jsx/MyStoreScreen.jsx
-      // hacen queries con where("isPublished","==",...)/where("sellerId",
-      // "==",...) y Firestore valida la query contra la regla ANTES de
-      // ejecutarla.
-      //
-      // Punto 151 (1B): los productos DE TIENDA (con "shopId", sin
-      // "sellerId") se leen si están publicados (status "published") o si
-      // soy el dueño de su tienda (borradores). Ver productoDeTiendaValido.
+      // Cualquier autenticado ve los publicados (status "published"); el
+      // dueño de la tienda, también sus borradores. Ver
+      // productoDeTiendaValido.
       allow read: if estaAutenticado()
-        && (resource.data.isPublished == true || resource.data.sellerId == request.auth.uid
-          || resource.data.status == 'published'
-          || esDuenoDeTienda(resource.data.shopId));
+        && (resource.data.status == 'published' || esDuenoDeTienda(resource.data.shopId));
 
-      // Punto 151 (1B): producto de tienda nuevo (ver productoDeTiendaValido).
       allow create: if estaAutenticado()
         && 'shopId' in request.resource.data
         && productoDeTiendaValido(request.resource.data, productId)
         && request.resource.data.createdAt == request.time;
 
-      // Solo podés crear un producto firmado con tu propio uid.
-      // "isOfficialBrand" no se puede autodeclarar en true (mismo patrón
-      // que "isVerified" en users/{uid}: se activa a mano desde la
-      // consola de Firebase) y los contadores arrancan en 0.
-      // Punto 151 (1B): un producto de los de antes nunca lleva los campos
-      // de los de tienda (así no puede aparecer en la tienda de nadie).
-      allow create: if estaAutenticado()
-        && !request.resource.data.keys().hasAny(camposSoloDeTienda())
-        && request.resource.data.sellerId == request.auth.uid
-        && request.resource.data.get('isOfficialBrand', false) == false
-        && request.resource.data.get('giftCount', 0) == 0
-        && request.resource.data.get('viewCount', 0) == 0
-        && request.resource.data.get('reactions', {}) == {}
-        && precioValido(request.resource.data.price)
-        && camposDeProductoValidos(request.resource.data);
-
-      // Solo el vendedor puede borrar su propio producto.
-      allow delete: if estaAutenticado() && resource.data.sellerId == request.auth.uid;
-
-      // Punto 151 (1B): un producto de tienda lo borra solo el dueño de la
-      // tienda (sus fotos las borra la app y, de respaldo, la función
-      // cleanupDeletedShopProductImages).
+      // Lo borra solo el dueño de la tienda (sus fotos las borra la app y,
+      // de respaldo, la función cleanupDeletedShopProductImages).
       allow delete: if estaAutenticado()
         && 'shopId' in resource.data
         && esDuenoDeTienda(resource.data.shopId);
 
-      // Punto 151 (1B): un producto de tienda lo edita solo el dueño de la
-      // tienda, siempre completo y válido; la tienda y la fecha de
-      // creación no cambian. No tiene vistas, regalos ni reacciones.
+      // Lo edita solo el dueño de la tienda, siempre completo y válido; la
+      // tienda y la fecha de creación no cambian. Sin vistas, regalos ni
+      // reacciones.
       allow update: if estaAutenticado()
         && 'shopId' in resource.data
         && esDuenoDeTienda(resource.data.shopId)
         && request.resource.data.shopId == resource.data.shopId
         && request.resource.data.createdAt == resource.data.createdAt
         && productoDeTiendaValido(request.resource.data, productId);
-
-      // Editar un producto tiene tres caminos válidos, y en los tres el
-      // vendedor del producto no puede cambiar (ni siquiera al sumar una
-      // vista o un regalo, que los dispara alguien MÁS).
-      // Punto 151 (1B): solo para los productos de antes (sin "shopId"),
-      // y nunca se les agregan los campos de los de tienda.
-      allow update: if estaAutenticado()
-        && !('shopId' in resource.data)
-        && !request.resource.data.keys().hasAny(camposSoloDeTienda())
-        && resource.data.sellerId == request.resource.data.sellerId
-        && (
-          // 1) El vendedor edita su propio producto (título, precio,
-          //    publicar/despublicar, etc.), pero nunca "isOfficialBrand"
-          //    ni los contadores directamente (eso solo por los caminos
-          //    2 y 3, disparados por otra persona).
-          (
-            resource.data.sellerId == request.auth.uid
-            && request.resource.data.get('isOfficialBrand', false) == resource.data.get('isOfficialBrand', false)
-            && request.resource.data.get('giftCount', 0) == resource.data.get('giftCount', 0)
-            && request.resource.data.get('viewCount', 0) == resource.data.get('viewCount', 0)
-            // Punto 107, parte 3: tampoco las reacciones (reacciona por el
-            // camino 4). El precio se revisa solo si cambia, para no trabar
-            // productos viejos con más decimales.
-            && request.resource.data.get('reactions', {}) == resource.data.get('reactions', {})
-            && (request.resource.data.price == resource.data.price || precioValido(request.resource.data.price))
-            && camposDeProductoValidos(request.resource.data)
-          )
-          // 2) Cualquier autenticado puede sumar una vista al ver el
-          //    detalle del producto: solo se le permite tocar "viewCount", de
-          //    a 1 (punto 107, parte 3).
-          || (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewCount'])
-            && request.resource.data.get('viewCount', 0) == resource.data.get('viewCount', 0) + 1
-          )
-          // 3) Cualquier autenticado puede sumar un regalo enviado (ver
-          //    giftShares/{giftId} más abajo): solo se le permite tocar
-          //    "giftCount", también de a 1.
-          || (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['giftCount'])
-            && request.resource.data.get('giftCount', 0) == resource.data.get('giftCount', 0) + 1
-          )
-          // 4) Cualquier autenticado puede reaccionar (2026-08-04, mismo
-          //    sistema que posts/{postId} y chats/{chatId}/messages/
-          //    {messageId} de más arriba): solo se le permite tocar
-          //    "reactions", y solo su propia entrada dentro de ese mapa.
-          || (
-            request.resource.data.diff(resource.data).affectedKeys().hasOnly(['reactions'])
-            && soloTocaMiReaccion(
-                 resource.data.get('reactions', {}),
-                 request.resource.data.get('reactions', {})
-               )
-          )
-        );
     }
 
     // --------------------------------------------------------------------
@@ -1289,37 +1149,10 @@ service cloud.firestore {
       allow delete: if estaAutenticado() && resource.data.sellerId == request.auth.uid;
     }
 
-    // --------------------------------------------------------------------
-    // giftShares/{giftId}
-    // Registro de un producto regalado por chat (GiftFriendModal.jsx). Es
-    // un historial: se crea una vez y como mucho se pisa "status" cuando
-    // el destinatario lo ve — nunca se borra ni se reescribe su contenido.
-    // --------------------------------------------------------------------
-    match /giftShares/{giftId} {
-      // Solo las dos personas involucradas en ESE regalo puntual pueden
-      // verlo (mismo criterio de "ambas partes" que ya usan
-      // blocks/{blockId} y chats/{chatId}).
-      allow read: if estaAutenticado()
-        && (resource.data.senderId == request.auth.uid || resource.data.recipientId == request.auth.uid);
-
-      // Solo podés crear un regalo firmado como tu propio remitente,
-      // siempre en estado "sent" (nadie crea uno ya "viewed").
-      allow create: if estaAutenticado()
-        && request.resource.data.senderId == request.auth.uid
-        && request.resource.data.status == 'sent'
-        && textoValido(request.resource.data.productTitle, 100)
-        && request.resource.data.productPrice is number
-        && textoValido(request.resource.data.message, 500);
-
-      // Solo quien lo recibió puede marcarlo como visto, y solo puede
-      // tocar "status" — nunca reescribir de quién era o qué decía.
-      allow update: if estaAutenticado()
-        && resource.data.recipientId == request.auth.uid
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
-        && request.resource.data.status == 'viewed';
-
-      allow delete: if false;
-    }
+    // giftShares/{giftId}: los regalos de productos de antes (1H,
+    // 2026-12-31). Ya no se crean ni se leen: el bloque se quitó y la
+    // colección cae en el "denegado por defecto" del final. Los mensajes de
+    // regalo que ya están en los chats se siguen viendo (Chat.jsx).
 
     // --------------------------------------------------------------------
     // groups/{groupId}  y  groups/{groupId}/members/{uid}
@@ -2107,21 +1940,14 @@ service cloud.firestore {
     // --------------------------------------------------------------------
     // Productos de una tienda (punto 151, partes 1B y 1C — shopProducts.js)
     // --------------------------------------------------------------------
-    // Viven en products/{productId} junto a los de antes, pero con "shopId"
-    // y el nombre de la tienda, NUNCA "sellerId", el nombre personal, la
+    // Viven en products/{productId} con "shopId" y el nombre de la tienda,
+    // NUNCA "sellerId", el nombre personal, la
     // identidad ni la foto de perfil. Lista cerrada de campos, precio en
     // centavos enteros, "¿Ofreces envío gratis?" obligatorio y el paquete
     // empacado (peso en onzas, medidas en pulgadas: lo pedirá Shippo).
-    // "status" ("draft" o "published") en vez de "isPublished": así la app
-    // de antes (que busca isPublished == true) no los ve. Las fotos solo
+    // "status" ("draft" o "published"). Las fotos solo
     // de shopImages/{shopId}/{productId}/ (sin uid en la dirección). Sin
     // vistas, regalos ni reacciones (decisiones 2 y 3 de Ernesto).
-
-    // Campos que solo llevan los productos de tienda: uno de los de antes
-    // no puede tener ninguno.
-    function camposSoloDeTienda() {
-      return ['shopId', 'shopName', 'status', 'priceCents'];
-    }
 
     function camposDeProductoDeTienda() {
       return ['shopId', 'shopName', 'title', 'description', 'category',
