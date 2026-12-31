@@ -312,7 +312,7 @@ service cloud.firestore {
       return cat in [
         'Ropa y Moda', 'Accesorios', 'Arte y Diseño', 'Joyería',
         'Belleza y Cuidado', 'Hogar y Decoración', 'Tecnología',
-        'Libros y Medios', 'Artesanías', 'Otros'
+        'Libros y Medios', 'Artesanías', 'Autos y motos', 'Otros'
       ];
     }
 

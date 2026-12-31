@@ -26,6 +26,7 @@ import {
 import { deleteObject, ref, uploadBytes } from "firebase/storage";
 import { FAKE_JPEG, autoId, getTestEnv, uid } from "./helpers.mjs";
 import { importSrc } from "../../scripts/import-src.mjs";
+import { readFileSync } from "node:fs";
 
 const { buildSearchWords } = await importSrc("productPages");
 
@@ -249,6 +250,49 @@ describe("Tienda 1B/1C — lo que DEBE PASAR", () => {
     const r = ref(storageOf(ana), `shopImages/${shop.shopId}/${autoId()}/${autoId()}.jpg`);
     await assertSucceeds(uploadBytes(r, FAKE_JPEG, { contentType: "image/jpeg" }));
     await assertSucceeds(deleteObject(r));
+  });
+});
+
+// 2026-12-31: categoría "Autos y motos". La lista de la app (storeData.js)
+// y la de las reglas tienen que ser la misma.
+describe("Categoría Autos y motos", () => {
+  const fromApp = [...readFileSync(new URL("../../src/storeData.js", import.meta.url), "utf8").matchAll(/\{ key: "([^"]+)", emoji:/g)].map((m) => m[1]);
+  const rulesText = readFileSync(new URL("../../firestore.rules", import.meta.url), "utf8");
+  const block = rulesText.match(/function categoriaDeProductoValida\(cat\) \{[\s\S]*?\];/)[0];
+  const fromRules = [...block.matchAll(/'([^']+)'/g)].map((m) => m[1]);
+
+  it("la lista de la app y la de las reglas son iguales y traen Autos y motos", () => {
+    assert.ok(fromApp.includes("Autos y motos"));
+    assert.deepEqual([...fromApp].sort(), [...fromRules].sort());
+  });
+
+  it("DEBE PASAR: crear, publicar y cambiar a Autos y motos", async () => {
+    const ana = uid("ana");
+    const shop = await makeShop(ana);
+    const id = await makeProduct(ana, shop, { category: "Autos y motos", title: "Casco de moto" });
+    await assertSucceeds(updateDoc(doc(dbOf(ana), "products", id), { status: "published", updatedAt: serverTimestamp() }));
+    const other = await makeProduct(ana, shop);
+    await assertSucceeds(updateDoc(doc(dbOf(ana), "products", other), { category: "Autos y motos", updatedAt: serverTimestamp() }));
+    // Otra persona lo ve en la lista de esa categoría.
+    const list = await getDocs(query(collection(dbOf(uid("beto")), "products"), where("status", "==", "published"), where("category", "==", "Autos y motos")));
+    assert.ok(list.docs.some((d) => d.id === id));
+  });
+
+  it("DEBE PASAR: todas las categorías de la app", async () => {
+    const ana = uid("ana");
+    const shop = await makeShop(ana);
+    for (const category of fromApp) await makeProduct(ana, shop, { category });
+  });
+
+  it("DEBE FALLAR: una categoría inventada, al crear o al editar", async () => {
+    const ana = uid("ana");
+    const shop = await makeShop(ana);
+    for (const category of ["Motos", "autos y motos", "Autos y Motos", "Autos y motos ", "Repuestos", "", 7]) {
+      const id = autoId();
+      await failsAt(`crear con ${JSON.stringify(category)}`, setDoc(doc(dbOf(ana), "products", id), productData(shop, id, { category })));
+    }
+    const id = await makeProduct(ana, shop);
+    await failsAt("editar a una inventada", updateDoc(doc(dbOf(ana), "products", id), { category: "Motos", updatedAt: serverTimestamp() }));
   });
 });
 

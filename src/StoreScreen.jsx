@@ -93,6 +93,24 @@ const styles = {
     WebkitTextFillColor: "transparent",
     color: "transparent",
   },
+  headerActions: { display: "flex", alignItems: "center", gap: "8px", flexShrink: 0 },
+  // "+ Vender": el botón principal (mismo estilo que los demás botones
+  // principales de la app: --gradient-primary con --on-primary, que cada
+  // tema elige para que se lea). En la computadora va arriba, junto a
+  // "Mi tienda"; en el teléfono, flotante abajo a la derecha (sellFab).
+  sellBtn: {
+    padding: "9px 18px",
+    borderRadius: "999px",
+    border: "none",
+    background: "var(--gradient-primary)",
+    boxShadow: "var(--button-shine)",
+    color: "var(--on-primary)",
+    fontSize: "14px",
+    fontWeight: 700,
+    cursor: "pointer",
+    whiteSpace: "nowrap",
+    fontFamily: "inherit",
+  },
   myStoreBtn: {
     padding: "8px 16px",
     borderRadius: "999px",
@@ -269,26 +287,28 @@ const styles = {
     fontSize: "13px",
     padding: "20px 0",
   },
-  fab: (isMobile) => ({
+  sellFab: {
     position: "fixed",
-    right: "24px",
+    right: "16px",
     // Punto 96: encima de la barra inferior y de la línea de inicio del iPhone.
-    bottom: isMobile ? "calc(78px + env(safe-area-inset-bottom, 0px))" : "28px",
-    width: "56px",
-    height: "56px",
-    borderRadius: "50%",
+    bottom: "calc(78px + env(safe-area-inset-bottom, 0px))",
+    height: "48px",
+    padding: "0 22px",
+    borderRadius: "999px",
     border: "none",
     background: "var(--gradient-primary)",
     color: "var(--on-primary)",
-    fontSize: "26px",
-    lineHeight: 1,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
+    fontSize: "15px",
+    fontWeight: 700,
+    fontFamily: "inherit",
     cursor: "pointer",
+    whiteSpace: "nowrap",
     boxShadow: "0 10px 26px rgba(var(--shadow-rgb), 0.35), var(--button-shine)",
     zIndex: 20,
-  }),
+  },
+  // Lugar libre al final de la lista en el teléfono, para que el botón
+  // flotante nunca tape el último producto.
+  fabSpacer: { height: "72px" },
 };
 
 function CameraIcon() {
@@ -296,15 +316,6 @@ function CameraIcon() {
     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
       <path d="M4 8h3l1.5-2h7L17 8h3a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V9a1 1 0 0 1 1-1z" />
       <circle cx="12" cy="13" r="3.5" />
-    </svg>
-  );
-}
-
-function PlusIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round">
-      <line x1="12" y1="5" x2="12" y2="19" />
-      <line x1="5" y1="12" x2="19" y2="12" />
     </svg>
   );
 }
@@ -624,9 +635,16 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
       <div style={styles.column}>
         <div style={styles.headerRow}>
           <h1 style={styles.title}>{t("store.title")}</h1>
-          <button style={styles.myStoreBtn} onClick={openMyStore}>
-            {t("store.myStoreButton")}
-          </button>
+          <div style={styles.headerActions}>
+            <button style={styles.myStoreBtn} onClick={openMyStore}>
+              {t("store.myStoreButton")}
+            </button>
+            {currentUid && !isMobile && (
+              <button type="button" className="pt-relief" style={styles.sellBtn} onClick={() => openCreate()}>
+                {t("store.sellButton")}
+              </button>
+            )}
+          </div>
         </div>
 
         <input
@@ -713,11 +731,12 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
           </div>
           </>
         )}
+        {currentUid && isMobile && <div style={styles.fabSpacer} aria-hidden="true" />}
       </div>
 
-      {currentUid && (
-        <button className="pt-relief" style={styles.fab(isMobile)} onClick={() => openCreate()} title={t("store.createFabTitle")}>
-          <PlusIcon />
+      {currentUid && isMobile && (
+        <button type="button" className="pt-relief" style={styles.sellFab} onClick={() => openCreate()}>
+          {t("store.sellButton")}
         </button>
       )}
 

@@ -31,6 +31,9 @@ export const CATEGORIES = [
   { key: "Tecnología", emoji: "💻", labelKey: "store.categoryTech" },
   { key: "Libros y Medios", emoji: "📚", labelKey: "store.categoryBooksMedia" },
   { key: "Artesanías", emoji: "🧶", labelKey: "store.categoryCrafts" },
+  // 2026-12-31: repuestos, accesorios y ropa de auto y moto. La clave
+  // también está en categoriaDeProductoValida() (firestore.rules).
+  { key: "Autos y motos", emoji: "🏍️", labelKey: "store.categoryVehicles" },
   { key: "Otros", emoji: "✨", labelKey: "store.categoryOther" },
 ];
 

@@ -244,6 +244,16 @@ const styles = {
     cursor: "pointer",
     marginBottom: "14px",
   },
+  // Sin ningún producto: "Publica tu primer producto" con el botón al centro.
+  firstProduct: {
+    textAlign: "center",
+    padding: "36px 16px",
+    background: "var(--surface)",
+    border: "1px solid var(--border)",
+    borderRadius: "16px",
+    boxShadow: "0 4px 14px rgba(var(--shadow-rgb), 0.15)",
+  },
+  firstProductTitle: { fontSize: "16px", fontWeight: 700, margin: "0 0 16px", color: "var(--text)" },
   // Productos de antes de las tiendas (sin shopId), hasta la limpieza.
   legacyBadge: {
     fontSize: "11px",
@@ -312,9 +322,16 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
           <button style={styles.smallBtn} onClick={() => onEditProduct(product.id, product)}>
             {t("store.mine.editButton")}
           </button>
-          <button className="pt-relief" style={styles.smallBtnAccent} onClick={() => onTogglePublish(product)}>
-            {isProductPublished(product) ? t("store.mine.unpublishButton") : t("store.mine.publishButton")}
-          </button>
+          {/* Despublicar es secundario; Publicar (un borrador) sigue principal. */}
+          {isProductPublished(product) ? (
+            <button style={styles.smallBtn} onClick={() => onTogglePublish(product)}>
+              {t("store.mine.unpublishButton")}
+            </button>
+          ) : (
+            <button className="pt-relief" style={styles.smallBtnAccent} onClick={() => onTogglePublish(product)}>
+              {t("store.mine.publishButton")}
+            </button>
+          )}
           <button style={styles.smallBtnDanger} onClick={() => onDelete(product)}>
             {t("store.mine.deleteButton")}
           </button>
@@ -403,6 +420,7 @@ export default function MyStoreScreen({
   const { t } = useLanguage();
   const [tab, setTab] = useState("published");
   const [products, setProducts] = useState([]);
+  const [legacyLoaded, setLegacyLoaded] = useState(false);
   const [catalogs, setCatalogs] = useState([]);
   const [creatingCatalog, setCreatingCatalog] = useState(false);
   const [viewingCatalogId, setViewingCatalogId] = useState(null);
@@ -414,14 +432,15 @@ export default function MyStoreScreen({
       const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
       list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
       setProducts(list);
-    });
+      setLegacyLoaded(true);
+    }, () => setLegacyLoaded(true));
     return unsub;
   }, [currentUid]);
 
   // Punto 151 (1B): los productos de mi tienda (también los borradores),
   // junto a los de antes, que siguen igual hasta la limpieza.
   const shopId = SHOPS_ENABLED && shop ? shop.id : null;
-  const { products: myShopProducts } = useShopProducts(shopId);
+  const { products: myShopProducts, loading: shopProductsLoading } = useShopProducts(shopId);
   const allProducts = useMemo(() => {
     const list = [...products.filter((p) => !isShopProduct(p)), ...myShopProducts];
     return list.sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
@@ -489,6 +508,8 @@ export default function MyStoreScreen({
     }
   };
 
+  // Sin ningún producto (ni publicado ni borrador), ya cargado todo.
+  const noProducts = legacyLoaded && !shopLoading && !shopProductsLoading && allProducts.length === 0;
   const published = allProducts.filter((p) => isProductPublished(p));
   const drafts = allProducts.filter((p) => !isProductPublished(p));
   const viewingCatalog = catalogs.find((c) => c.id === viewingCatalogId);
@@ -543,13 +564,22 @@ export default function MyStoreScreen({
           </button>
         </div>
 
-        {(tab === "published" || tab === "drafts") && onCreateProduct && (
+        {(tab === "published" || tab === "drafts") && onCreateProduct && noProducts && (
+          <div style={styles.firstProduct}>
+            <p style={styles.firstProductTitle}>{t("store.mine.firstProductTitle")}</p>
+            <button type="button" className="pt-relief" style={{ ...styles.newProductBtn, marginBottom: 0 }} onClick={onCreateProduct}>
+              {t("store.mine.newProductButton")}
+            </button>
+          </div>
+        )}
+
+        {(tab === "published" || tab === "drafts") && onCreateProduct && !noProducts && (
           <button type="button" className="pt-relief" style={styles.newProductBtn} onClick={onCreateProduct}>
             {t("store.mine.newProductButton")}
           </button>
         )}
 
-        {tab === "published" && (
+        {tab === "published" && !(onCreateProduct && noProducts) && (
           published.length === 0 ? (
             <p style={styles.empty}>{t("store.mine.emptyPublished")}</p>
           ) : (
@@ -567,7 +597,7 @@ export default function MyStoreScreen({
           )
         )}
 
-        {tab === "drafts" && (
+        {tab === "drafts" && !(onCreateProduct && noProducts) && (
           drafts.length === 0 ? (
             <p style={styles.empty}>{t("store.mine.emptyDrafts")}</p>
           ) : (

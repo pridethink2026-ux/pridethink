@@ -972,6 +972,7 @@ export const translations = {
     "store.categoryTech": "Tecnología",
     "store.categoryBooksMedia": "Libros y Medios",
     "store.categoryCrafts": "Artesanías",
+    "store.categoryVehicles": "Autos y motos",
     "store.categoryOther": "Otros",
 
     // Tienda: tiers (storeData.js)
@@ -1051,6 +1052,8 @@ export const translations = {
     "store.mine.tabDrafts": "Borradores",
     "store.mine.tabCatalogs": "Catálogos",
     "store.mine.newProductButton": "+ Nuevo producto",
+    "store.mine.firstProductTitle": "Publica tu primer producto",
+    "store.sellButton": "+ Vender",
     "store.mine.legacyBadge": "Producto anterior",
     "store.mine.emptyPublished": "Todavía no publicaste ningún artículo.",
     "store.mine.emptyDrafts": "No tienes borradores.",
@@ -2140,6 +2143,7 @@ export const translations = {
     "store.categoryTech": "Technology",
     "store.categoryBooksMedia": "Books & Media",
     "store.categoryCrafts": "Crafts",
+    "store.categoryVehicles": "Cars & Motorcycles",
     "store.categoryOther": "Other",
 
     // Store: tiers (storeData.js)
@@ -2219,6 +2223,8 @@ export const translations = {
     "store.mine.tabDrafts": "Drafts",
     "store.mine.tabCatalogs": "Catalogs",
     "store.mine.newProductButton": "+ New product",
+    "store.mine.firstProductTitle": "Publish your first product",
+    "store.sellButton": "+ Sell",
     "store.mine.legacyBadge": "Previous product",
     "store.mine.emptyPublished": "You haven't published any items yet.",
     "store.mine.emptyDrafts": "You have no drafts.",
