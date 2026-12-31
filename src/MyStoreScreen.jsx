@@ -231,6 +231,29 @@ const styles = {
     fontFamily: "inherit",
   },
   formActions: { display: "flex", gap: "8px" },
+  // "+ Nuevo producto", arriba de Publicados y de Borradores.
+  newProductBtn: {
+    padding: "10px 18px",
+    borderRadius: "999px",
+    border: "none",
+    background: "var(--gradient-primary)",
+    boxShadow: "var(--button-shine)",
+    color: "var(--on-primary)",
+    fontSize: "13px",
+    fontWeight: 700,
+    cursor: "pointer",
+    marginBottom: "14px",
+  },
+  // Productos de antes de las tiendas (sin shopId), hasta la limpieza.
+  legacyBadge: {
+    fontSize: "11px",
+    fontWeight: 700,
+    color: "var(--text-muted)",
+    border: "1px solid var(--border)",
+    borderRadius: "999px",
+    padding: "1px 8px",
+    margin: 0,
+  },
 };
 
 // Ícono chico de cámara, mismo trazo que el de ProductDetailScreen.jsx/
@@ -275,7 +298,10 @@ function ProductRow({ product, t, onOpenProduct, onEditProduct, onDelete, onTogg
             // Punto 151 (1B): sin vistas ni regalos; se ve que es de la tienda.
             // 1D: con el interruptor encendido, tampoco en los de antes.
             <p style={styles.metaText}>{product.freeShipping ? t("store.product.freeShippingBadge") : t("store.product.paidShippingBadge")}</p>
-          ) : SHOPS_ENABLED ? null : (
+          ) : SHOPS_ENABLED ? (
+            // Mientras existan, los de antes se marcan para no confundirlos.
+            <p style={styles.legacyBadge}>{t("store.mine.legacyBadge")}</p>
+          ) : (
             <>
               <p style={styles.metaText}>{t("store.mine.viewsLabel", { count: product.viewCount || 0 })}</p>
               <p style={styles.metaText}>{t("store.mine.giftsLabel", { count: product.giftCount || 0 })}</p>
@@ -372,6 +398,7 @@ export default function MyStoreScreen({
   onBack,
   onOpenProduct,
   onEditProduct,
+  onCreateProduct,
 }) {
   const { t } = useLanguage();
   const [tab, setTab] = useState("published");
@@ -515,6 +542,12 @@ export default function MyStoreScreen({
             {t("store.mine.tabCatalogs")}
           </button>
         </div>
+
+        {(tab === "published" || tab === "drafts") && onCreateProduct && (
+          <button type="button" className="pt-relief" style={styles.newProductBtn} onClick={onCreateProduct}>
+            {t("store.mine.newProductButton")}
+          </button>
+        )}
 
         {tab === "published" && (
           published.length === 0 ? (

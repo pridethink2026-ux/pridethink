@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { auth, db } from "./firebase";
 import { onAuthStateChanged } from "firebase/auth";
 import { collection, onSnapshot, query, where } from "firebase/firestore";
@@ -116,6 +116,7 @@ const styles = {
     outline: "none",
     marginBottom: "16px",
   },
+  // La barra de desplazamiento la estiliza .pt-chip-row (index.css).
   categoryRow: {
     display: "flex",
     gap: "8px",
@@ -138,6 +139,7 @@ const styles = {
     whiteSpace: "nowrap",
     flexShrink: 0,
     userSelect: "none",
+    fontFamily: "inherit",
   }),
   section: { marginBottom: "30px" },
   sectionHeader: {
@@ -362,6 +364,36 @@ function ProductCard({ product, sellerPhotoURL, onOpen, onViewImages }) {
   );
 }
 
+// Fila de categorías que se desliza de lado. En la computadora: barra
+// fina con los colores de la app (.pt-chip-row en index.css, se puede
+// arrastrar), la rueda del mouse la mueve de lado y con Tab cada
+// categoría es un botón que el navegador trae a la vista. En el teléfono,
+// sin barra (se desliza con el dedo).
+function ChipRow({ style, children }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return undefined;
+    const onWheel = (e) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      const max = el.scrollWidth - el.clientWidth;
+      if (max <= 0) return;
+      const atStart = el.scrollLeft <= 0 && e.deltaY < 0;
+      const atEnd = el.scrollLeft >= max - 1 && e.deltaY > 0;
+      if (atStart || atEnd) return; // en los bordes, la página sigue bajando
+      e.preventDefault();
+      el.scrollLeft += e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+  return (
+    <div ref={ref} className="pt-chip-row" style={style}>
+      {children}
+    </div>
+  );
+}
+
 export default function StoreScreen({ onOpenProfile, initialProductId, onConsumeInitialProductId, onGoToSearch }) {
   const { t } = useLanguage();
   const isMobile = useIsMobile();
@@ -475,13 +507,15 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
   // Punto 151 (1B): con el interruptor encendido, publicar es de la
   // tienda. Sin tienda, primero "Crear mi tienda" y al terminar se vuelve
   // al producto nuevo.
-  const openCreate = () => {
+  // `fromMyStore`: el botón "+ Nuevo producto" de Mi tienda; al cancelar
+  // se vuelve ahí y no a la lista.
+  const openCreate = (fromMyStore = false) => {
     if (!SHOPS_ENABLED) {
       setSubView({ type: "create" });
       return;
     }
     if (shopLoading) return;
-    setSubView(myShop ? { type: "shopProduct", productId: null } : { type: "shopSetup", returnTo: "shopProduct" });
+    setSubView(myShop ? { type: "shopProduct", productId: null, fromMyStore } : { type: "shopSetup", returnTo: "shopProduct" });
   };
   // `product` (opcional): si es de tienda, se edita con ShopProductForm.
   const openEdit = (productId, product) =>
@@ -553,7 +587,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
         shop={myShop}
         currentUid={currentUid}
         onDone={openMyStore}
-        onCancel={subView.productId ? openMyStore : backToList}
+        onCancel={subView.productId || subView.fromMyStore ? openMyStore : backToList}
       />
     );
   }
@@ -580,6 +614,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
         onBack={backToList}
         onOpenProduct={openProduct}
         onEditProduct={openEdit}
+        onCreateProduct={() => openCreate(true)}
       />
     );
   }
@@ -602,20 +637,22 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
           onChange={(e) => setSearch(e.target.value)}
         />
 
-        <div style={styles.categoryRow}>
-          <span style={styles.categoryChip(category === null)} onClick={() => setCategory(null)}>
+        <ChipRow style={styles.categoryRow}>
+          <button type="button" aria-pressed={category === null} style={styles.categoryChip(category === null)} onClick={() => setCategory(null)}>
             {t("store.categoryAll")}
-          </span>
+          </button>
           {CATEGORIES.map((c) => (
-            <span
+            <button
+              type="button"
               key={c.key}
+              aria-pressed={category === c.key}
               style={styles.categoryChip(category === c.key)}
               onClick={() => setCategory(category === c.key ? null : c.key)}
             >
               {c.emoji} {t(c.labelKey)}
-            </span>
+            </button>
           ))}
-        </div>
+        </ChipRow>
 
         {SHOPS_ENABLED ? (
           // Punto 151 (1G): productos de tienda por páginas.
@@ -679,7 +716,7 @@ export default function StoreScreen({ onOpenProfile, initialProductId, onConsume
       </div>
 
       {currentUid && (
-        <button className="pt-relief" style={styles.fab(isMobile)} onClick={openCreate} title={t("store.createFabTitle")}>
+        <button className="pt-relief" style={styles.fab(isMobile)} onClick={() => openCreate()} title={t("store.createFabTitle")}>
           <PlusIcon />
         </button>
       )}
