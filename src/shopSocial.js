@@ -22,12 +22,14 @@ import { db } from "./firebase";
   rechazan; la app ni muestra los botones).
 
   SHOP_NOTICES_READY: los avisos de producto nuevo (1E-3, función
-  shopNotify) todavía NO existen. Mientras esté en false, la app no
-  muestra "Seguir sin avisos" ni "Avisos de tiendas" (no se prometen
-  avisos que no llegan). Al seguir, "notify" queda en true.
+  notifyShopProductPublished en functions/shopNotify.js). En true, la app
+  muestra "Seguir sin avisos" (en la tienda) y "Avisos de tiendas" (en
+  Ajustes). Al seguir, "notify" queda en true.
+  shopStats/{shopId} (1E-2, lo escribe solo el servidor y lo lee solo el
+  dueño): { followers: "lt5" | número desde 5 }.
 */
 
-export const SHOP_NOTICES_READY = false;
+export const SHOP_NOTICES_READY = true;
 export const REPORTS_PER_HOUR = 5; // igual que reportLimits en firestore.rules
 const HOUR_MS = 60 * 60 * 1000;
 
@@ -81,9 +83,42 @@ export function unfollowShop(uid, shopId) {
   return deleteDoc(followRef(uid, shopId));
 }
 
-// Para la 1E-3 (escondido mientras SHOP_NOTICES_READY sea false).
+// "Seguir sin avisos" (1E-3).
 export function setShopFollowNotify(uid, shopId, notify) {
   return setDoc(followRef(uid, shopId), { notify: !!notify }, { merge: true });
+}
+
+// Mis ajustes: { loading, shopNotices } (sin documento = avisos encendidos).
+export function useShopPrefs(uid) {
+  const [state, setState] = useState({ loading: true, shopNotices: true });
+  useEffect(() => {
+    if (!uid) {
+      setState({ loading: false, shopNotices: true });
+      return undefined;
+    }
+    return onSnapshot(
+      doc(db, "shopPrefs", uid),
+      (snap) => setState({ loading: false, shopNotices: !snap.exists() || snap.data().shopNotices !== false }),
+      () => setState({ loading: false, shopNotices: true })
+    );
+  }, [uid]);
+  return state;
+}
+
+// Seguidores de MI tienda (1E-2): undefined = cargando, "lt5" = menos de
+// 5 (también si todavía no hay contador), o el número.
+export function useShopFollowerCount(shopId) {
+  const [value, setValue] = useState(undefined);
+  useEffect(() => {
+    setValue(undefined);
+    if (!shopId) return undefined;
+    return onSnapshot(
+      doc(db, "shopStats", shopId),
+      (snap) => setValue(snap.exists() && typeof snap.data().followers === "number" ? snap.data().followers : "lt5"),
+      () => setValue(null)
+    );
+  }, [shopId]);
+  return value;
 }
 
 export function setShopNoticesEnabled(uid, enabled) {

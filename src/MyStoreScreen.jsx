@@ -17,6 +17,7 @@ import { getProductImages, notifyFollowersOfNewProduct } from "./storeData";
 import ProductPhoto from "./ProductPhoto";
 import { productGroup, wallPhotoStore } from "./wallImages";
 import { ShopLogo } from "./ShopLogoPicker";
+import { useShopFollowerCount } from "./shopSocial";
 import { SHOPS_ENABLED } from "./shops";
 import {
   deleteShopProduct,
@@ -348,6 +349,20 @@ function CreateCatalogForm({ currentUid, onCreated, onCancel, t }) {
   );
 }
 
+// Punto 151, Tienda 1E-2: cuántos siguen MI tienda. Con menos de 5 el
+// servidor no guarda el número (functions/shopNotify.js): "menos de 5".
+// Nadie más lo ve, ni quiénes son.
+function ShopFollowersLine({ shopId }) {
+  const { t } = useLanguage();
+  const value = useShopFollowerCount(shopId);
+  if (value === undefined || value === null) return null;
+  return (
+    <p style={{ ...styles.shopText, fontWeight: 600, color: "var(--text)" }}>
+      {value === "lt5" ? t("shopSocial.followersUnder5") : t("shopSocial.followersCount", { count: value })}
+    </p>
+  );
+}
+
 export default function MyStoreScreen({
   currentUid,
   myProfile,
@@ -468,6 +483,7 @@ export default function MyStoreScreen({
                 <ShopLogo shop={shop} size={52} />
                 <div style={styles.shopCardBody}>
                   <p style={styles.shopName}>{shop.name}</p>
+                  <ShopFollowersLine shopId={shop.id} />
                   <p style={styles.shopText}>{t("store.shop.cardOwnerHint")}</p>
                 </div>
                 <button style={styles.smallBtn} onClick={onOpenShopSetup}>

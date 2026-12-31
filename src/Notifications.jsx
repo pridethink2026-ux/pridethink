@@ -12,6 +12,7 @@ import {
   writeBatch,
 } from "firebase/firestore";
 import Avatar from "./Avatar";
+import { ShopLogo } from "./ShopLogoPicker";
 import { useAllUsersContext } from "./AllUsersContext";
 import { timeAgo } from "./utils";
 import { useLanguage } from "./LanguageContext";
@@ -81,7 +82,26 @@ const LABELS = {
   // "productTitle" en giftShares/{giftId}.
   newProduct: (n, t) => t("notifications.newProduct", { name: n.fromName, title: n.productTitle }),
   momentLike: (n, t) => t("notifications.momentLike", { name: n.fromName }),
+  // Punto 151, Tienda 1E-3: lo crea el SERVIDOR (functions/shopNotify.js)
+  // a nombre de la tienda; no trae fromUid ni nada del dueño.
+  shopProduct: (n, t) => t("notifications.shopProduct", { shop: n.shopName, title: n.productTitle }),
 };
+
+// El logo que tenía la tienda al avisar; si ya no carga, la inicial.
+function NoticeShopLogo({ n }) {
+  const [broken, setBroken] = useState(false);
+  if (n.shopLogoUrl && !broken) {
+    return (
+      <img
+        src={n.shopLogoUrl}
+        alt=""
+        onError={() => setBroken(true)}
+        style={{ width: 36, height: 36, borderRadius: 9, objectFit: "cover", flexShrink: 0 }}
+      />
+    );
+  }
+  return <ShopLogo shop={{ name: n.shopName }} size={36} />;
+}
 
 const styles = {
   wrapper: { position: "relative" },
@@ -279,6 +299,13 @@ function NotificationItem({ n, photoURL, onOpenProfile, onOpenPost, onOpenProduc
       onOpenProduct(n.productId);
       return;
     }
+    // 1E-3: abre el producto; si ya no existe, la pantalla del producto
+    // dice "Este producto ya no está disponible". Nunca abre un perfil.
+    if (n.type === "shopProduct") {
+      if (!n.read) markRead(n);
+      if (n.productId && onOpenProduct) onOpenProduct(n.productId);
+      return;
+    }
     if (n.type === "momentLike" && n.momentId && onOpenMoment) {
       // Punto 86: la primera vez que la tocás (sin leer), lluvia de
       // estrellas dentro del momento; después ya no.
@@ -297,7 +324,11 @@ function NotificationItem({ n, photoURL, onOpenProfile, onOpenPost, onOpenProduc
       style={dropdown ? styles.item(!n.read) : styles.screenItem(!n.read)}
       onClick={handleClick}
     >
-      <Avatar uid={n.fromUid} name={n.fromName} identity={n.fromIdentity} photoURL={photoURL} size="sm" />
+      {n.type === "shopProduct" ? (
+        <NoticeShopLogo n={n} />
+      ) : (
+        <Avatar uid={n.fromUid} name={n.fromName} identity={n.fromIdentity} photoURL={photoURL} size="sm" />
+      )}
       <div>
         <p style={styles.itemText}>
           {LABELS[n.type] ? LABELS[n.type](n, t) : t("notifications.generic")}

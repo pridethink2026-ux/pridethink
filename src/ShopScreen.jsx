@@ -8,7 +8,16 @@ import { formatProductPrice } from "./shopProducts";
 import { useProductPages } from "./useProductPages";
 import ProductListFooter from "./ProductListFooter";
 import ShopReportSheet from "./ShopReportSheet";
-import { followShop, hideShop, unfollowShop, unhideShop, useHiddenShops, useShopFollow } from "./shopSocial";
+import {
+  SHOP_NOTICES_READY,
+  followShop,
+  hideShop,
+  setShopFollowNotify,
+  unfollowShop,
+  unhideShop,
+  useHiddenShops,
+  useShopFollow,
+} from "./shopSocial";
 
 /*
   ShopScreen — punto 151, Tienda parte 1B
@@ -178,6 +187,18 @@ export default function ShopScreen({ shopId, onBack, onOpenProduct, currentUid =
                     onClick={() => run(() => (follow ? unfollowShop(currentUid, shopId) : followShop(currentUid, shopId)))}
                   >
                     {follow ? t("shopSocial.following") : t("shopSocial.follow")}
+                  </button>
+                )}
+                {SHOP_NOTICES_READY && follow && (
+                  // 1E-3: "Seguir sin avisos".
+                  <button
+                    type="button"
+                    style={styles.ghostBtn}
+                    disabled={busy}
+                    aria-pressed={follow.notify !== false}
+                    onClick={() => run(() => setShopFollowNotify(currentUid, shopId, follow.notify === false))}
+                  >
+                    {follow.notify === false ? t("shopSocial.noticesOffForShop") : t("shopSocial.noticesOnForShop")}
                   </button>
                 )}
                 <button type="button" style={styles.ghostBtn} disabled={busy} onClick={() => run(() => hideShop(currentUid, shopId))}>

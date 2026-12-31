@@ -686,3 +686,6 @@ async function runOrphanCleanup() {
 // ---------------------------------------------------------------------------
 // Ver functions/shopProducts.js (escrita, sin publicar).
 exports.cleanupDeletedShopProductImages = require("./shopProducts").cleanupDeletedShopProductImages;
+// Punto 151, Tienda 1E-2 y 1E-3: contador de seguidores y avisos de producto nuevo (shopNotify.js).
+exports.countShopFollowers = require("./shopNotify").countShopFollowers;
+exports.notifyShopProductPublished = require("./shopNotify").notifyShopProductPublished;

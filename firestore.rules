@@ -2069,6 +2069,16 @@ service cloud.firestore {
       allow delete: if estaAutenticado() && resource.data.followerUid == request.auth.uid;
     }
 
+    // shopStats/{shopId}: cuántos siguen a la tienda (1E-2). Lo escribe solo
+    // el servidor (countShopFollowers en functions/shopNotify.js), que con
+    // menos de 5 guarda "lt5" y nunca el número real. Lo lee solo el dueño.
+    // Los registros de los avisos (shopProductNotices, shopNoticeState)
+    // no tienen regla: nadie los lee ni escribe desde la app.
+    match /shopStats/{shopId} {
+      allow read: if esDuenoDeTienda(shopId);
+      allow write: if false;
+    }
+
     // shopPrefs/{uid}: mis ajustes privados de la Tienda ("Avisos de
     // tiendas", para la 1E-3). Solo los leo y los escribo yo.
     match /shopPrefs/{uid} {
