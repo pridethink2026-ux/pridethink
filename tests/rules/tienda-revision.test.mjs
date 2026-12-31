@@ -319,6 +319,15 @@ describe("Revisión en el servidor — productos", () => {
     assert.equal((await read(`shopReviewQuota/${shop.id}_2027-01-01`)).photos, 1);
   });
 
+  it("límite de todo el proyecto (muchas tiendas): también queda para mañana", async () => {
+    const deps = fakeDeps({ now: new Date("2026-12-30T12:00:00Z") });
+    await admin.doc("shopReviewQuota/todas_2026-12-30").set({ photos: review.ALL_PHOTOS_PER_DAY });
+    const shop = await makeShop();
+    const { id } = await sendProduct(deps, shop);
+    assert.equal((await review.reviewProduct(admin, deps, id)).status, "limit");
+    assert.equal(deps.calls.vision, 0);
+  });
+
   it("cada foto nueva cuenta para el límite; las ya revisadas no", async () => {
     const deps = fakeDeps();
     const shop = await makeShop();

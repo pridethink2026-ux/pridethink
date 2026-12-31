@@ -54,6 +54,9 @@ const { classifyText } = require("./shopText");
 
 const ID = /^[A-Za-z0-9]{20}$/;
 const SHOP_PHOTOS_PER_DAY = 40;
+// Y de TODO el proyecto (por si alguien abre muchas tiendas): unos 4,5 USD
+// al día como máximo después de la parte gratis de Vision.
+const ALL_PHOTOS_PER_DAY = 1000;
 const MAX_ATTEMPTS = 5;
 // Si otra revisión está pagando la misma foto, esperar su resultado.
 const PHOTO_WAIT_MS = 25000;
@@ -154,12 +157,16 @@ async function reviewPhoto(db, deps, shopId, path) {
 
   try {
     // Límite diario de fotos nuevas de la tienda.
-    const quotaRef = db.doc(`shopReviewQuota/${shopId}_${dayOf(deps.now())}`);
+    const day = dayOf(deps.now());
+    const quotaRef = db.doc(`shopReviewQuota/${shopId}_${day}`);
+    const allRef = db.doc(`shopReviewQuota/todas_${day}`);
     await db.runTransaction(async (tx) => {
-      const q = await tx.get(quotaRef);
+      const [q, all] = await tx.getAll(quotaRef, allRef);
       const used = q.exists ? q.data().photos || 0 : 0;
-      if (used >= SHOP_PHOTOS_PER_DAY) throw new LimitError();
+      const usedAll = all.exists ? all.data().photos || 0 : 0;
+      if (used >= SHOP_PHOTOS_PER_DAY || usedAll >= ALL_PHOTOS_PER_DAY) throw new LimitError();
       tx.set(quotaRef, { shopId, photos: used + 1 }, { merge: true });
+      tx.set(allRef, { photos: usedAll + 1 }, { merge: true });
     });
     const image = await deps.storage.download(path);
     const res = await deps.vision.annotatePhoto(image);
@@ -502,6 +509,7 @@ async function retryReviews(db, deps, { limit = 50 } = {}) {
 
 module.exports = {
   SHOP_PHOTOS_PER_DAY,
+  ALL_PHOTOS_PER_DAY,
   MAX_ATTEMPTS,
   STUCK_MS,
   pathOfUrl,

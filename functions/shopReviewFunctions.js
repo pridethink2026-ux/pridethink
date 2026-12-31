@@ -27,7 +27,10 @@ const { onSchedule } = require("firebase-functions/v2/scheduler");
 const logger = require("firebase-functions/logger");
 const review = require("./shopReview");
 
-const OPTIONS = { memory: "512MiB", timeoutSeconds: 120, concurrency: 4 };
+// Máximo de instancias bajo (además del límite diario de fotos por tienda
+// y del de todo el proyecto, en shopReview.js): un abuso no dispara el
+// gasto. Lo que no alcance a entrar se reintenta solo.
+const OPTIONS = { memory: "512MiB", timeoutSeconds: 120, concurrency: 4, maxInstances: 3 };
 const QR_MAX_SIDE = 1200;
 
 // --- Vision --------------------------------------------------------------
@@ -150,17 +153,17 @@ exports.reviewShopProduct = onDocumentWritten({ document: "products/{productId}"
   logResult("producto", event.params.productId, await review.reviewProduct(getFirestore(), deps(), event.params.productId));
 });
 
-exports.reviewShopProfile = onDocumentWritten({ document: "shops/{shopId}", ...OPTIONS }, async (event) => {
+exports.reviewShopProfile = onDocumentWritten({ document: "shops/{shopId}", ...OPTIONS, maxInstances: 2 }, async (event) => {
   if (!event.data || !event.data.after.exists) return;
   logResult("tienda", event.params.shopId, await review.reviewShop(getFirestore(), deps(), event.params.shopId));
 });
 
-exports.reviewShopCatalog = onDocumentWritten({ document: "catalogs/{catalogId}", ...OPTIONS }, async (event) => {
+exports.reviewShopCatalog = onDocumentWritten({ document: "catalogs/{catalogId}", ...OPTIONS, memory: "256MiB", maxInstances: 2 }, async (event) => {
   if (!event.data || !event.data.after.exists) return;
   logResult("catálogo", event.params.catalogId, await review.reviewCatalog(getFirestore(), deps(), event.params.catalogId));
 });
 
-exports.retryShopReviews = onSchedule({ schedule: "every 60 minutes", ...OPTIONS, timeoutSeconds: 540, concurrency: 1 }, async () => {
+exports.retryShopReviews = onSchedule({ schedule: "every 60 minutes", ...OPTIONS, timeoutSeconds: 540, concurrency: 1, maxInstances: 1 }, async () => {
   const counts = await review.retryReviews(getFirestore(), deps());
   logger.info("tienda revisión: reintentos", counts);
 });
